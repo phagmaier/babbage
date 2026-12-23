@@ -2,6 +2,8 @@ extends SceneTree
 
 const LEVEL := "res://levels/2-04.toml"
 const ROOMY_WINDOW := Vector2(1280, 720)
+const GROUPS := "res://checks/groups.json"
+const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
 var player: CheckPlayer
 var main: Main
@@ -9,7 +11,7 @@ var level: LevelView
 var board: BoardView
 var failures := 0
 var errors := ErrorCounter.new()
-var scratch := DirAccess.create_temp("babbage-check")
+var scratch := DirAccess.create_temp("babbage-check-%d" % OS.get_process_id())
 var games_started := 0
 
 
@@ -20,32 +22,35 @@ func _initialize() -> void:
 		return
 	OS.add_logger(errors)
 	player = CheckPlayer.new(root)
-	await check_turning_dials()
-	await check_typing_dials()
-	await check_head_start()
-	await check_building_error()
-	await check_reusing_error()
-	await check_several_dials()
-	await check_bundles()
-	await check_skip_challenge()
-	await check_tuning()
-	await check_ending()
-	await check_slope()
-	await check_steps()
-	await check_mouse()
-	await check_keyboard()
-	await check_solving()
-	await check_unseen_case()
-	await check_hints()
-	await check_broken_files()
-	await check_progress()
-	await check_resets()
-	await check_failed_save()
-	await check_damaged_save()
+	await process_frame
+	var groups: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GROUPS))
+	expect("every scenario is in one group", scenarios_in(groups), scenarios_here())
+	var chosen := OS.get_cmdline_user_args()
+	for group: String in chosen if chosen else PackedStringArray(groups.keys()):
+		expect("there is a group called %s" % group, groups.has(group), true)
+		for scenario: String in groups.get(group, []):
+			await call(scenario)
 	expect("nothing reports an error while playing", errors.count, 0)
 	if failures == 0:
-		print("Game check passed")
+		print("Game check passed: %s" % (", ".join(chosen) if chosen else "all groups"))
 	quit(mini(failures, 1))
+
+
+func scenarios_in(groups: Dictionary) -> Array:
+	var names := []
+	for group: Array in groups.values():
+		names.append_array(group)
+	names.sort()
+	return names
+
+
+func scenarios_here() -> Array:
+	var script: Script = get_script()
+	var names := script.get_script_method_list().map(
+		func(method: Dictionary) -> String: return method.name
+	).filter(func(method: String) -> bool: return method.begins_with("check_"))
+	names.sort()
+	return names
 
 
 func check_turning_dials() -> void:
@@ -150,6 +155,7 @@ func check_head_start() -> void:
 	player.click(player.center(level.run_button))
 	expect("a wrong head start is explained", level.message.text,
 		"Case 1: the answer is 7, but your guess is 6. That is 1 too low.")
+	await picture("head-start-wrong")
 	type_setting(start, "4")
 	reach(level.run_button)
 	player.press(KEY_ENTER)
@@ -215,6 +221,7 @@ func check_reusing_error() -> void:
 	expect("the numbers inside are the ones arriving", titles, ["4", "7"])
 	expect("the opened wiring gives the same result", opened.outputs.get_child(0).value_label.text, "9")
 	expect("the board is out of the way", board.is_visible_in_tree(), false)
+	await picture("error-opened")
 	var shown: PartView = opened.parts.get_child(1)
 	var place := shown.position
 	player.drag(player.center(shown), player.center(shown) + Vector2(60, 60))
@@ -335,6 +342,7 @@ func check_bundles() -> void:
 	player.click(player.center(level.run_button))
 	expect("bundled wiring solves both parts", main.campaign.is_solved(0), true)
 
+	await picture("bundles-solved")
 	player.click(player.center(level.next_button))
 	await enter_level()
 	var dot: BuiltView = add_with_mouse(3)
@@ -436,6 +444,7 @@ func check_tuning() -> void:
 	expect("tuned dials bring the error down", level.average_error.text, "Average error 0.28")
 	player.click(player.center(level.run_button))
 	expect("an error below the limit solves it", main.campaign.is_solved(0), true)
+	await picture("tuning-solved")
 	type_dials(neuron, ["0"])
 	expect("a worse setting keeps the best", main.campaign.best_error_text(0), "0.28")
 	await resize_game(Main.SMALLEST_WINDOW)
@@ -466,6 +475,7 @@ func check_ending() -> void:
 	expect("Babbage shows the solved dials", ending.figure.settings,
 		PackedFloat64Array([1.7, -0.3, -0.6, 6.2]))
 	expect("the way on is focused", root.gui_get_focus_owner(), ending.next_button)
+	await picture("ending")
 	player.click(player.center(ending.map_button))
 	await process_frame
 	expect("the ending can be left for the map", main.map.is_visible_in_tree(), true)
@@ -508,6 +518,7 @@ func check_slope() -> void:
 		"Case 1: the slope should be −3.9, but yours is 3.9. Turning the dial up makes the error fall"
 		+ " here, so the slope has to be below 0. Yours says the error rises.")
 	expect("the wrong slope tilts the line up", tilt(curve.plot.slope_line) > 0, true)
+	await picture("slope-wrong")
 	type_setting(ten, "10")
 	expect("the right slope tilts the line down", tilt(curve.plot.slope_line) < 0, true)
 
@@ -537,6 +548,7 @@ func check_slope() -> void:
 	expect("the slope unlocks the Nudge tool", level.message.text.contains("Nudge is now in your toolbox"), true)
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("the curve fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	await picture("slope-solved-small")
 	expect("the whole curve is in view", main.get_global_rect().encloses(curve.get_global_rect()), true)
 	expect("the level text keeps some room", level.brief.size.y > 200, true)
 
@@ -561,10 +573,12 @@ func check_steps() -> void:
 	expect("ten steps show on the curve", plot.steps.size(), 11)
 	player.click(player.center(level.run_button))
 	expect("steps that crawl are explained", level.message.text.contains("too small to get there"), true)
+	await picture("steps-crawl")
 	type_setting(size, "-1")
 	player.click(player.center(level.run_button))
 	expect("steps that overshoot are explained", level.message.text.contains(
 		"Step 1 jumped over the bottom, from −6 to 13.9."), true)
+	await picture("steps-overshoot")
 	type_setting(size, "-0.3")
 	expect("good steps end near the bottom", absf(plot.steps[-1].x - 4) < 0.25, true)
 	level.curve.turn(9.5)
@@ -590,9 +604,22 @@ func check_steps() -> void:
 	expect("the curve returns with the board", level.curve.is_visible_in_tree(), true)
 	var nudge := add_with_mouse(titles.find("Nudge"))
 	expect("Step and Nudge fit side by side", overlapping_parts(), 0)
+	await picture("step-and-nudge")
 	drag_wire(input_view(0), nudge.input_ports[0])
 	drag_wire(input_view(1), nudge.input_ports[1])
 	expect("a Nudge measures ten times the change", nudge.value_label.text, "−139")
+
+
+func picture(title: String) -> void:
+	var folder := OS.get_environment(PICTURE_FOLDER)
+	if not folder:
+		return
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var shown := Rect2i(main.get_global_rect())
+	var path := folder.path_join("%s.png" % title)
+	expect("%s is saved" % path, root.get_texture().get_image().get_region(shown).save_png(path), OK)
 
 
 func tilt(line: PackedVector2Array) -> float:
@@ -801,6 +828,7 @@ func check_progress() -> void:
 	expect("a sound save needs no notice", main.map.notice.visible, false)
 	expect("a solved level stays solved", main.map.cards[0].text.contains("Solved"), true)
 	expect("the toolbox is on the map", main.map.toolbox.text, "Your toolbox: Multiply ×")
+	await picture("map")
 	await choose_level(1)
 	expect("wiring survives a restart", output_view(0).value_label.text, "15")
 	var restored: PartView = board.parts.get_child(0)

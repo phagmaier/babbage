@@ -7,7 +7,8 @@ A desktop puzzle game where the player builds a language model piece by piece. R
 Run these from the repository root. Nix supplies every tool.
 
 - `nix run .#play` builds the Rust library and opens the game.
-- `nix run .#check` checks formatting, lints, and Rust tests, then runs `game/checks/check.gd` without a window. It fails if Godot can't load the Rust library.
+- `nix run .#check` checks formatting, lints, and Rust tests, then runs `game/checks/check.gd` without a window. It fails if Godot can't load the Rust library. The scenarios run in parallel groups, listed in `game/checks/groups.json`; add each new `check_` function to one, after any scenario it continues from.
+- `nix run .#shots` plays the same scenarios on a virtual display and saves pictures to `target/shots`. Name groups to run only those, as in `nix run .#shots -- learning`. For a visual change, add `await picture("name")` to the scenario that shows it.
 - `nix develop` opens a shell with the same pinned tools, for anything else.
 
 ## Layout

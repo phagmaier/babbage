@@ -15,12 +15,26 @@
         rustc
         rustfmt
         stdenv.cc
+        xvfb-run
       ];
       prepareGame = ''
         cargo build --locked -p babbage-bridge
         mkdir -p game/.godot
         echo 'res://babbage.gdextension' > game/.godot/extension_list.cfg
         godot4 --headless --path game --import
+      '';
+      checkGroups = builtins.attrNames (builtins.fromJSON (builtins.readFile ./game/checks/groups.json));
+      playGroups = options: ''
+        failed=0
+        players=()
+        for group in "''${groups[@]}"; do
+          timeout 60 godot4 ${options} --path game --script res://checks/check.gd -- "$group" &
+          players+=("$!")
+        done
+        for running in "''${players[@]}"; do
+          wait "$running" || failed=1
+        done
+        exit "$failed"
       '';
       projectCommand =
         name: description: text:
@@ -47,7 +61,25 @@
           cargo clippy --locked --workspace --all-targets -- -D warnings
           cargo test --locked --workspace
           ${prepareGame}
-          timeout 60 godot4 --headless --path game --script res://checks/check.gd
+          groups=(${toString checkGroups})
+          ${playGroups "--headless"}
+        '';
+        shots = projectCommand "babbage-shots" "Play the game check and save pictures of it" ''
+          if [[ -z "''${BABBAGE_PICTURES:-}" ]]; then
+            BABBAGE_PICTURES="$PWD/target/shots"
+            export BABBAGE_PICTURES
+            rm -rf "$BABBAGE_PICTURES"
+            mkdir -p "$BABBAGE_PICTURES"
+            ${prepareGame}
+            env -u WAYLAND_DISPLAY LP_NUM_THREADS=1 xvfb-run -a -s "-screen 0 1280x720x24" "$0" "$@"
+            ls "$BABBAGE_PICTURES"/*.png
+            exit
+          fi
+          groups=("$@")
+          if [[ "$#" == 0 ]]; then
+            groups=(${toString checkGroups})
+          fi
+          ${playGroups "--display-driver x11 --rendering-driver opengl3 --audio-driver Dummy"}
         '';
       };
 
