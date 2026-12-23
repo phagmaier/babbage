@@ -6,10 +6,12 @@ A desktop puzzle game where the player builds a language model piece by piece. R
 
 Run these from the repository root. Nix supplies every tool.
 
-- `nix run .#play` builds the Rust library and opens the game.
+- `nix run .#play` builds the Rust library and opens the game. It saves to the user's own progress, so when you open the game yourself, set `XDG_DATA_HOME` to a temporary folder. `check` and `shots` already use temporary saves.
 - `nix run .#check` checks formatting, lints, and Rust tests, then runs `game/checks/check.gd` without a window. It fails if Godot can't load the Rust library. The scenarios run in parallel groups, listed in `game/checks/groups.json`; add each new `check_` function to one, after any scenario it continues from.
 - `nix run .#shots` plays the same scenarios on a virtual display and saves pictures to `target/shots`. Name groups to run only those, as in `nix run .#shots -- learning`. For a visual change, add `await picture("name")` to the scenario that shows it.
 - `nix develop` opens a shell with the same pinned tools, for anything else.
+
+GitHub runs the same check on every push to `main`, and refuses to let `main` be force-pushed or deleted.
 
 ## Layout
 
@@ -25,7 +27,7 @@ Run these from the repository root. Nix supplies every tool.
 ## Rules
 
 - Keep Godot out of the core Rust library. Wiring, tests, and training must be checkable without opening the game, and godot-rust can still introduce breaking changes.
-- Don't build on the code in `docs/prototypes/`. It shows the intended feel and was written to be thrown away.
+- Don't build on the code in `docs/prototypes/`. It was written to be thrown away, and level 2.4 in the game has replaced it as the reference for feel.
 - Before adding or reordering a level, check that it only needs parts and ideas from earlier levels. Players start with algebra and basic programming, and nothing else.
 - Check every backward part against small nudges of its inputs. A wrong gradient can still appear to train, and here it would also teach something false.
-- Follow the terms in the spec. Say "blame" in level text before 2.6, and "gradient" may appear from 2.6 onward.
+- Follow the terms in the spec. Say "blame" in level text before 2.6, and "gradient" may appear from 2.6 onward. A test checks this in every level file.

@@ -36,7 +36,7 @@ The player knows high school algebra and very basic programming, such as loops a
 - The player adds parts, drags from an output to an input to wire them, and sees values move along the wires. One output can feed many inputs. An input accepts one wire, and a new wire replaces the old one.
 - A wire that would create a loop is refused with a reason.
 - Teal marks forward values and orange marks blame. Labels or shapes carry the same meaning, so color is never the only signal.
-- The [sample level prototype](prototypes/blame-the-inputs.html) is the reference for wiring, feedback, and look. Its code is disposable.
+- Level 2.4 in the game is the reference for wiring, feedback, and look. It replaced the [sample level prototype](prototypes/blame-the-inputs.html), whose code is disposable.
 - Every action works with the keyboard as well as the mouse.
 
 ### Testing a solution
