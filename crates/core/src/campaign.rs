@@ -425,6 +425,7 @@ fn without_repeats(parts: impl IntoIterator<Item = PartKind>) -> Vec<PartKind> {
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::path::Path;
 
     use tempfile::TempDir;
 
@@ -1181,5 +1182,55 @@ mod tests {
             let problem = stage.level.as_ref().unwrap_err().to_string();
             assert!(problem.contains(name), "{problem}");
         }
+    }
+
+    fn level_files_in_the_game() -> Vec<(String, String)> {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../game/levels");
+        fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "toml")
+            })
+            .map(|path| {
+                let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+                (name, fs::read_to_string(&path).unwrap())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_level_file_in_the_game_opens_without_a_problem() {
+        let folder = TempDir::new().unwrap();
+        let files = level_files_in_the_game();
+        let campaign = Campaign::open(
+            folder.path().join("progress.toml"),
+            files
+                .iter()
+                .map(|(name, text)| (name.as_str(), text.as_str())),
+        );
+        let problems: Vec<String> = campaign
+            .stages
+            .iter()
+            .filter_map(|stage| stage.level.as_ref().err())
+            .map(ToString::to_string)
+            .collect();
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
+    fn levels_say_blame_until_2_6_introduces_the_word_gradient() {
+        let introduction = Position {
+            chapter: 2,
+            number: 6,
+        };
+        let too_early: Vec<String> = level_files_in_the_game()
+            .into_iter()
+            .filter(|(_, text)| text.to_lowercase().contains("gradient"))
+            .filter(|(name, text)| Stage::read(name, text).position < introduction)
+            .map(|(name, _)| name)
+            .collect();
+        assert!(too_early.is_empty(), "{too_early:?}");
     }
 }
