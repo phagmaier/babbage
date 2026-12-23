@@ -1,0 +1,574 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Blame the inputs</title>
+<style>
+:root {
+  --ink: #0f1a22;
+  --panel: #16242e;
+  --board: #12202a;
+  --line: #2c4250;
+  --text: #f3ecdd;
+  --muted: #a9b8bd;
+  --signal: #7fd6ca;
+  --blame: #ffa25c;
+  --pass: #a4dc7c;
+  --fail: #ff8a80;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; background: var(--ink); color: var(--text); font: 16px/1.5 system-ui, sans-serif; display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--muted); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+button.primary { background: var(--text); color: var(--ink); border-color: var(--text); font-weight: 650; padding: 9px 18px; }
+.question { padding: 8px 24px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+main { flex: 1; display: grid; grid-template-columns: 360px minmax(0, 1fr); }
+.brief { padding: 24px; border-right: 1px solid var(--line); }
+h1 { font-size: 30px; line-height: 1.15; margin: 0 0 12px; letter-spacing: -.01em; }
+h2 { font-size: 16px; margin: 24px 0 8px; }
+p { margin: 0 0 12px; }
+.goal { font-weight: 600; }
+.word-blame { color: var(--blame); }
+.word-signal { color: var(--signal); font-family: var(--mono); }
+.nudges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nudge-result { font: 14px/1.6 var(--mono); min-height: 68px; color: var(--muted); }
+.nudge-result b { color: var(--text); font-weight: 600; }
+.hints ol { padding-left: 20px; margin: 0 0 10px; }
+.hints li { margin-bottom: 8px; }
+.work { padding: 16px 24px 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; }
+.group { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.group > span { color: var(--muted); font-size: 14px; }
+.case[aria-pressed="true"] { background: var(--line); border-color: var(--muted); }
+.board { position: relative; flex: 1; min-height: 430px; background-color: var(--board); background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 24px 24px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; touch-action: none; user-select: none; }
+.board svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.wire { fill: none; stroke: var(--signal); stroke-width: 3; pointer-events: none; }
+.wire.blame { stroke: var(--blame); }
+.wire.live { stroke-dasharray: 10 6; animation: flow .7s linear infinite; }
+.wire.draft { stroke-dasharray: 4 6; opacity: .8; }
+.wire-hit { fill: none; stroke: transparent; stroke-width: 18; pointer-events: stroke; cursor: pointer; }
+.wire-hit:hover + .wire { stroke: var(--fail); }
+@keyframes flow { to { stroke-dashoffset: -16; } }
+.node { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.node.part { width: 144px; height: 84px; cursor: grab; border-color: #4a6473; }
+.node.part.dragging { cursor: grabbing; z-index: 3; }
+.node.end { width: 152px; height: 60px; padding: 7px 14px; }
+.node .name { font-size: 13px; color: var(--muted); display: block; line-height: 1.4; }
+.node .value { font: 600 20px/1.2 var(--mono); color: var(--signal); }
+.node.blame .value { color: var(--blame); }
+.node .value.empty { color: var(--muted); }
+.part .name { position: absolute; left: 24px; top: 9px; }
+.part .value { position: absolute; left: 24px; bottom: 12px; }
+.remove { position: absolute; right: 4px; top: 4px; width: 26px; height: 26px; padding: 0; border: 0; color: var(--muted); font-size: 13px; }
+.remove:hover { color: var(--fail); }
+.port { position: absolute; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; cursor: crosshair; }
+.port::after { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--ink); border: 3px solid var(--signal); }
+.port.blame::after { border-color: var(--blame); }
+.port.unset::after { border-color: var(--muted); }
+.port.out::after { background: currentColor; }
+.port.out { color: var(--signal); }
+.port.out.blame { color: var(--blame); }
+.port.out.unset { color: var(--muted); }
+.port:hover::after, .port.picked::after { transform: scale(1.3); }
+.board.wiring .port.in::after { box-shadow: 0 0 0 4px rgb(243 236 221 / .22); }
+.empty-board { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; color: var(--muted); width: 260px; margin: 0; pointer-events: none; }
+.status { min-height: 24px; margin: 0; }
+.status.pass { color: var(--pass); }
+.status.fail { color: var(--fail); }
+.results { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; font: 13px/1.5 var(--mono); }
+.results li { border-top: 3px solid var(--line); padding-top: 6px; color: var(--muted); }
+.results li.pass { border-color: var(--pass); }
+.results li.fail { border-color: var(--fail); }
+.results strong { display: block; color: var(--text); }
+.chain { position: relative; }
+.chain svg { width: 100%; height: auto; display: block; background: var(--board); border: 1px solid var(--line); border-radius: 8px; }
+.chain text { fill: var(--text); font: 15px system-ui, sans-serif; text-anchor: middle; }
+.chain .num { font: 600 22px var(--mono); fill: var(--signal); }
+.chain .back { font: 600 16px var(--mono); fill: var(--blame); }
+.chain .small { font-size: 13px; fill: var(--muted); }
+.chain rect { fill: var(--panel); stroke: #4a6473; }
+.chain path { fill: none; stroke: var(--signal); stroke-width: 3; }
+.score { display: flex; flex-wrap: wrap; gap: 8px 40px; font: 18px var(--mono); }
+.score b { font-size: 26px; }
+@media (min-width: 901px) { .work { position: sticky; top: 0; height: calc(100vh - 38px); min-height: 640px; } }
+@media (max-width: 900px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .brief { border-right: 0; border-bottom: 1px solid var(--line); }
+  .results { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) { .wire.live { animation: none; } }
+</style>
+</head>
+<body>
+<div class="question">Throwaway prototype. The question: is wiring your own blame signal clear, and is it fun?</div>
+<main>
+  <section class="brief">
+    <h1>Blame the inputs</h1>
+    <p>A Multiply part takes <span class="word-signal">a</span> and <span class="word-signal">b</span> and outputs <span class="word-signal">a × b</span>. Further along, the machine’s answer was wrong.</p>
+    <p>A <span class="word-blame">blame</span> signal has come back. It says how much the error changes when Multiply’s output goes up by 1.</p>
+    <p class="goal">Wire the board so it works out the blame for a and the blame for b: how much the error changes when each one goes up by 1.</p>
+    <h2>Try it on the current case</h2>
+    <div class="nudges">
+      <div><button id="nudge-a">Raise a by 1</button><div class="nudge-result" id="result-a" aria-live="polite"></div></div>
+      <div><button id="nudge-b">Raise b by 1</button><div class="nudge-result" id="result-b" aria-live="polite"></div></div>
+    </div>
+    <div class="hints">
+      <h2>Hints</h2>
+      <ol id="hint-list" aria-live="polite"></ol>
+      <button id="hint">Show a hint</button>
+    </div>
+  </section>
+  <section class="work" id="puzzle">
+    <div class="bar">
+      <div class="group"><span>Add a part</span><button data-add="multiply">× Multiply</button><button data-add="add">+ Add</button></div>
+      <div class="group" id="cases"><span>Case on the board</span></div>
+    </div>
+    <div class="board" id="board">
+      <svg id="wires" aria-hidden="true"></svg>
+      <p class="empty-board" id="empty">Add a part, then drag from a filled dot to a hollow dot to connect them.</p>
+    </div>
+    <div class="bar">
+      <p class="status" id="status" role="status"></p>
+      <div class="group"><button id="clear">Clear board</button><button class="primary" id="run">Run tests</button><button class="primary" id="payoff" hidden>Use your part</button></div>
+    </div>
+    <ul class="results" id="results"></ul>
+  </section>
+  <section class="work" id="learning" hidden>
+    <h2 style="margin-top:0;font-size:22px">Your part, used twice, can learn</h2>
+    <p style="max-width:70ch">This machine multiplies its input by two dials. The orange numbers come from the circuit you just wired, one copy inside each Multiply. Each step turns both dials a little against their blame.</p>
+    <div class="chain" id="chain"></div>
+    <div class="score" id="score" aria-live="polite"></div>
+    <div class="group"><button class="primary" id="step">Learn one step</button><button id="many">Learn 25 steps</button><button id="restart">Reset dials</button><button id="back">Back to the puzzle</button></div>
+    <p class="status" id="learned" role="status"></p>
+  </section>
+</main>
+<script>
+const CASES = [
+  { a: 3, b: 5, blame: 2 },
+  { a: 4, b: -2, blame: 1 },
+  { a: -1.5, b: 6, blame: -3 },
+  { a: 0, b: 7, blame: 2.5 },
+]
+const PARTS = {
+  multiply: { label: 'Multiply ×', apply: (x, y) => x * y },
+  add: { label: 'Add +', apply: (x, y) => x + y },
+}
+const SOURCES = { a: 'a', b: 'b', blame: 'incoming blame' }
+const SINKS = { blameA: 'blame for a', blameB: 'blame for b' }
+const HINTS = [
+  'Raise a by 1 and watch the output. Which number on the board matches how far it moved?',
+  'When a goes up by 1, the output moves by b. Each 1 the output moves changes the error by the incoming blame. One effect feeds the other, so they multiply.',
+  'With a = 3, b = 5 and blame 2, the blame for a is 5 × 2 = 10. Wire b and the incoming blame into a Multiply, and send it to “blame for a”. The other input works the same way, with a in place of b.',
+]
+const FEWEST_PARTS = 2
+
+const incoming = (graph, node, slot) => graph.wires.find(w => w.to === node && w.slot === slot)
+
+function evaluate(graph, node, inputs) {
+  if (node in SOURCES) return inputs[node]
+  const read = slot => {
+    const wire = incoming(graph, node, slot)
+    return wire ? evaluate(graph, wire.from, inputs) : null
+  }
+  if (node in SINKS) return read(0)
+  const x = read(0)
+  const y = read(1)
+  if (x === null || y === null) return null
+  return PARTS[graph.parts.find(p => p.id === node).kind].apply(x, y)
+}
+
+function dependsOn(graph, node, target) {
+  if (node === target) return true
+  return graph.wires.some(w => w.to === node && dependsOn(graph, w.from, target))
+}
+
+function connect(graph, from, to, slot) {
+  if (dependsOn(graph, from, to)) return { graph, rejected: 'That would make a loop: the part would be waiting for its own answer.' }
+  const wires = graph.wires.filter(w => !(w.to === to && w.slot === slot))
+  return { graph: { ...graph, wires: [...wires, { from, to, slot }] } }
+}
+
+function errorChange(inputs, raised) {
+  const before = inputs.a * inputs.b
+  const after = (inputs.a + (raised === 'a')) * (inputs.b + (raised === 'b'))
+  return { before, after, error: (after - before) * inputs.blame }
+}
+
+function test(graph) {
+  return CASES.map(inputs => {
+    const checks = [['a', 'blameA'], ['b', 'blameB']].map(([input, sink]) => ({
+      input, expected: errorChange(inputs, input).error, actual: evaluate(graph, sink, inputs),
+    }))
+    const wrong = checks.find(c => c.actual === null || Math.abs(c.actual - c.expected) > 1e-6)
+    return { inputs, checks, wrong }
+  })
+}
+
+const LEARNING_START = { first: 1.5, second: 2 }
+const MACHINE_INPUT = 2
+const TARGET = 3
+const STEP_SIZE = 0.01
+
+function runMachine(graph, dials) {
+  const middle = MACHINE_INPUT * dials.first
+  const output = middle * dials.second
+  const gap = output - TARGET
+  const late = { a: middle, b: dials.second, blame: gap }
+  const middleBlame = evaluate(graph, 'blameA', late)
+  const early = { a: MACHINE_INPUT, b: dials.first, blame: middleBlame }
+  return {
+    middle, output, error: gap * gap / 2, gap, middleBlame,
+    secondBlame: evaluate(graph, 'blameB', late),
+    firstBlame: evaluate(graph, 'blameB', early),
+  }
+}
+
+function learn(graph, dials) {
+  const run = runMachine(graph, dials)
+  return { first: dials.first - STEP_SIZE * run.firstBlame, second: dials.second - STEP_SIZE * run.secondBlame }
+}
+
+const $ = id => document.getElementById(id)
+const board = $('board')
+const elements = new Map()
+let graph = { parts: [], wires: [] }
+let currentCase = 0
+let picked = null
+let pointer = null
+let results = null
+let hintsShown = 0
+let nextId = 1
+let dials = { ...LEARNING_START }
+
+const show = n => n === null ? '–' : String(Math.round(n * 100) / 100 || 0).replace('-', '−')
+const signed = n => (n > 0 ? '+' : '') + show(n)
+const make = (tag, className, text = '') => Object.assign(document.createElement(tag), { className, textContent: text })
+
+function say(text, tone = '') {
+  $('status').textContent = text
+  $('status').className = `status ${tone}`
+}
+
+function port(kind, node, slot, label, position) {
+  const el = make('button', `port ${kind}`)
+  el.dataset[kind] = node
+  el.dataset.slot = slot
+  el.setAttribute('aria-label', label)
+  Object.assign(el.style, position)
+  if (kind === 'out') {
+    el.addEventListener('pointerdown', e => {
+      e.stopPropagation()
+      const again = picked === node
+      picked = again ? null : node
+      pointer = again ? null : { startX: e.clientX, startY: e.clientY, ...toBoard(e) }
+      el.releasePointerCapture?.(e.pointerId)
+      draw()
+    })
+    el.addEventListener('click', e => {
+      if (e.detail !== 0) return
+      picked = picked === node ? null : node
+      pointer = null
+      draw()
+    })
+  } else {
+    el.addEventListener('pointerdown', e => e.stopPropagation())
+    el.addEventListener('click', () => {
+      if (picked) return plug(node, slot)
+      if (incoming(graph, node, slot)) unplug(node, slot)
+      else say('Pick a filled dot first, then choose this one.')
+    })
+  }
+  return el
+}
+
+const toBoard = e => {
+  const box = board.getBoundingClientRect()
+  return { x: e.clientX - box.left, y: e.clientY - box.top }
+}
+
+function changed(next) {
+  graph = next
+  results = null
+  say('')
+  draw()
+}
+
+function plug(node, slot) {
+  const attempt = connect(graph, picked, node, slot)
+  picked = pointer = null
+  changed(attempt.graph)
+  if (attempt.rejected) say(attempt.rejected, 'fail')
+}
+
+function unplug(node, slot) {
+  changed({ ...graph, wires: graph.wires.filter(w => !(w.to === node && w.slot === slot)) })
+}
+
+function buildEnd(id, label, isSource) {
+  const el = make('div', `node end ${id.startsWith('blame') ? 'blame' : ''}`)
+  el.append(make('span', 'name', label), make('span', 'value'))
+  el.append(isSource
+    ? port('out', id, 0, `Take a wire from ${label}`, { right: '-1px', top: '14px' })
+    : port('in', id, 0, `Connect to ${label}`, { left: '-1px', top: '14px' }))
+  if (!isSource) el.style.paddingLeft = '36px'
+  board.append(el)
+  elements.set(id, el)
+}
+
+function buildPart(part) {
+  const el = make('div', 'node part')
+  const label = PARTS[part.kind].label
+  el.tabIndex = 0
+  el.setAttribute('role', 'group')
+  el.setAttribute('aria-label', `${label} part. Arrow keys move it, Delete removes it.`)
+  const remove = make('button', 'remove', '✕')
+  remove.setAttribute('aria-label', `Remove ${label}`)
+  remove.addEventListener('pointerdown', e => e.stopPropagation())
+  remove.addEventListener('click', () => removePart(part.id))
+  el.append(make('span', 'name', label), make('span', 'value'), remove,
+    port('in', part.id, 0, `First input of ${label}`, { left: '-15px', top: '9px' }),
+    port('in', part.id, 1, `Second input of ${label}`, { left: '-15px', top: '43px' }),
+    port('out', part.id, 0, `Take a wire from ${label}`, { right: '-15px', top: '43px' }))
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId)
+    el.classList.add('dragging')
+    const start = { x: e.clientX, y: e.clientY, partX: part.x, partY: part.y }
+    const move = m => { place(part, start.partX + m.clientX - start.x, start.partY + m.clientY - start.y); draw() }
+    const stop = () => { el.classList.remove('dragging'); el.removeEventListener('pointermove', move) }
+    el.addEventListener('pointermove', move)
+    el.addEventListener('pointerup', stop, { once: true })
+    el.addEventListener('pointercancel', stop, { once: true })
+  })
+  el.addEventListener('keydown', e => {
+    if (e.target !== el) return
+    const step = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[e.key]
+    if (step) { e.preventDefault(); place(part, part.x + step[0], part.y + step[1]); draw() }
+    if (e.key === 'Delete' || e.key === 'Backspace') removePart(part.id)
+  })
+  board.append(el)
+  elements.set(part.id, el)
+}
+
+function place(part, x, y) {
+  part.x = Math.max(16, Math.min(board.clientWidth - 160, x))
+  part.y = Math.max(8, Math.min(board.clientHeight - 92, y))
+}
+
+function addPart(kind) {
+  const part = { id: `part${nextId++}`, kind }
+  const overlaps = other => Math.abs(other.x - part.x) < 24 && Math.abs(other.y - part.y) < 92
+  for (let slot = 0; slot < 24; slot++) {
+    place(part, board.clientWidth / 2 - 72 + Math.floor(slot / 3) * 28, 56 + (slot % 3) * 124)
+    if (!graph.parts.some(overlaps)) break
+  }
+  buildPart(part)
+  changed({ ...graph, parts: [...graph.parts, part] })
+}
+
+function removePart(id) {
+  elements.get(id).remove()
+  elements.delete(id)
+  if (picked === id) picked = null
+  changed({ parts: graph.parts.filter(p => p.id !== id), wires: graph.wires.filter(w => w.from !== id && w.to !== id) })
+  board.parentElement.querySelector('[data-add]').focus()
+}
+
+function dot(selector) {
+  const box = board.querySelector(selector).getBoundingClientRect()
+  const origin = board.getBoundingClientRect()
+  return { x: box.left + box.width / 2 - origin.left - board.clientLeft, y: box.top + box.height / 2 - origin.top - board.clientTop }
+}
+
+function curve(from, to) {
+  const reach = Math.max(50, Math.abs(to.x - from.x) / 2)
+  return `M${from.x} ${from.y} C${from.x + reach} ${from.y} ${to.x - reach} ${to.y} ${to.x} ${to.y}`
+}
+
+function svgPath(className, d) {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('class', className)
+  path.setAttribute('d', d)
+  return path
+}
+
+function draw() {
+  const inputs = CASES[currentCase]
+  const width = board.clientWidth
+  const height = board.clientHeight
+  Object.keys(SOURCES).forEach((id, i) => Object.assign(elements.get(id).style, { left: '16px', top: `${height * (i + .5) / 3 - 30}px` }))
+  Object.keys(SINKS).forEach((id, i) => Object.assign(elements.get(id).style, { left: `${width - 168}px`, top: `${height * (i + .5) / 2 - 30}px` }))
+  graph.parts.forEach(p => Object.assign(elements.get(p.id).style, { left: `${p.x}px`, top: `${p.y}px` }))
+
+  for (const [id, el] of elements) {
+    const value = evaluate(graph, id, inputs)
+    const tainted = dependsOn(graph, id, 'blame')
+    const output = el.querySelector('.value')
+    output.textContent = show(value)
+    output.classList.toggle('empty', value === null)
+    if (!(id in SINKS)) el.classList.toggle('blame', tainted)
+    el.querySelectorAll('.port').forEach(p => {
+      const wire = p.dataset.in ? incoming(graph, id, Number(p.dataset.slot)) : null
+      const isBlame = p.dataset.in ? wire && dependsOn(graph, wire.from, 'blame') : tainted
+      p.classList.toggle('blame', Boolean(isBlame))
+      p.classList.toggle('unset', p.dataset.in ? !wire : value === null)
+      p.classList.toggle('picked', p.dataset.out === picked)
+    })
+  }
+
+  const svg = $('wires')
+  svg.replaceChildren()
+  for (const wire of graph.wires) {
+    const d = curve(dot(`[data-out="${wire.from}"]`), dot(`[data-in="${wire.to}"][data-slot="${wire.slot}"]`))
+    const hit = svgPath('wire-hit', d)
+    hit.addEventListener('click', () => unplug(wire.to, wire.slot))
+    const live = evaluate(graph, wire.from, inputs) !== null
+    svg.append(hit, svgPath(`wire ${live ? 'live' : ''} ${dependsOn(graph, wire.from, 'blame') ? 'blame' : ''}`, d))
+  }
+  if (picked && pointer) svg.append(svgPath(`wire draft ${dependsOn(graph, picked, 'blame') ? 'blame' : ''}`, curve(dot(`[data-out="${picked}"]`), pointer)))
+
+  board.classList.toggle('wiring', Boolean(picked))
+  $('empty').hidden = graph.parts.length > 0
+  document.querySelectorAll('.case').forEach((b, i) => b.setAttribute('aria-pressed', i === currentCase))
+  drawResults()
+}
+
+function drawResults() {
+  $('results').replaceChildren(...CASES.map((c, i) => {
+    const result = results?.[i]
+    const item = make('li', result ? (result.wrong ? 'fail' : 'pass') : '')
+    item.append(make('strong', '', `Case ${i + 1}${result ? (result.wrong ? ': wrong' : ': passed') : ''}`),
+      `a ${show(c.a)}, b ${show(c.b)}, blame ${show(c.blame)}`)
+    return item
+  }))
+  const solved = Boolean(results) && results.every(r => !r.wrong)
+  $('payoff').hidden = !solved
+  $('run').hidden = solved
+}
+
+function runTests() {
+  results = test(graph)
+  const failed = results.findIndex(r => r.wrong)
+  if (failed < 0) {
+    const used = graph.parts.length
+    say(used <= FEWEST_PARTS ? `All four cases pass, with the fewest parts possible (${used}).` : `All four cases pass with ${used} parts. Optional goal: do it with ${FEWEST_PARTS}.`, 'pass')
+    draw()
+    $('payoff').focus()
+    return
+  }
+  selectCase(failed)
+  const { input, expected, actual } = results[failed].wrong
+  say(actual === null
+    ? `Nothing is reaching “blame for ${input}” yet.`
+    : `Case ${failed + 1}: raising ${input} by 1 changes the error by ${show(expected)}, but your board says ${show(actual)}.`, 'fail')
+}
+
+function selectCase(index) {
+  if (index !== currentCase) {
+    $('result-a').replaceChildren()
+    $('result-b').replaceChildren()
+  }
+  currentCase = index
+  draw()
+}
+
+function nudge(input) {
+  const { before, after, error } = errorChange(CASES[currentCase], input)
+  const line = (label, value) => { const row = make('div', ''); row.append(label, make('b', '', value)); return row }
+  $(`result-${input}`).replaceChildren(line('output ', `${show(before)} → ${show(after)}`), line('moved ', signed(after - before)), line('error ', signed(error)))
+}
+
+function drawLearning() {
+  const run = runMachine(graph, dials)
+  const box = (x, y, w, label) => `<rect x="${x}" y="${y}" width="${w}" height="64" rx="8"/><text x="${x + w / 2}" y="${y + 38}">${label}</text>`
+  const value = (x, y, label, n, blame, note = '') => `<text class="small" x="${x}" y="${y}">${label}</text><text class="num" x="${x}" y="${y + 26}">${n.toFixed(2).replace('-', '−')}</text><text class="back" x="${x}" y="${y + 50}">blame ${show(blame)}</text>${note && `<text class="small" x="${x}" y="${y + 70}">${note}</text>`}`
+  $('chain').innerHTML = `<svg viewBox="0 0 960 330" role="img" aria-label="Input times first dial times second dial gives the output">
+    <path d="M130 95H230M310 215V127M390 95H550M630 215V127M710 95H830"/>
+    ${box(230, 63, 160, 'Multiply ×')}${box(550, 63, 160, 'Multiply ×')}
+    ${value(75, 70, 'input', MACHINE_INPUT, evaluate(graph, 'blameA', { a: MACHINE_INPUT, b: dials.first, blame: run.middleBlame }), 'fixed, so unused')}
+    ${value(310, 238, 'first dial', dials.first, run.firstBlame)}
+    ${value(470, 30, 'middle', run.middle, run.middleBlame).replaceAll('y="80"', 'y="122"')}
+    ${value(630, 238, 'second dial', dials.second, run.secondBlame)}
+    ${value(885, 70, 'output', run.output, run.gap)}
+  </svg>`
+  $('score').innerHTML = `<span>output <b>${show(run.output)}</b></span><span>target <b>${show(TARGET)}</b></span><span>error <b>${run.error.toFixed(3)}</b></span>`
+  $('learned').textContent = run.error < 0.001 ? 'It got within a few hundredths of the target. Nobody told it which dial settings to use.' : ''
+  $('learned').className = 'status pass'
+}
+
+function learnMany() {
+  const controls = ['step', 'many', 'restart', 'back'].map($)
+  controls.forEach(c => c.disabled = true)
+  let left = 25
+  const tick = () => {
+    dials = learn(graph, dials)
+    drawLearning()
+    if (--left) return setTimeout(tick, 60)
+    controls.forEach(c => c.disabled = false)
+    $('many').focus()
+  }
+  tick()
+}
+
+function showLearning(visible) {
+  $('learning').hidden = !visible
+  $('puzzle').hidden = visible
+  if (visible) { dials = { ...LEARNING_START }; drawLearning(); $('step').focus() } else draw()
+}
+
+window.addEventListener('pointermove', e => {
+  if (!picked) return
+  pointer = { ...pointer, ...toBoard(e) }
+  draw()
+})
+window.addEventListener('pointerup', e => {
+  if (!picked || pointer?.startX === undefined) return
+  const near = [...board.querySelectorAll('[data-in]')]
+    .map(el => { const b = el.getBoundingClientRect(); return { el, away: Math.hypot(b.left + b.width / 2 - e.clientX, b.top + b.height / 2 - e.clientY) } })
+    .sort((x, y) => x.away - y.away)[0]
+  const travelled = Math.hypot(e.clientX - pointer.startX, e.clientY - pointer.startY)
+  delete pointer.startX
+  if (travelled < 6) return
+  if (near.away < 30) return plug(near.el.dataset.in, Number(near.el.dataset.slot))
+  picked = pointer = null
+  draw()
+})
+board.addEventListener('pointerdown', () => { if (picked) { picked = pointer = null; draw() } })
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && picked) { picked = pointer = null; draw() } })
+new ResizeObserver(() => { graph.parts.forEach(p => place(p, p.x, p.y)); if (!$('puzzle').hidden) draw() }).observe(board)
+
+Object.entries(SOURCES).forEach(([id, label]) => buildEnd(id, label, true))
+Object.entries(SINKS).forEach(([id, label]) => buildEnd(id, label, false))
+CASES.forEach((_, i) => {
+  const button = make('button', 'case', String(i + 1))
+  button.setAttribute('aria-label', `Show case ${i + 1}`)
+  button.addEventListener('click', () => selectCase(i))
+  $('cases').append(button)
+})
+document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addPart(b.dataset.add)))
+$('nudge-a').addEventListener('click', () => nudge('a'))
+$('nudge-b').addEventListener('click', () => nudge('b'))
+$('run').addEventListener('click', runTests)
+$('clear').addEventListener('click', () => {
+  graph.parts.forEach(p => { elements.get(p.id).remove(); elements.delete(p.id) })
+  picked = pointer = null
+  changed({ parts: [], wires: [] })
+})
+$('hint').addEventListener('click', () => {
+  $('hint-list').append(make('li', '', HINTS[hintsShown++]))
+  $('hint').textContent = 'Show the next hint'
+  $('hint').hidden = hintsShown === HINTS.length
+})
+$('payoff').addEventListener('click', () => showLearning(true))
+$('back').addEventListener('click', () => showLearning(false))
+$('step').addEventListener('click', () => { dials = learn(graph, dials); drawLearning() })
+$('many').addEventListener('click', learnMany)
+$('restart').addEventListener('click', () => { dials = { ...LEARNING_START }; drawLearning() })
+draw()
+</script>
+</body>
+</html>

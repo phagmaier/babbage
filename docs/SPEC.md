@@ -1,0 +1,153 @@
+# Spec
+
+Status: ready to implement for the first version (chapters 1 to 3). Chapters 4 to 8 are a draft.
+
+## Goal
+
+A desktop puzzle game that teaches how large language models work by having the player build one, concept by concept, from the underlying math through tokenization, training, transformers, and post-training. Turing Complete does this for computer architecture and is the inspiration. The goal is real understanding, not a strong model.
+
+The player knows high school algebra and very basic programming, such as loops and ifs. The game teaches everything else.
+
+## Scope
+
+**First version:** the 29 levels in [LEVELS.md](LEVELS.md), covering chapters 1 to 3. It ends when Babbage, the machine, speaks names it invented using a model whose important parts the player built.
+
+**Later:** chapters 4 to 8, described under [Later chapters](#later-chapters).
+
+**Out of scope:** AI topics unrelated to LLMs, a browser version, online features, a level editor, and any requirement for a dedicated graphics card.
+
+## Terms
+
+- **Part:** a block with inputs and an output, either supplied by the game or built by the player.
+- **Board:** the area where parts are placed and wired.
+- **Machine:** parts connected to make predictions. Babbage is the character formed by the player's machines over the whole game.
+- **Dial:** a number the machine can adjust. The usual term is weight or parameter.
+- **Error:** one number saying how wrong the machine is. The usual term is loss.
+- **Blame:** how much the error changes when a value rises by 1, judged from a tiny nudge. The usual term is gradient. The game says "blame" until level 2.6 introduces "gradient".
+- **Backward side:** the wiring inside a part that turns blame for its output into blame for its inputs.
+- **Case:** one set of inputs and the expected result, used to test a level.
+- **Fast equivalent:** the game's built-in version of a part, used in place of a solved one.
+
+## Behavior
+
+### Playing a level
+
+- A level shows a short goal, the parts available, a board, test cases, and hints.
+- The player adds parts, drags from an output to an input to wire them, and sees values move along the wires. One output can feed many inputs. An input accepts one wire, and a new wire replaces the old one.
+- A wire that would create a loop is refused with a reason.
+- Teal marks forward values and orange marks blame. Labels or shapes carry the same meaning, so color is never the only signal.
+- The [sample level prototype](prototypes/blame-the-inputs.html) is the reference for wiring, feedback, and look. Its code is disposable.
+- Every action works with the keyboard as well as the mouse.
+
+### Testing a solution
+
+- The player runs tests when ready. Any correct solution passes.
+- A failure shows the first failing case on the board and says what was expected, what the board produced, and what the difference means.
+- Tests include generated cases as well as the visible ones, so a circuit that only fits the visible numbers fails. A generated case that fails is shown like any other.
+- Backward sides are checked by nudging inputs slightly and comparing the change in error.
+- Optional goals reward using fewer parts. They never block progress.
+
+### Hints and skipping
+
+- Each level has three hints: a nudge, an explanation, and a worked example. Using them has no penalty.
+- Four topics have a short skip challenge, listed in LEVELS.md. Passing one unlocks the same parts as the levels it replaces, and those levels stay playable.
+
+### Reusing parts
+
+- A solved part joins the toolbox and can be used in later levels.
+- When a solved part is used later, the game runs its fast equivalent. The player can still open the part and see their own wiring.
+- Editing a solved part doesn't affect later levels until the new version passes. The last passing version stays in use.
+
+### Training
+
+- Training runs on the processor without freezing the interface. The player sees the error fall, and can pause or stop.
+- While training runs, changes to the board, the data, and the settings are disabled for that machine.
+- If the error grows without limit, training stops, keeps the last usable dials, and explains the likely cause.
+- The same seed and settings give the same result on the same computer.
+
+### Code levels
+
+- Levels 3.3 and 3.12 use a small Python-like language. The player's code can't reach files, the network, or anything else outside the level.
+- Errors name the line and explain the problem in plain words. Code that runs too long is stopped, and the game stays responsive.
+
+### Story
+
+- Babbage is the only character. It is silent through chapter 2, babbles invented names at the end of chapter 3, tells stories in chapter 7, and talks with the player in chapter 8.
+- At those moments its words come from the model the player trained, not a script.
+
+### Saving
+
+- Progress, solutions, and trained dials save automatically and survive a restart.
+- A damaged save is kept aside, not deleted, and the player is told what happened.
+- The player can reset one level or all progress from inside the game. Resetting everything asks for confirmation.
+
+## Decisions
+
+### Made by the user
+
+- **Interaction:** wiring first, with small pieces of code only for step-by-step procedures. Wiring-only makes tokenizers and text generation awkward. Mostly-code feels like a course and overlaps with Hidden Layer.
+- **Math in context:** no separate math chapter. Each idea arrives just before the player needs it.
+- **Platform:** desktop, for better visuals and training speed. See [Measurements](#measurements).
+- **First version:** chapters 1 to 3 in full, instead of a thin version of all eight, because it teaches better and shows whether the idea works.
+- **Backpropagation by hand:** the player wires the backward side of each basic part once.
+- **Story:** the machine as the only character, named Babbage. A full plot costs more and can get in the way of the teaching.
+- **Levels:** the list in LEVELS.md.
+
+### Delegated to the agent
+
+- **Engine:** Godot 4 for the board, interface, animation, and sound. It is free, open source, strong at 2D, and packaged in Nix. Bevy would mean building more of the interface by hand.
+- **Core library:** a standalone Rust library with no Godot dependency. It owns wiring rules, evaluation, tests, training, and level loading, so all of these can be checked without opening the game.
+- **Connection:** a thin separate crate using godot-rust. That library has no 1.0 release and warns of breaking changes, so its version is pinned and little code depends on it.
+- **Levels as data:** level text, parts, cases, and hints live in data files, so most levels need no new code.
+- **Player code language:** Starlark is the first choice because its syntax follows Python and it has no file or network access by default. How to stop long-running code in its Rust version is unconfirmed. If it can't be stopped safely, choose another embedded language.
+- **Names data:** US Social Security national baby names, published as CC0.
+- **"Blame" first:** the plain word comes before the technical one.
+
+## Acceptance for the first version
+
+- A player can go from level 1.1 to 3.12 using only what the game teaches, on a computer without a dedicated graphics card.
+- Every level can be solved with the parts available at that point, and every wrong answer gets a specific explanation.
+- In 2.9, the player's own training loop beats the error limit from 1.7.
+- In 3.9, the trained one-letter model's chances closely match the count table.
+- In 3.10, the name model trains in under a minute on an Intel i5-9400.
+- In 3.12, Babbage speaks names generated by the player's model, including names that aren't in the training data.
+- Closing and reopening the game at any point keeps progress.
+- The game runs on Linux and Windows.
+
+## Later chapters
+
+A draft, to be detailed after the first version has been played.
+
+4. **Text into numbers:** tokenization and embeddings.
+5. **Going deeper:** layers, initialization, normalization, residual connections, batches, better optimizers.
+6. **Attention:** queries, keys and values, masking, multiple heads, RoPE.
+7. **The full transformer:** assembling blocks, data, pretraining, scaling, fast text generation.
+8. **Post-training:** fine-tuning on examples, rewards, reinforcement learning, preferences. Aims for visible behavior changes in a tiny model, such as happier stories or following a simple format, not a useful assistant.
+
+## Open questions
+
+None of these block the first milestone.
+
+- Whether newcomers find the difficulty right. The user liked the sample level but did not comment on difficulty. Needs playtests.
+- Whether the game itself is also called Babbage.
+- Whether it will be sold. Assumed to be a free hobby project.
+- Whether macOS builds work reliably through godot-rust.
+- How long the chapter 7 model takes to train on an ordinary processor, and how good its stories are. Settle this before designing chapters 4 to 8.
+
+## Measurements
+
+Matrix multiplication (192x192, 32-bit floats) on an Intel i5-9400 with 6 cores and no dedicated GPU, 2026-12-22. WebAssembly ran in Node's V8, the engine Chrome uses.
+
+| Version | 1 thread | 6 threads |
+| --- | --- | --- |
+| Native, AVX2 | 110 GFLOP/s | 600 GFLOP/s |
+| WebAssembly, relaxed SIMD | 40 GFLOP/s | 239 GFLOP/s |
+| WebAssembly, standard SIMD | 29 GFLOP/s | 170 GFLOP/s |
+
+## References
+
+- [Turing Complete](https://store.steampowered.com/app/1444480/Turing_Complete), and an [AI summary of its reviews](https://vaporlens.app/app/1444480/turing_complete.md): vague level text, too few hints, a clunky interface, and a difficulty spike around 70%.
+- [Hidden Layer](https://store.steampowered.com/app/5577420), planned for Q1 2027: Python puzzles from 1958 neural networks through attention.
+- [Five-minute laptop training experiment](https://www.seangoedecke.com/model-on-a-mbp/): about 1.8M parameters, using Apple's GPU backend.
+- [godot-rust compatibility and stability](https://godot-rust.github.io/book/toolchain/compatibility.html)
+- [US baby names, national data](https://catalog.data.gov/dataset/baby-names-from-social-security-card-applications-national-data)
