@@ -4,21 +4,15 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-004
-- Last done: BAB-003
+- Next: BAB-005
+- Last done: BAB-004
 
 M1 and M2 are detailed. Later milestones are outlined, because what M1 and M2 show about the board and the difficulty will change them.
 
 ## M1: One real level, and proof the ending works
 
-- [ ] BAB-004: Solve "Blame the inputs" in the real game
-  - Spec: Testing a solution, Hints and skipping, Levels as data
-  - Files: `crates/core/`, `game/level/`, `levels/2-04.*`
-  - Now: `game/main.gd` sets up the 2.4 parts, one fixed case, and the labels in code. The level file replaces that.
-  - Done when: the level loads from a data file; the correct wiring passes; replacing one Multiply with Add fails and names the case, the expected value, and the board's value; a circuit that only fits the visible cases fails on a generated one; three hints appear in order; a malformed level file reports its name and the problem.
-
 - [ ] BAB-005: User compares the Godot level with the prototype
-  - Depends on: BAB-004
+  - Now: `nix run .#play` opens the level. It leaves out two things the prototype has: the “Raise a by 1” buttons, so the first hint asks the player to imagine the change instead, and the “Use your part” learning demo after solving. The verdict should say whether either is missed.
   - Done when: the user has played both, and their verdict on feel, readability, and difficulty is recorded in SPEC.md, with any changes added as tasks before M2 starts.
 
 ## M2: Chapter 1 playable from start to finish
@@ -30,27 +24,27 @@ M1 and M2 are detailed. Later milestones are outlined, because what M1 and M2 sh
 
 - [ ] BAB-007: Play levels 1.1 and 1.2
   - Spec: LEVELS.md 1.1 and 1.2 · Depends on: BAB-006
-  - Files: `game/board/`, `levels/`
+  - Files: `game/board/`, `game/levels/`
   - Done when: a dial can be turned by mouse, keyboard, or typing a number; guesses and answers for all examples are visible while turning; both levels can be solved and a wrong setting explains which example misses and by how much.
 
 - [ ] BAB-008: Play levels 1.3 to 1.5
   - Spec: LEVELS.md 1.3 to 1.5 · Depends on: BAB-007
-  - Files: `crates/core/`, `levels/`
+  - Files: `crates/core/`, `game/levels/`
   - Done when: the player builds Error, Average, and a three-input weighted sum; an Error part that lets positive and negative misses cancel fails with a case that shows it; the solved Error part is reused in 1.4 and can be opened to show the player's own wiring.
 
 - [ ] BAB-009: Send lists along wires in level 1.6
   - Spec: LEVELS.md 1.6, Reusing parts · Depends on: BAB-008
-  - Files: `crates/core/`, `game/board/`, `levels/`
+  - Files: `crates/core/`, `game/board/`, `game/levels/`
   - Done when: list wires look different from single-number wires and show their length; connecting mismatched lengths is refused with both lengths named; the player builds Dot and Neuron; a test shows fast equivalents match the wired versions on generated inputs.
 
 - [ ] BAB-010: Finish chapter 1 with "Tune it by hand"
   - Spec: LEVELS.md 1.7 · Depends on: BAB-009
-  - Files: `levels/`, `game/level/`
+  - Files: `game/levels/`, `game/level/`
   - Done when: the error limit is reachable by hand but takes patience; the best error reached is saved for level 2.9 to beat; the chapter ends with a short scene of Babbage, still silent.
 
 - [ ] BAB-011: Skip a topic with a challenge
   - Spec: Hints and skipping · Depends on: BAB-009
-  - Files: `game/map/`, `levels/`
+  - Files: `game/map/`, `game/levels/`
   - Done when: passing the vectors challenge unlocks the parts from 1.5 and 1.6 and leaves both levels playable; failing it changes nothing.
 
 - [ ] BAB-012: Watch someone new play chapter 1
@@ -74,4 +68,4 @@ Outcomes: letter input and count tables; a choice of player code language, with 
 
 Goal: other people can download and play it. Spec: Acceptance for the first version.
 
-Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, and a decision on macOS; sound and final visual polish; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
+Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.

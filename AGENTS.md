@@ -15,6 +15,7 @@ Run these from the repository root. Nix supplies every tool.
 - `crates/core`: the game's logic, with no Godot dependency.
 - `crates/bridge`: the thin godot-rust layer that exposes `core` to Godot.
 - `game`: the Godot project.
+- `game/levels`: one TOML file per level. Godot reads the text and `core` parses and checks it.
 
 `play` and `check` write `game/.godot/extension_list.cfg` before importing. Without it, Godot 4.7.2 crashes on the first headless import because it finds the extension partway through.
 

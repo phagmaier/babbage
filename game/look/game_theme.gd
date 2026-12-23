@@ -5,6 +5,12 @@ const NODE_VALUE := &"NodeValue"
 const MUTED_LABEL := &"MutedLabel"
 const PART_PANEL := &"PartPanel"
 const END_PANEL := &"EndPanel"
+const TITLE := &"TitleLabel"
+const GOAL := &"GoalLabel"
+const PRIMARY_BUTTON := &"PrimaryButton"
+const CASE_CARD := &"CaseCard"
+const PASSED_CASE := &"PassedCase"
+const MISSED_CASE := &"MissedCase"
 
 
 static func build() -> Theme:
@@ -15,9 +21,17 @@ static func build() -> Theme:
 	add_label(theme, NODE_TITLE, 14, Palette.MUTED)
 	add_label(theme, NODE_VALUE, 20, Palette.MUTED)
 	theme.set_font(&"font", NODE_VALUE, value_font())
+	add_label(theme, TITLE, 28, Palette.TEXT)
+	add_label(theme, GOAL, 16, Palette.TEXT)
+	theme.set_font(&"font", GOAL, bold_font())
 	add_panel(theme, PART_PANEL, Palette.PART_EDGE)
 	add_panel(theme, END_PANEL, Palette.LINE)
 	add_buttons(theme)
+	add_primary_button(theme)
+	add_case_card(theme, CASE_CARD, Palette.TEXT, Palette.LINE)
+	add_case_card(theme, PASSED_CASE, Palette.PASS, Palette.PASS)
+	add_case_card(theme, MISSED_CASE, Palette.FAIL, Palette.FAIL)
+	theme.set_stylebox(&"focus", &"ScrollContainer", focus_box())
 	return theme
 
 
@@ -33,14 +47,50 @@ static func add_panel(theme: Theme, variation: StringName, edge: Color) -> void:
 
 
 static func add_buttons(theme: Theme) -> void:
-	for state: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_focus_color"]:
-		theme.set_color(state, &"Button", Palette.TEXT)
+	set_button_text(theme, &"Button", Palette.TEXT)
+	theme.set_color(&"font_disabled_color", &"Button", Palette.MUTED)
 	theme.set_stylebox(&"normal", &"Button", button_box(Palette.INK, Palette.LINE, 1))
 	theme.set_stylebox(&"hover", &"Button", button_box(Palette.INK, Palette.MUTED, 1))
 	theme.set_stylebox(&"pressed", &"Button", button_box(Palette.LINE, Palette.MUTED, 1))
+	theme.set_stylebox(&"hover_pressed", &"Button", button_box(Palette.LINE, Palette.TEXT, 1))
+	theme.set_stylebox(&"disabled", &"Button", button_box(Palette.INK, Palette.LINE, 1))
+	theme.set_stylebox(&"focus", &"Button", focus_box())
+
+
+static func add_primary_button(theme: Theme) -> void:
+	theme.set_type_variation(PRIMARY_BUTTON, &"Button")
+	set_button_text(theme, PRIMARY_BUTTON, Palette.INK)
+	theme.set_font(&"font", PRIMARY_BUTTON, bold_font())
+	theme.set_stylebox(&"normal", PRIMARY_BUTTON, button_box(Palette.TEXT, Palette.TEXT, 1))
+	theme.set_stylebox(&"hover", PRIMARY_BUTTON, button_box(Color.WHITE, Color.WHITE, 1))
+	theme.set_stylebox(&"pressed", PRIMARY_BUTTON, button_box(Palette.MUTED, Palette.MUTED, 1))
+
+
+static func add_case_card(theme: Theme, variation: StringName, text: Color, edge: Color) -> void:
+	theme.set_type_variation(variation, &"Button")
+	theme.set_font_size(&"font_size", variation, 14)
+	set_button_text(theme, variation, text)
+	theme.set_stylebox(&"normal", variation, button_box(Palette.INK, edge, 1))
+	theme.set_stylebox(&"hover", variation, button_box(Palette.PANEL, edge, 1))
+	theme.set_stylebox(&"pressed", variation, button_box(Palette.LINE, edge, 2))
+	theme.set_stylebox(&"hover_pressed", variation, button_box(Palette.LINE, edge, 2))
+
+
+static func set_button_text(theme: Theme, type: StringName, color: Color) -> void:
+	for state: StringName in [
+		&"font_color",
+		&"font_hover_color",
+		&"font_pressed_color",
+		&"font_hover_pressed_color",
+		&"font_focus_color",
+	]:
+		theme.set_color(state, type, color)
+
+
+static func focus_box() -> StyleBoxFlat:
 	var focus := button_box(Color.TRANSPARENT, Palette.TEXT, 3)
 	focus.set_expand_margin_all(4)
-	theme.set_stylebox(&"focus", &"Button", focus)
+	return focus
 
 
 static func button_box(fill: Color, edge: Color, edge_width: int) -> StyleBoxFlat:
@@ -65,4 +115,11 @@ static func value_font() -> SystemFont:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["JetBrains Mono", "Consolas", "Menlo", "monospace"])
 	font.font_weight = 600
+	return font
+
+
+static func bold_font() -> FontVariation:
+	var font := FontVariation.new()
+	font.base_font = ThemeDB.fallback_font
+	font.variation_embolden = 0.6
 	return font

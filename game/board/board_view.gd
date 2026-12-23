@@ -1,6 +1,8 @@
 class_name BoardView
 extends VBoxContainer
 
+signal wiring_changed
+
 const END_EDGE := 16.0
 const DROP_REACH := 30.0
 const CLICK_WOBBLE := 6.0
@@ -19,7 +21,7 @@ const HELP_CONNECT := "Press Enter to connect here. Escape cancels."
 const HELP_WIRED := "Press Enter or Delete to remove this wire."
 const HELP_UNWIRED := "Take a wire from a filled dot, then come back here."
 
-var board := Board.new()
+var board: Board
 var views: Dictionary[int, NodeView] = {}
 var picked: Port
 var loose_end := NOWHERE
@@ -44,14 +46,20 @@ func _ready() -> void:
 	help.text = HELP_START
 
 
-func add_input(title: String, value: float, is_blame: bool) -> void:
-	adopt(NodeView.create_input(board.add_input(value, is_blame), title), inputs)
+func open(level: Level) -> void:
+	board = level.empty_board()
+	for kind in level.parts():
+		offer_part(kind)
+	add_ends(board.input_nodes(), level.input_names(), NodeView.create_input, inputs)
+	add_ends(board.output_nodes(), level.output_names(), NodeView.create_output, outputs)
 	arrange()
 
 
-func add_output(title: String) -> void:
-	adopt(NodeView.create_output(board.add_output(), title), outputs)
-	arrange()
+func add_ends(
+	nodes: PackedInt32Array, titles: PackedStringArray, create: Callable, layer: Control
+) -> void:
+	for index in nodes.size():
+		adopt(create.call(nodes[index], titles[index]), layer)
 
 
 func offer_part(kind: String) -> void:
@@ -74,7 +82,7 @@ func add_part(kind: String, hide_focus: bool) -> void:
 	part.removal_requested.connect(remove_part)
 	part.place(place)
 	part.grab_focus(hide_focus)
-	settle()
+	accept_change()
 
 
 func remove_part(part: PartView) -> void:
@@ -86,19 +94,22 @@ func remove_part(part: PartView) -> void:
 	views.erase(part.node_id)
 	parts.remove_child(part)
 	part.queue_free()
-	settle()
+	accept_change()
 	(part_buttons.get_child(0) as Button).grab_focus(hide_focus)
 
 
 func plug(target: Port) -> void:
 	var refusal := board.add_wire(picked.node_id, target.node_id, target.slot)
 	drop_wire()
-	settle(refusal)
+	if refusal:
+		say(refusal)
+	else:
+		accept_change()
 
 
 func unplug(target: Port) -> void:
 	board.remove_wire(target.node_id, target.slot)
-	settle()
+	accept_change()
 
 
 func adopt(view: NodeView, layer: Control) -> void:
@@ -190,9 +201,10 @@ func follow_focus(control: Control) -> void:
 	refresh_help()
 
 
-func settle(message := "") -> void:
-	say(message)
+func accept_change() -> void:
+	say("")
 	refresh()
+	wiring_changed.emit()
 
 
 func say(message: String) -> void:

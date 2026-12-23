@@ -1,0 +1,47 @@
+title = "Blame the inputs"
+story = [
+  "A Multiply part takes a and b and outputs a × b. Further along, the machine’s answer was wrong.",
+  "A blame signal has come back. It says how much the error changes when Multiply’s output goes up by 1.",
+]
+goal = "Wire the board so it works out the blame for a and the blame for b: how much the error changes when each one goes up by 1."
+hints = [
+  "Imagine a going up by 1. How far does a × b move? One of the numbers on the board matches it exactly.",
+  "When a goes up by 1, the output moves by b. Each 1 the output moves changes the error by the incoming blame. One effect feeds the other, so they multiply.",
+  "With a = 3, b = 5 and incoming blame 2, the blame for a is 5 × 2 = 10. Wire b and the incoming blame into a Multiply, and send it to “blame for a”. The other input works the same way, with a in place of b.",
+]
+parts = ["multiply", "add"]
+fewest_parts = 2
+backward_side_of = "multiply"
+
+cases = [
+  { a = 3, b = 5, "incoming blame" = 2 },
+  { a = 4, b = -2, "incoming blame" = 1 },
+  { a = -1.5, b = 6, "incoming blame" = -3 },
+  { a = 0, b = 7, "incoming blame" = 2.5 },
+]
+
+[[inputs]]
+name = "a"
+signal = "forward"
+lowest = -9
+highest = 9
+
+[[inputs]]
+name = "b"
+signal = "forward"
+lowest = -9
+highest = 9
+
+[[inputs]]
+name = "incoming blame"
+signal = "blame"
+lowest = -4
+highest = 4
+
+[[outputs]]
+name = "blame for a"
+blame_for = "a"
+
+[[outputs]]
+name = "blame for b"
+blame_for = "b"

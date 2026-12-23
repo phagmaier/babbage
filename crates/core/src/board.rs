@@ -49,7 +49,7 @@ impl PartKind {
         }
     }
 
-    fn output(self, inputs: &[f64]) -> f64 {
+    pub fn output(self, inputs: &[f64]) -> f64 {
         match self {
             Self::Multiply => inputs.iter().product(),
             Self::Add => inputs.iter().sum(),
@@ -143,6 +143,19 @@ impl Board {
         self.wires.get(&socket).copied()
     }
 
+    pub fn inputs(&self) -> impl Iterator<Item = NodeId> {
+        self.nodes_where(|node| matches!(node, Node::Input(_)))
+    }
+
+    pub fn outputs(&self) -> impl Iterator<Item = NodeId> {
+        self.nodes_where(|node| matches!(node, Node::Output))
+    }
+
+    pub fn part_count(&self) -> usize {
+        self.nodes_where(|node| matches!(node, Node::Part(_)))
+            .count()
+    }
+
     pub fn input_count(&self, node: NodeId) -> usize {
         self.nodes.get(&node).map_or(0, |node| node.input_count())
     }
@@ -202,6 +215,13 @@ impl Board {
 
     fn sources(&self, id: NodeId, node: Node) -> impl Iterator<Item = Option<NodeId>> {
         (0..node.input_count()).map(move |slot| self.source(Socket { node: id, slot }))
+    }
+
+    fn nodes_where(&self, matches: fn(&Node) -> bool) -> impl Iterator<Item = NodeId> {
+        self.nodes
+            .iter()
+            .filter(move |(_, node)| matches(node))
+            .map(|(id, _)| *id)
     }
 
     fn add(&mut self, node: Node) -> NodeId {
