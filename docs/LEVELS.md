@@ -29,7 +29,7 @@ Babbage still can't speak, but its dials begin to move by themselves.
 | 2.3 Pass it on | Send blame back through Add | Local gradients | Add, backward |
 | 2.4 Blame the inputs | Send blame back through Multiply | Product rule | Multiply, backward |
 | 2.5 Where blame begins | Work out the first blame signal from Error | Derivative of a square | Error, backward |
-| 2.6 The chain | Connect backward parts so blame reaches every dial in a Neuron | Chain rule, backpropagation, the word "gradient" | Neuron, backward |
+| 2.6 The chain | Connect backward parts so blame reaches every dial in a Neuron | Chain rule, backpropagation, the word "gradient" | Total, backward; Neuron, backward |
 | 2.7 Two roads | Handle a value that feeds two places | Gradients add up | Split, backward |
 | 2.8 The loop | Put guess, blame, turn, and clear into a working order | Training loop, clearing old gradients | Trainer |
 | 2.9 Hands off | Let Babbage solve level 1.7 by itself | Learning beats hand tuning | Learning machine |

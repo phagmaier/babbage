@@ -11,6 +11,7 @@ const CLICK_WOBBLE := 6.0
 const NOWHERE := Vector2.INF
 const FIRST_PART_TOP := 56.0
 const PARTS_PER_COLUMN := 3
+const MOST_COLUMNS := 3
 const COLUMN_SHIFT := 28.0
 const ROW_SHIFT := 124.0
 const PLACES_TO_TRY := 24
@@ -117,7 +118,7 @@ func adopt_part(id: int) -> PartView:
 
 
 func create_part(id: int) -> PartView:
-	if board.is_built_by_player(id):
+	if board.is_built_by_player(id) or not board.output_names(id).is_empty():
 		var built := BuiltView.create_built(board, id)
 		built.opening_requested.connect(opening_requested.emit)
 		return built
@@ -389,15 +390,26 @@ func open_places(extent: Vector2) -> PackedVector2Array:
 		-END_EDGE - NodeView.END_EXTENT.x - PART_GAP,
 		-PartView.MARGIN.y
 	)
-	var middle := surface.size.x / 2 - extent.x / 2
-	var column := extent.x + PART_GAP
 	var found := PackedVector2Array()
-	for left: float in [middle, middle + column, middle - column]:
+	for left in open_columns(room.size.x, extent.x):
 		for row in PARTS_PER_COLUMN:
-			var place := Vector2(left, FIRST_PART_TOP + row * ROW_SHIFT)
+			var top := minf(FIRST_PART_TOP + row * ROW_SHIFT, room.end.y - extent.y)
+			var place := Vector2(left, top)
 			if room.encloses(Rect2(place, extent)):
 				found.append(place)
 	return found
+
+
+func open_columns(room: float, width: float) -> PackedFloat64Array:
+	var middle := surface.size.x / 2 - width / 2
+	var column := width + PART_GAP
+	match clampi(floori((room + PART_GAP) / column), 1, MOST_COLUMNS):
+		1:
+			return [middle]
+		2:
+			return [middle - column / 2, middle + column / 2]
+		_:
+			return [middle, middle + column, middle - column]
 
 
 func stacked_place(part: PartView, others: Array[Node]) -> Vector2:

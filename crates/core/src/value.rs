@@ -48,6 +48,10 @@ impl Value {
         }
     }
 
+    pub fn first_place(&self) -> Self {
+        Self::Number(self.numbers()[0])
+    }
+
     pub fn text(&self) -> String {
         match self {
             Self::Number(number) => number_text(*number),

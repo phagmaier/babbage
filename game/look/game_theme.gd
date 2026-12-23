@@ -27,6 +27,7 @@ static func build() -> Theme:
 	theme.set_font(&"font", NODE_VALUE, value_font())
 	add_label(theme, NODE_LIST, 14, Palette.MUTED)
 	theme.set_font(&"font", NODE_LIST, bold_font())
+	theme.set_constant(&"line_spacing", NODE_LIST, -5)
 	add_label(theme, TITLE, 28, Palette.TEXT)
 	add_label(theme, HEADING, 20, Palette.TEXT)
 	add_label(theme, GOAL, 16, Palette.TEXT)

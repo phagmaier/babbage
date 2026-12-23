@@ -231,16 +231,33 @@ impl Campaign {
         })?;
         let (inside, places) = solution.restore(level.empty_board()).ok_or_else(nothing)?;
         let (inputs, caption) = if kind.built_from().is_empty() {
+            let numbers = if kind.dial_count() > 0 {
+                "its case 1 and the dials you set there"
+            } else {
+                "the numbers from its case 1"
+            };
             (
                 level.values_on(&inside, 0),
-                format!("Your wiring from {label}, with its case 1 and the dials you set there."),
+                format!("Your wiring from {label}, with {numbers}."),
             )
         } else {
-            let arriving = (0..kind.input_count()).map(|slot| {
-                let source = board.source(Socket { node: part, slot })?;
-                values.get(&source).cloned()
-            });
-            let numbers = level.values_inside(kind, arriving, board.dial_settings(part));
+            let arriving: Vec<Option<Value>> = (0..kind.input_count())
+                .map(|slot| {
+                    let source = board.source(Socket { node: part, slot })?;
+                    values.get(&source).cloned()
+                })
+                .collect();
+            let numbers = level.values_inside(kind, &arriving, board.dial_settings(part));
+            let shows_first_place = !level.takes_lists()
+                && arriving
+                    .iter()
+                    .flatten()
+                    .any(|value| value.single().is_none());
+            let source_of_numbers = if shows_first_place {
+                "used once for each place in the lists. This is the first place."
+            } else {
+                "with the numbers reaching this part now."
+            };
             let output = level
                 .output_among_several(kind)
                 .map_or_else(String::new, |output| format!(" It ends at “{output}”."));
@@ -250,9 +267,7 @@ impl Campaign {
                     .zip(numbers)
                     .filter_map(|(input, value)| Some((input, value?)))
                     .collect(),
-                format!(
-                    "Your wiring from {label}, with the numbers reaching this part now.{output}"
-                ),
+                format!("Your wiring from {label}, {source_of_numbers}{output}"),
             )
         };
         Ok(Inside {
@@ -430,7 +445,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::board::{NodeId, Socket};
+    use crate::board::{NodeId, Signal, Socket};
 
     const LEVEL: &str = include_str!("../../../game/levels/2-04.toml");
     const FIRST: usize = 0;
@@ -694,6 +709,104 @@ mod tests {
         for output in inside.board.outputs() {
             assert_eq!(shown.get(&output.into()), Some(&Value::Number(-1.5)));
         }
+    }
+
+    #[test]
+    fn a_backward_part_that_receives_lists_opens_to_their_first_place() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_the_game(&folder);
+        let index = index_of(&campaign, "2-04");
+        let mut board = campaign.board(index).0;
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let outputs: Vec<NodeId> = board.outputs().collect();
+        let one = board.add_part(PartKind::Dial);
+        board.turn_dial(one, 0, 1.0);
+        for (source, output) in [(inputs[1], outputs[0]), (inputs[0], outputs[1])] {
+            let [product, unchanged] = [(); 2].map(|()| board.add_part(PartKind::Multiply));
+            for (source, node, slot) in [
+                (source, product, 0),
+                (inputs[2], product, 1),
+                (product, unchanged, 0),
+                (one, unchanged, 1),
+                (unchanged, output, 0),
+            ] {
+                board.connect(source, Socket { node, slot }).unwrap();
+            }
+        }
+        assert_eq!(campaign.test(index, &board, &[]).unwrap().missed, []);
+
+        let mut later = Board::default();
+        let lists = [[4.0, 10.0], [1.5, 0.5], [2.0, 3.0]].map(|list| Value::List(list.to_vec()));
+        let node = later.add_part(PartKind::MultiplyBackward);
+        let mut arriving = BTreeMap::new();
+        for (slot, list) in lists.into_iter().enumerate() {
+            let input = later.add_input(Signal::Forward, list.shape());
+            later.connect(input, Socket { node, slot }).unwrap();
+            arriving.insert(input, list);
+        }
+        let values = later.evaluate(&arriving);
+        let inside = campaign.look_inside(&later, &values, node).unwrap();
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 2.4, used once for each place in the lists. This is the first place."
+        );
+        let shown = inside.board.evaluate(&inside.inputs);
+        let ends: Vec<Value> = outputs
+            .into_iter()
+            .map(|output| shown[&output.into()].clone())
+            .collect();
+        assert_eq!(ends, [3.0, 8.0].map(Value::Number));
+        for (slot, end) in ends.into_iter().enumerate() {
+            assert_eq!(values[&Outlet { node, slot }].first_place(), end);
+        }
+    }
+
+    #[test]
+    fn the_backward_side_of_a_neuron_opens_to_case_1_of_the_chain() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_the_game(&folder);
+        let index = index_of(&campaign, "2-06");
+        let mut board = campaign.board(index).0;
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let outputs: Vec<NodeId> = board.outputs().collect();
+        let [first, total, products] = [
+            PartKind::ErrorBackward,
+            PartKind::TotalBackward,
+            PartKind::Multiply,
+        ]
+        .map(|kind| board.add_part(kind));
+        for (source, node, slot) in [
+            (inputs[2], first, 0),
+            (inputs[3], first, 1),
+            (first, total, 0),
+            (inputs[0], products, 0),
+            (total, products, 1),
+            (products, outputs[0], 0),
+            (first, outputs[1], 0),
+        ] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let report = campaign.test(index, &board, &[]).unwrap();
+        assert!(report.message.ends_with(
+            "Total, backward is now in your toolbox. Neuron, backward is now in your toolbox."
+        ));
+
+        let node = board.add_part(PartKind::NeuronBackward);
+        let inside = campaign
+            .look_inside(&board, &BTreeMap::new(), node)
+            .unwrap();
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 2.6, with the numbers from its case 1."
+        );
+        let shown = inside.board.evaluate(&inside.inputs);
+        assert_eq!(
+            shown[&outputs[0].into()],
+            Value::List(vec![8.0, 20.0, 10.0])
+        );
+        let supplied = board.add_part(PartKind::TotalBackward);
+        let refusal = campaign.look_inside(&board, &BTreeMap::new(), supplied);
+        assert!(refusal.err().unwrap().contains("no wiring"));
     }
 
     #[test]

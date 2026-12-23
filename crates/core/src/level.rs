@@ -1,9 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::ops::Range;
+use std::slice;
 
 use serde::Deserialize;
 
-use crate::board::{Board, DIAL_LIMIT, INCOMING_BLAME, NUDGE, NodeId, PartKind, Signal};
+use crate::board::{
+    Board, DIAL_LIMIT, INCOMING_BLAME, NEURON_CLUES, NUDGE, NodeId, PartKind, Signal, squared_error,
+};
 use crate::curve::{Curve, Spot};
 use crate::number_text::number_text;
 use crate::random::Random;
@@ -42,19 +46,10 @@ pub struct Level {
 #[derive(Debug)]
 enum Task {
     Build(Vec<PartKind>),
-    BackwardSide {
-        part: PartKind,
-        blamed_inputs: Vec<usize>,
-    },
+    BackwardSide { part: PartKind, blamed: Vec<Blamed> },
     MatchPattern(Pattern),
-    Tune {
-        answers: Vec<f64>,
-        error_limit: f64,
-    },
-    Descend {
-        steps: usize,
-        label: String,
-    },
+    Tune { answers: Vec<f64>, error_limit: f64 },
+    Descend { steps: usize, label: String },
 }
 
 impl Task {
@@ -64,6 +59,28 @@ impl Task {
                 .map(Value::Number)
                 .to_vec(),
             _ => curve.errors_around_nudge(setting).to_vec(),
+        }
+    }
+
+    fn output_shape(&self, output: usize) -> Shape {
+        match self {
+            Self::BackwardSide { blamed, .. } => blamed[output].shape(),
+            _ => Shape::Number,
+        }
+    }
+}
+
+#[derive(Debug)]
+enum Blamed {
+    Input(usize),
+    Dials(Range<usize>),
+}
+
+impl Blamed {
+    fn shape(&self) -> Shape {
+        match self {
+            Self::Dials(dials) if dials.len() > 1 => Shape::List(dials.len()),
+            Self::Input(_) | Self::Dials(_) => Shape::Number,
         }
     }
 }
@@ -97,14 +114,15 @@ pub struct Input {
 pub struct Output {
     pub name: String,
     signal: Signal,
+    shape: Shape,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Comparison<'a> {
     pub wanted_name: &'static str,
-    pub wanted: f64,
+    pub wanted: Value,
     pub output: &'a str,
-    pub actual: Option<f64>,
+    pub actual: Option<Value>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -143,16 +161,22 @@ impl fmt::Display for LevelProblem {
 
 impl std::error::Error for LevelProblem {}
 
-struct Miss<'a> {
-    fault: Fault<'a>,
-    output: &'a str,
-    expected: f64,
-    actual: Option<f64>,
+enum Miss<'a> {
+    Unreached {
+        output: &'a str,
+        without_blame: Vec<String>,
+    },
+    Wrong {
+        fault: Fault<'a>,
+        output: String,
+        expected: f64,
+        actual: f64,
+    },
 }
 
 enum Fault<'a> {
     WrongBlame {
-        input: &'a str,
+        input: String,
         change_for_one: f64,
         slope_from_nudge: f64,
     },
@@ -173,14 +197,17 @@ enum Fault<'a> {
 
 impl Miss<'_> {
     fn explanation(&self, case: usize) -> String {
-        let Self {
-            fault,
-            output,
-            expected,
-            actual,
-        } = self;
-        let Some(actual) = *actual else {
-            return format!("Nothing is reaching “{output}” yet.");
+        let (fault, output, expected, actual) = match self {
+            Self::Unreached {
+                output,
+                without_blame,
+            } => return unreached_meaning(output, without_blame),
+            Self::Wrong {
+                fault,
+                output,
+                expected,
+                actual,
+            } => (fault, output, expected, *actual),
         };
         let case = case + 1;
         let (expected_text, actual_text) = (number_text(*expected), number_text(actual));
@@ -251,6 +278,15 @@ impl Miss<'_> {
         };
         format!("Case {case}: {comparison} {meaning}")
     }
+}
+
+fn unreached_meaning(output: &str, without_blame: &[String]) -> String {
+    let consequence = match without_blame {
+        [] => String::new(),
+        [only] => format!(", so {only} gets no blame"),
+        [others @ .., last] => format!(", so {}, and {last} get no blame", others.join(", ")),
+    };
+    format!("Nothing is reaching “{output}” yet{consequence}.")
 }
 
 fn cancelling_meaning(distance: f64, when_low: f64, when_high: f64) -> String {
@@ -352,7 +388,7 @@ impl Level {
             board.add_input(input.signal, input.shape);
         }
         for output in &self.outputs {
-            board.add_output(output.signal);
+            board.add_output(output.signal, output.shape);
         }
         board
     }
@@ -383,7 +419,7 @@ impl Level {
             return None;
         };
         let readings = self.task.readings(curve, setting);
-        let slope = self.results(board, &readings).next()??;
+        let slope = self.first_result(board, &readings)?;
         let error = curve.error_at(setting);
         Some(
             [-SLOPE_LINE_REACH, SLOPE_LINE_REACH]
@@ -407,7 +443,7 @@ impl Level {
         };
         let next = |setting: &f64| {
             let readings = self.task.readings(curve, *setting);
-            self.results(board, &readings).next()?
+            self.first_result(board, &readings)
         };
         std::iter::successors(Some(start), next)
             .take(steps + 1)
@@ -417,16 +453,18 @@ impl Level {
     pub fn values_inside(
         &self,
         part: PartKind,
-        arriving: impl IntoIterator<Item = Option<Value>>,
+        arriving: &[Option<Value>],
         dials: &[f64],
     ) -> Vec<Option<Value>> {
-        let arriving: Vec<_> = arriving.into_iter().collect();
         let mut remaining = dials.iter().copied();
         let ingredients = part.built_from();
         let value_for = |input: &Input| {
             let ingredient = ingredients.iter().position(|name| *name == input.name)?;
             if let Some(value) = arriving.get(ingredient) {
-                return value.clone();
+                return value.as_ref().map(|value| match input.shape {
+                    Shape::Number => value.first_place(),
+                    Shape::List(_) => value.clone(),
+                });
             }
             Some(match input.shape {
                 Shape::Number => Value::Number(remaining.next()?),
@@ -434,6 +472,10 @@ impl Level {
             })
         };
         self.inputs.iter().map(value_for).collect()
+    }
+
+    pub fn takes_lists(&self) -> bool {
+        self.inputs.iter().any(|input| input.shape != Shape::Number)
     }
 
     pub fn output_among_several(&self, part: PartKind) -> Option<&str> {
@@ -489,14 +531,11 @@ impl Level {
             .collect()
     }
 
-    fn outcomes(&self, board: &Board, case: usize) -> Vec<Option<f64>> {
+    fn outcomes(&self, board: &Board, case: usize) -> Vec<Option<Value>> {
         match (&self.task, self.spot(case)) {
             (Task::Descend { steps, .. }, Some(spot)) => {
-                vec![
-                    self.path(board, &spot.curve, spot.setting)
-                        .get(*steps)
-                        .copied(),
-                ]
+                let path = self.path(board, &spot.curve, spot.setting);
+                vec![path.get(*steps).copied().map(Value::Number)]
             }
             _ => self.results(board, &self.cases[case]).collect(),
         }
@@ -526,8 +565,8 @@ impl Level {
     fn distances(&self, board: &Board) -> Option<Vec<f64>> {
         (0..self.cases.len())
             .map(|case| {
-                let guess = self.results(board, &self.cases[case]).next()??;
-                Some((guess - self.expected(0, case)).abs())
+                let guess = self.first_result(board, &self.cases[case])?;
+                Some((guess - self.expected(0, case).single()?).abs())
             })
             .collect()
     }
@@ -583,56 +622,95 @@ impl Level {
     }
 
     fn first_miss(&self, board: &Board, case: usize) -> Option<Miss<'_>> {
-        let values = &self.cases[case];
-        let (output, actual) =
-            self.outcomes(board, case)
-                .into_iter()
-                .enumerate()
-                .find(|(output, actual)| {
-                    let expected = self.expected(*output, case);
-                    !actual.is_some_and(|actual| self.is_met(expected, actual))
-                })?;
+        self.outcomes(board, case)
+            .into_iter()
+            .enumerate()
+            .find_map(|(output, actual)| self.miss_at(board, case, output, actual))
+    }
+
+    fn miss_at(
+        &self,
+        board: &Board,
+        case: usize,
+        output: usize,
+        actual: Option<Value>,
+    ) -> Option<Miss<'_>> {
+        let Some(actual) = actual else {
+            return Some(Miss::Unreached {
+                output: &self.outputs[output].name,
+                without_blame: self.dials_blamed_at(output),
+            });
+        };
+        let wanted = self.expected(output, case);
+        let mut places = wanted.numbers().iter().zip(actual.numbers()).enumerate();
+        let (place, (expected, actual)) =
+            places.find(|(_, (expected, actual))| !self.is_met(**expected, **actual))?;
         let fault = match (&self.task, self.spot(case)) {
             (Task::Descend { label, .. }, Some(spot)) => Fault::OffTheBottom {
                 label,
                 slope: spot.curve.slope_at(spot.setting),
                 path: self.path(board, &spot.curve, spot.setting),
             },
-            _ => self.fault(board, output, values, actual),
+            _ => self.fault(board, output, place, &self.cases[case], *actual),
         };
-        Some(Miss {
+        Some(Miss::Wrong {
             fault,
-            output: &self.outputs[output].name,
-            expected: self.expected(output, case),
-            actual,
+            output: self.name_of_place(output, place),
+            expected: *expected,
+            actual: *actual,
         })
     }
 
-    fn results(&self, board: &Board, case: &[Value]) -> impl Iterator<Item = Option<f64>> {
-        let values = board.evaluate(&board.inputs().zip(case.iter().cloned()).collect());
+    fn dials_blamed_at(&self, output: usize) -> Vec<String> {
+        match &self.task {
+            Task::BackwardSide { blamed, .. } => match &blamed[output] {
+                Blamed::Dials(dials) => dials.clone().map(dial_name).collect(),
+                Blamed::Input(_) => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    fn name_of_place(&self, output: usize, place: usize) -> String {
+        match (
+            self.outputs[output].shape,
+            self.dials_blamed_at(output).get(place),
+        ) {
+            (Shape::List(_), Some(dial)) => format!("blame for {dial}"),
+            _ => self.outputs[output].name.clone(),
+        }
+    }
+
+    fn results(&self, board: &Board, case: &[Value]) -> impl Iterator<Item = Option<Value>> {
+        let mut values = board.evaluate(&board.inputs().zip(case.iter().cloned()).collect());
         let outputs: Vec<NodeId> = board.outputs().collect();
         outputs
             .into_iter()
-            .map(move |output| values.get(&output.into())?.single())
+            .map(move |output| values.remove(&output.into()))
+    }
+
+    fn first_result(&self, board: &Board, case: &[Value]) -> Option<f64> {
+        self.results(board, case).next()??.single()
     }
 
     fn fault(
         &self,
         board: &Board,
         output: usize,
+        place: usize,
         case: &[Value],
-        actual: Option<f64>,
+        actual: f64,
     ) -> Fault<'_> {
         match &self.task {
-            Task::BackwardSide {
-                part,
-                blamed_inputs,
-            } => {
-                let blamed = blamed_inputs[output];
-                let error_after = |nudge| self.error_after(*part, blamed, case, nudge);
+            Task::BackwardSide { part, blamed } => {
+                let blamed = &blamed[output];
+                let error_after = |nudge| self.error_after(*part, blamed, place, case, nudge);
                 let change_for = |nudge| error_after(nudge) - error_after(0.0);
                 Fault::WrongBlame {
-                    input: &self.inputs[blamed].name,
+                    input: match blamed {
+                        Blamed::Input(input) => self.inputs[*input].name.clone(),
+                        Blamed::Dials(dials) => dial_name(dials.start + place),
+                    },
                     change_for_one: change_for(1.0),
                     slope_from_nudge: change_for(NUDGE) / NUDGE,
                 }
@@ -646,14 +724,12 @@ impl Level {
         }
     }
 
-    fn cancelling(&self, board: &Board, case: &[Value], actual: Option<f64>) -> Option<Fault<'_>> {
+    fn cancelling(&self, board: &Board, case: &[Value], actual: f64) -> Option<Fault<'_>> {
         let &[Value::Number(guess), Value::Number(answer)] = case else {
             return None;
         };
-        let actual = actual?;
-        let mirrored = self
-            .results(board, &[2.0 * answer - guess, answer].map(Value::Number))
-            .next()??;
+        let mirrored =
+            self.first_result(board, &[2.0 * answer - guess, answer].map(Value::Number))?;
         if actual.abs() <= TOLERANCE || !agree(-actual, mirrored) {
             return None;
         }
@@ -669,13 +745,17 @@ impl Level {
         })
     }
 
-    fn expected(&self, output: usize, case_index: usize) -> f64 {
+    fn expected(&self, output: usize, case_index: usize) -> Value {
         let case = &self.cases[case_index];
-        match &self.task {
-            Task::BackwardSide {
-                part,
-                blamed_inputs,
-            } => self.blame_by_nudging(*part, blamed_inputs[output], case),
+        let number = match &self.task {
+            Task::BackwardSide { part, blamed } => {
+                let blamed = &blamed[output];
+                let blame_at = |place| self.blame_by_nudging(*part, blamed, place, case);
+                match blamed.shape() {
+                    Shape::Number => blame_at(0),
+                    Shape::List(length) => return Value::List((0..length).map(blame_at).collect()),
+                }
+            }
             Task::MatchPattern(pattern) => pattern.answer(case),
             Task::Tune { answers, .. } => answers[case_index],
             Task::Descend { .. } => self.spots[case_index].curve.bottom(),
@@ -684,17 +764,37 @@ impl Level {
                 let ingredients = &case[..part.built_from().len()];
                 let (inputs, dials) = ingredients.split_at(part.input_count());
                 let dials: Vec<f64> = dials.iter().flat_map(Value::numbers).copied().collect();
-                part.outputs(inputs, &dials)[0].numbers()[0]
+                return part.outputs(inputs, &dials).remove(0);
             }
-        }
+        };
+        Value::Number(number)
     }
 
-    fn blame_by_nudging(&self, part: PartKind, nudged_input: usize, case: &[Value]) -> f64 {
-        let error_after = |nudge| self.error_after(part, nudged_input, case, nudge);
+    fn blame_by_nudging(
+        &self,
+        part: PartKind,
+        blamed: &Blamed,
+        place: usize,
+        case: &[Value],
+    ) -> f64 {
+        let error_after = |nudge| self.error_after(part, blamed, place, case, nudge);
         (error_after(TINY_NUDGE) - error_after(-TINY_NUDGE)) / (2.0 * TINY_NUDGE)
     }
 
-    fn error_after(&self, part: PartKind, nudged_input: usize, case: &[Value], nudge: f64) -> f64 {
+    fn error_after(
+        &self,
+        part: PartKind,
+        blamed: &Blamed,
+        place: usize,
+        case: &[Value],
+        nudge: f64,
+    ) -> f64 {
+        let nudged_input = match blamed {
+            Blamed::Input(input) => *input,
+            Blamed::Dials(dials) => {
+                return error_of_whole_machine(part, case, dials.start + place, nudge);
+            }
+        };
         let mut forward = Vec::new();
         let mut incoming_blame = 1.0;
         for (index, (input, value)) in self.inputs.iter().zip(case).enumerate() {
@@ -725,6 +825,25 @@ impl Level {
         } else {
             format!("You used {parts_used} parts. Optional goal: do it with {fewest}.")
         }
+    }
+}
+
+fn error_of_whole_machine(neuron: PartKind, case: &[Value], nudged_dial: usize, nudge: f64) -> f64 {
+    let [clues, weights, guess, answer] = case else {
+        return f64::NAN;
+    };
+    let guess_with = |dials: &[f64]| neuron.outputs(slice::from_ref(clues), dials)[0].numbers()[0];
+    let mut dials = [weights.numbers(), &[0.0]].concat();
+    dials[NEURON_CLUES] = guess.numbers()[0] - guess_with(&dials);
+    dials[nudged_dial] += nudge;
+    squared_error(guess_with(&dials), answer.numbers()[0])
+}
+
+fn dial_name(dial: usize) -> String {
+    if dial < NEURON_CLUES {
+        format!("dial {}", dial + 1)
+    } else {
+        "the start".to_owned()
     }
 }
 
@@ -838,7 +957,9 @@ impl LevelFile {
             outputs: self
                 .outputs
                 .into_iter()
-                .map(|output| Output {
+                .enumerate()
+                .map(|(index, output)| Output {
+                    shape: puzzle.task.output_shape(index),
                     signal: match output.blame_for {
                         Some(_) => Signal::Blame,
                         None => Signal::Forward,
@@ -1034,6 +1155,17 @@ impl OutputEntry {
                 )
             })
     }
+
+    fn blamed_dials(&self) -> Result<Blamed, String> {
+        match self.blame_for.as_deref() {
+            Some("dials") => Ok(Blamed::Dials(0..NEURON_CLUES)),
+            Some("start") => Ok(Blamed::Dials(NEURON_CLUES..NEURON_CLUES + 1)),
+            _ => Err(format!(
+                "“{}” needs a blame_for that is either dials or start",
+                self.name
+            )),
+        }
+    }
 }
 
 impl PatternEntry {
@@ -1152,7 +1284,7 @@ fn check_ingredients(part: PartKind, inputs: &[Input]) -> Result<(), String> {
     }
     let (arriving, dials) = inputs[..needed.len()].split_at(part.input_count());
     let shapes: Vec<_> = arriving.iter().map(|input| Some(input.shape)).collect();
-    part.output_shape(&shapes)
+    part.output_shapes(&shapes)
         .map_err(|conflict| conflict.to_string())?;
     let dial_count: usize = dials
         .iter()
@@ -1175,16 +1307,39 @@ fn backward_side(
     inputs: &[Input],
     outputs: &[OutputEntry],
 ) -> Result<Task, String> {
-    let blamed_inputs = outputs
+    let blamed = if part == PartKind::Neuron {
+        check_whole_machine(inputs)?;
+        let blamed = outputs.iter().map(OutputEntry::blamed_dials);
+        blamed.collect::<Result<_, _>>()?
+    } else {
+        let blamed = outputs
+            .iter()
+            .map(|output| output.blamed_input(inputs).map(Blamed::Input))
+            .collect::<Result<_, _>>()?;
+        refuse_lists("a backward side", inputs)?;
+        check_signals(part, inputs)?;
+        blamed
+    };
+    Ok(Task::BackwardSide { part, blamed })
+}
+
+fn check_whole_machine(inputs: &[Input]) -> Result<(), String> {
+    let list = Shape::List(NEURON_CLUES);
+    let needed = [
+        ("clues", list),
+        ("dials", list),
+        ("guess", Shape::Number),
+        ("answer", Shape::Number),
+    ];
+    let given = inputs
         .iter()
-        .map(|output| output.blamed_input(inputs))
-        .collect::<Result<_, _>>()?;
-    refuse_lists("a backward side", inputs)?;
-    check_signals(part, inputs)?;
-    Ok(Task::BackwardSide {
-        part,
-        blamed_inputs,
-    })
+        .map(|input| (input.name.as_str(), input.shape));
+    if given.eq(needed) && inputs.iter().all(|input| input.signal == Signal::Forward) {
+        return Ok(());
+    }
+    Err(format!(
+        "the backward side of “neuron” needs these forward inputs in this order: clues and dials, each {list}, then guess and answer"
+    ))
 }
 
 fn part_named(name: &str) -> Result<PartKind, String> {
@@ -1207,7 +1362,8 @@ fn refuse_repeats<'a>(names: impl Iterator<Item = &'a String>) -> Result<(), Str
 
 fn check_signals(part: PartKind, inputs: &[Input]) -> Result<(), String> {
     let name = part.name();
-    let Some(backward) = part.backward_side() else {
+    let backward = part.backward_side();
+    let Some(backward) = backward.filter(|side| side.is_built_by_player()) else {
         return Err(format!("“{name}” has no backward side to build"));
     };
     let ingredients = backward.built_from();
@@ -1295,6 +1451,7 @@ mod tests {
     const HOW_BIG_A_STEP: &str = include_str!("../../../game/levels/2-02.toml");
     const PASS_IT_ON: &str = include_str!("../../../game/levels/2-03.toml");
     const WHERE_BLAME_BEGINS: &str = include_str!("../../../game/levels/2-05.toml");
+    const THE_CHAIN: &str = include_str!("../../../game/levels/2-06.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -1421,15 +1578,15 @@ mod tests {
         ];
         for (expected, actual, meaning) in explanations {
             assert!(!agree(expected, actual));
-            let miss = Miss {
+            let miss = Miss::Wrong {
                 fault: Fault::WrongBlame {
-                    input: "a",
+                    input: "a".to_owned(),
                     change_for_one: expected,
                     slope_from_nudge: expected,
                 },
-                output: "blame for a",
+                output: "blame for a".to_owned(),
                 expected,
-                actual: Some(actual),
+                actual,
             };
             let explanation = miss.explanation(4);
             assert!(explanation.starts_with("Case 5:"));
@@ -1442,8 +1599,9 @@ mod tests {
         let level = blame_the_inputs();
         for case in 0..level.cases.len() {
             let number = |index: usize| level.cases[case][index].single().unwrap();
-            assert!(agree(number(B) * number(BLAME), level.expected(0, case)));
-            assert!(agree(number(A) * number(BLAME), level.expected(1, case)));
+            let nudged = |output| level.expected(output, case).single().unwrap();
+            assert!(agree(number(B) * number(BLAME), nudged(0)));
+            assert!(agree(number(A) * number(BLAME), nudged(1)));
         }
     }
 
@@ -1549,15 +1707,15 @@ mod tests {
             ),
         ];
         for (expected, change_for_one, actual, meaning) in explanations {
-            let miss = Miss {
+            let miss = Miss::Wrong {
                 fault: Fault::WrongBlame {
-                    input: "guess",
+                    input: "guess".to_owned(),
                     change_for_one,
                     slope_from_nudge: expected + NUDGE,
                 },
-                output: "blame for guess",
+                output: "blame for guess".to_owned(),
                 expected,
-                actual: Some(actual),
+                actual,
             };
             let explanation = miss.explanation(0);
             assert!(explanation.starts_with("Case 1: the blame for guess should be"));
@@ -1589,6 +1747,205 @@ mod tests {
             deliver(&mut board, source, 0);
             let message = level.test(&board).message;
             assert!(message.contains(meaning), "{message}");
+        }
+    }
+
+    const CLUES: usize = 0;
+    const DIALS: usize = 1;
+    const GUESS: usize = 2;
+    const ANSWER: usize = 3;
+    const FOR_DIALS: usize = 0;
+    const FOR_START: usize = 1;
+
+    fn outlet(node: NodeId, slot: usize) -> Outlet {
+        Outlet { node, slot }
+    }
+
+    struct Chain {
+        level: Level,
+        board: Board,
+        inputs: Vec<NodeId>,
+        first_blame: NodeId,
+    }
+
+    impl Chain {
+        fn new() -> Self {
+            let level = Level::parse("2-06.toml", THE_CHAIN).unwrap();
+            let mut board = level.empty_board();
+            let inputs: Vec<NodeId> = board.inputs().collect();
+            let ends = [inputs[GUESS], inputs[ANSWER]];
+            let first_blame = combine(&mut board, PartKind::ErrorBackward, ends);
+            Self {
+                level,
+                board,
+                inputs,
+                first_blame,
+            }
+        }
+
+        fn add(&mut self, kind: PartKind, sources: &[Outlet]) -> NodeId {
+            let node = self.board.add_part(kind);
+            for (slot, source) in sources.iter().enumerate() {
+                self.board.connect(*source, Socket { node, slot }).unwrap();
+            }
+            node
+        }
+
+        fn wire_every_part(&mut self) -> [NodeId; 3] {
+            let sum = self.add(PartKind::AddBackward, &[self.first_blame.into()]);
+            let total = self.add(PartKind::TotalBackward, &[outlet(sum, 0)]);
+            let sources = [
+                self.inputs[CLUES].into(),
+                self.inputs[DIALS].into(),
+                total.into(),
+            ];
+            let products = self.add(PartKind::MultiplyBackward, &sources);
+            deliver(&mut self.board, outlet(products, 1), FOR_DIALS);
+            deliver(&mut self.board, outlet(sum, 1), FOR_START);
+            [sum, total, products]
+        }
+
+        fn message(&self) -> String {
+            self.level.test(&self.board).message
+        }
+    }
+
+    #[test]
+    fn the_wired_chain_the_shortest_chain_and_the_fast_neuron_match_nudges_of_every_dial() {
+        let mut wired = Chain::new();
+        wired.wire_every_part();
+
+        let mut shortest = Chain::new();
+        let blame = shortest.first_blame;
+        let total = shortest.add(PartKind::TotalBackward, &[blame.into()]);
+        let sources = [shortest.inputs[CLUES].into(), total.into()];
+        let for_dials = shortest.add(PartKind::Multiply, &sources);
+        deliver(&mut shortest.board, for_dials, FOR_DIALS);
+        deliver(&mut shortest.board, blame, FOR_START);
+
+        let mut fast = Chain::new();
+        let sources = [fast.inputs[CLUES].into(), fast.first_blame.into()];
+        let neuron = fast.add(PartKind::NeuronBackward, &sources);
+        for output in [FOR_DIALS, FOR_START] {
+            deliver(&mut fast.board, outlet(neuron, output), output);
+        }
+
+        for chain in [&wired, &shortest, &fast] {
+            assert_eq!(chain.level.test(&chain.board).missed, []);
+        }
+        assert!(wired.message().contains("Optional goal: do it with 3"));
+        assert!(shortest.message().contains("fewest parts possible: 3"));
+        let unlocks = [PartKind::TotalBackward, PartKind::NeuronBackward];
+        assert_eq!(wired.level.unlocks, unlocks);
+    }
+
+    #[test]
+    fn nudging_the_whole_machine_matches_the_chain_rule_on_every_case() {
+        let level = Chain::new().level;
+        for (index, case) in level.cases.iter().enumerate() {
+            let number = |input: usize| case[input].single().unwrap();
+            let blame = 2.0 * (number(GUESS) - number(ANSWER));
+            let for_dials = level.expected(FOR_DIALS, index);
+            assert_eq!(for_dials.shape(), Shape::List(3));
+            for (clue, nudged) in case[CLUES].numbers().iter().zip(for_dials.numbers()) {
+                assert!(agree(clue * blame, *nudged));
+            }
+            let for_start = level.expected(FOR_START, index).single().unwrap();
+            assert!(agree(blame, for_start));
+        }
+    }
+
+    #[test]
+    fn a_missing_link_names_every_dial_that_gets_no_blame() {
+        let no_blame_for_dials = "Nothing is reaching “blame for dials” yet, so dial 1, dial 2, and dial 3 get no blame.";
+        let mut chain = Chain::new();
+        assert_eq!(chain.message(), no_blame_for_dials);
+        let [_, total, _] = chain.wire_every_part();
+        let into_total = Socket {
+            node: total,
+            slot: 0,
+        };
+        let broken_link = chain.board.source(into_total).unwrap();
+        chain.board.disconnect(into_total);
+        assert_eq!(chain.message(), no_blame_for_dials);
+
+        chain.board.connect(broken_link, into_total).unwrap();
+        let start = chain.board.outputs().nth(FOR_START).unwrap();
+        chain.board.disconnect(Socket {
+            node: start,
+            slot: 0,
+        });
+        assert_eq!(
+            chain.message(),
+            "Nothing is reaching “blame for start” yet, so the start gets no blame."
+        );
+    }
+
+    #[test]
+    fn a_wrong_list_names_the_first_dial_with_the_wrong_blame() {
+        let mut chain = Chain::new();
+        let [_, total, products] = chain.wire_every_part();
+        deliver(&mut chain.board, total, FOR_DIALS);
+        assert_eq!(
+            chain.message(),
+            "Case 1: the blame for dial 1 should be 8, but yours is 2. That is too little blame for dial 1."
+        );
+        deliver(&mut chain.board, outlet(products, 0), FOR_DIALS);
+        assert_eq!(
+            chain.message(),
+            "Case 1: the blame for dial 1 should be 8, but yours is 3. That is too little blame for dial 1."
+        );
+        deliver(&mut chain.board, outlet(products, 1), FOR_DIALS);
+        let guess = chain.inputs[GUESS];
+        deliver(&mut chain.board, guess, FOR_START);
+        assert_eq!(
+            chain.message(),
+            "Case 1: the blame for start should be 2, but yours is 13. That is too much blame for the start."
+        );
+    }
+
+    #[test]
+    fn a_dial_whose_clue_is_0_should_get_no_blame() {
+        let mut chain = Chain::new();
+        let [_, total, _] = chain.wire_every_part();
+        deliver(&mut chain.board, total, FOR_DIALS);
+        chain.level.cases = vec![
+            [vec![0.0, 1.0, 1.0], vec![1.0, 1.0, 1.0]]
+                .map(Value::List)
+                .into_iter()
+                .chain([5.0, 3.0].map(Value::Number))
+                .collect(),
+        ];
+        assert_eq!(
+            chain.message(),
+            "Case 1: raising dial 1 by 1 changes the error by 0, but your board says 4. \
+             Here dial 1 doesn’t affect the error, so it should get no blame."
+        );
+    }
+
+    #[test]
+    fn a_malformed_whole_machine_is_explained() {
+        for (sound, broken, problem) in [
+            (
+                "name = \"guess\"",
+                "name = \"estimate\"",
+                "clues and dials, each a list of 3, then guess and answer",
+            ),
+            (
+                "length = 3",
+                "length = 4",
+                "clues and dials, each a list of 3, then guess and answer",
+            ),
+            (
+                "blame_for = \"start\"",
+                "blame_for = \"clues\"",
+                "“blame for start” needs a blame_for that is either dials or start",
+            ),
+        ] {
+            assert!(THE_CHAIN.contains(sound), "{sound}");
+            let text = THE_CHAIN.replacen(sound, broken, 1);
+            let message = Level::parse("2-06.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
         }
     }
 
@@ -1724,7 +2081,11 @@ mod tests {
             let [comparison] = &level.comparisons(board, case)[..] else {
                 panic!("one output makes one comparison");
             };
-            (comparison.wanted, comparison.actual)
+            let actual = comparison.actual.as_ref();
+            (
+                comparison.wanted.single().unwrap(),
+                actual.map(|actual| actual.single().unwrap()),
+            )
         };
         assert_eq!(compare(&level.empty_board(), 0), (5.0, None));
         let (mut board, dial) = one_dial_machine(&level);
@@ -1833,9 +2194,9 @@ mod tests {
             level.comparisons(&board, 0),
             [Comparison {
                 wanted_name: "needed",
-                wanted: 9.0,
+                wanted: Value::Number(9.0),
                 output: "error",
-                actual: Some(7.0),
+                actual: Some(Value::Number(7.0)),
             }]
         );
     }
@@ -2001,7 +2362,8 @@ mod tests {
             deliver(&mut fast, dot, 0);
             deliver(&mut fast, neuron, 1);
             for (fast, wired) in level.results(&fast, case).zip(level.results(&board, case)) {
-                assert!(agree(wired.unwrap(), fast.unwrap()));
+                let [wired, fast] = [wired, fast].map(|result| result.unwrap().single().unwrap());
+                assert!(agree(wired, fast));
             }
         }
     }
@@ -2029,7 +2391,8 @@ mod tests {
             "Your average error over all 24 cases is 0.28, below the limit of 1. \
              You used the fewest parts possible: 1."
         );
-        assert_ne!(level.comparisons(&board, 0)[0].actual, Some(14.6));
+        let wanted = level.comparisons(&board, 0)[0].wanted.clone();
+        assert_ne!(level.comparisons(&board, 0)[0].actual, Some(wanted));
     }
 
     #[test]
@@ -2055,7 +2418,8 @@ mod tests {
     #[test]
     fn the_average_error_is_the_mean_of_squared_misses() {
         let (level, board) = tuned_neuron([0.0; 4]);
-        let answers = (0..level.cases.len()).map(|case| level.comparisons(&board, case)[0].wanted);
+        let answers = (0..level.cases.len())
+            .map(|case| level.comparisons(&board, case)[0].wanted.single().unwrap());
         let squares: f64 = answers.map(|answer| answer * answer).sum();
         assert!(agree(squares / 24.0, level.average_error(&board).unwrap()));
         assert_eq!(blame_the_inputs().average_error(&board), None);
@@ -2299,9 +2663,9 @@ mod tests {
             level.comparisons(&board, 0),
             [Comparison {
                 wanted_name: "bottom",
-                wanted: 4.0,
+                wanted: Value::Number(4.0),
                 output: "after 10 steps",
-                actual: Some(steps[10].0),
+                actual: Some(Value::Number(steps[10].0)),
             }]
         );
     }

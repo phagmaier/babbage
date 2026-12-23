@@ -59,6 +59,7 @@ static func create_built(board: Board, id: int) -> BuiltView:
 	else:
 		view.add_only_output(ROWS_TOP + slots_height / 2)
 	view.add_open_button()
+	view.open_button.visible = board.is_built_by_player(id)
 	view.add_remove_button()
 	return view
 
@@ -106,6 +107,11 @@ func place_value(label: Label, middle: float) -> void:
 	label.position = Vector2(
 		size.x - VALUE_RIGHT_GAP - VALUE_EXTENT.x, middle - VALUE_EXTENT.y / 2
 	)
+
+
+func make_room_for_list(label: Label, is_list: bool) -> void:
+	super(label, is_list)
+	label.size = VALUE_EXTENT
 
 
 func add_open_button() -> void:

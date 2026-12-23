@@ -1,12 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::iter::repeat;
 
 use crate::value::{Shape, Value};
 
 pub const DIAL_LIMIT: f64 = 10.0;
 const DIAL_STEPS_PER_UNIT: f64 = 100.0;
-const NEURON_CLUES: usize = 3;
+pub const NEURON_CLUES: usize = 3;
 pub const NUDGE: f64 = 0.1;
 pub const INCOMING_BLAME: &str = "incoming blame";
 
@@ -53,10 +52,12 @@ pub enum PartKind {
     AddBackward,
     MultiplyBackward,
     ErrorBackward,
+    TotalBackward,
+    NeuronBackward,
 }
 
 impl PartKind {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 16] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -71,6 +72,8 @@ impl PartKind {
         Self::AddBackward,
         Self::MultiplyBackward,
         Self::ErrorBackward,
+        Self::TotalBackward,
+        Self::NeuronBackward,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -93,6 +96,8 @@ impl PartKind {
             Self::AddBackward => "add_backward",
             Self::MultiplyBackward => "multiply_backward",
             Self::ErrorBackward => "error_backward",
+            Self::TotalBackward => "total_backward",
+            Self::NeuronBackward => "neuron_backward",
         }
     }
 
@@ -112,6 +117,8 @@ impl PartKind {
             Self::AddBackward => "Add, backward",
             Self::MultiplyBackward => "Multiply, backward",
             Self::ErrorBackward => "Error, backward",
+            Self::TotalBackward => "Total, backward",
+            Self::NeuronBackward => "Neuron, backward",
         }
     }
 
@@ -120,6 +127,8 @@ impl PartKind {
             Self::Add => Some(Self::AddBackward),
             Self::Multiply => Some(Self::MultiplyBackward),
             Self::Error => Some(Self::ErrorBackward),
+            Self::Total => Some(Self::TotalBackward),
+            Self::Neuron => Some(Self::NeuronBackward),
             _ => None,
         }
     }
@@ -127,7 +136,11 @@ impl PartKind {
     fn sends_blame(self) -> bool {
         matches!(
             self,
-            Self::AddBackward | Self::MultiplyBackward | Self::ErrorBackward
+            Self::AddBackward
+                | Self::MultiplyBackward
+                | Self::ErrorBackward
+                | Self::TotalBackward
+                | Self::NeuronBackward
         )
     }
 
@@ -143,6 +156,8 @@ impl PartKind {
             Self::Total => &[Need::AnyList],
             Self::Dot => &[Need::AnyList; 2],
             Self::Neuron => &[Need::ListOf(NEURON_CLUES)],
+            Self::TotalBackward => &[Need::Number],
+            Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
         }
     }
 
@@ -158,8 +173,9 @@ impl PartKind {
             Self::Neuron => &["clues"],
             Self::Nudge => &["error", "nudged error"],
             Self::Step => &["setting", "slope"],
-            Self::AddBackward => &[INCOMING_BLAME],
+            Self::AddBackward | Self::TotalBackward => &[INCOMING_BLAME],
             Self::MultiplyBackward => &["a", "b", INCOMING_BLAME],
+            Self::NeuronBackward => &["clues", INCOMING_BLAME],
             Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
         }
     }
@@ -168,6 +184,8 @@ impl PartKind {
         match self {
             Self::AddBackward | Self::MultiplyBackward => &["blame for a", "blame for b"],
             Self::ErrorBackward => &["blame for guess"],
+            Self::TotalBackward => &["blame for list"],
+            Self::NeuronBackward => &["blame for dials", "blame for start"],
             _ => &[],
         }
     }
@@ -190,7 +208,9 @@ impl PartKind {
             | Self::Nudge
             | Self::AddBackward
             | Self::MultiplyBackward
-            | Self::ErrorBackward => 0,
+            | Self::ErrorBackward
+            | Self::TotalBackward
+            | Self::NeuronBackward => 0,
         }
     }
 
@@ -217,7 +237,9 @@ impl PartKind {
             | Self::Add
             | Self::SeveralDials
             | Self::Total
-            | Self::Step => &[],
+            | Self::Step
+            | Self::TotalBackward
+            | Self::NeuronBackward => &[],
         }
     }
 
@@ -232,22 +254,32 @@ impl PartKind {
             | Self::Step
             | Self::AddBackward
             | Self::MultiplyBackward
-            | Self::ErrorBackward => true,
-            Self::Dial | Self::Multiply | Self::Add | Self::Total => false,
+            | Self::ErrorBackward
+            | Self::NeuronBackward => true,
+            Self::Dial | Self::Multiply | Self::Add | Self::Total | Self::TotalBackward => false,
         }
     }
 
-    pub fn output_shape(self, arriving: &[Option<Shape>]) -> Result<Option<Shape>, WiringError> {
+    pub fn output_shapes(
+        self,
+        arriving: &[Option<Shape>],
+    ) -> Result<Vec<Option<Shape>>, WiringError> {
         for (need, shape) in self.needs().iter().zip(arriving) {
             need.check(Some(self), *shape)?;
         }
-        match self {
+        let each_clue = Some(Shape::List(NEURON_CLUES));
+        Ok(match self {
             Self::Multiply | Self::Add | Self::AddBackward | Self::MultiplyBackward => {
-                self.shared_shape(arriving)
+                vec![self.shared_shape(arriving)?; self.output_count()]
             }
-            Self::Dot => self.shared_shape(arriving).map(|_| Some(Shape::Number)),
-            _ => Ok(Some(Shape::Number)),
-        }
+            Self::Dot => {
+                self.shared_shape(arriving)?;
+                vec![Some(Shape::Number)]
+            }
+            Self::TotalBackward => vec![each_clue],
+            Self::NeuronBackward => vec![each_clue, Some(Shape::Number)],
+            _ => vec![Some(Shape::Number)],
+        })
     }
 
     fn shared_shape(self, arriving: &[Option<Shape>]) -> Result<Option<Shape>, WiringError> {
@@ -272,6 +304,12 @@ impl PartKind {
             Self::Add => return vec![inputs[0].place_by_place(&inputs[1], |a, b| a + b)],
             Self::AddBackward => return vec![inputs[0].clone(); 2],
             Self::MultiplyBackward => return vec![times(1, 2), times(0, 2)],
+            Self::TotalBackward => return vec![Value::List(vec![numbers[0]; NEURON_CLUES])],
+            Self::NeuronBackward => {
+                let (clues, blame) = numbers.split_at(NEURON_CLUES);
+                let for_dials = clues.iter().map(|clue| clue * blame[0]).collect();
+                return vec![Value::List(for_dials), Value::Number(blame[0])];
+            }
             Self::Dial => dials[0],
             Self::Error => squared_error(numbers[0], numbers[1]),
             Self::ErrorBackward => 2.0 * (numbers[0] - numbers[1]),
@@ -329,6 +367,13 @@ pub enum Need {
 }
 
 impl Need {
+    fn exactly(shape: Shape) -> Self {
+        match shape {
+            Shape::Number => Self::Number,
+            Shape::List(length) => Self::ListOf(length),
+        }
+    }
+
     fn check(self, taker: Option<PartKind>, arriving: Option<Shape>) -> Result<(), WiringError> {
         let Some(shape) = arriving else {
             return Ok(());
@@ -396,7 +441,7 @@ impl std::error::Error for WiringError {}
 #[derive(Clone, Copy)]
 enum Node {
     Input(Signal, Shape),
-    Output(Signal),
+    Output(Signal, Shape),
     Part(PartKind),
 }
 
@@ -404,7 +449,7 @@ impl Node {
     fn input_count(self) -> usize {
         match self {
             Self::Input(..) => 0,
-            Self::Output(_) => 1,
+            Self::Output(..) => 1,
             Self::Part(kind) => kind.input_count(),
         }
     }
@@ -412,14 +457,14 @@ impl Node {
     fn outlet_count(self) -> usize {
         match self {
             Self::Input(..) => 1,
-            Self::Output(_) => 0,
+            Self::Output(..) => 0,
             Self::Part(kind) => kind.output_count(),
         }
     }
 
     fn starts_blame(self) -> bool {
         match self {
-            Self::Input(signal, _) | Self::Output(signal) => signal == Signal::Blame,
+            Self::Input(signal, _) | Self::Output(signal, _) => signal == Signal::Blame,
             Self::Part(kind) => kind.sends_blame(),
         }
     }
@@ -438,8 +483,8 @@ impl Board {
         self.add(Node::Input(signal, shape))
     }
 
-    pub fn add_output(&mut self, signal: Signal) -> NodeId {
-        self.add(Node::Output(signal))
+    pub fn add_output(&mut self, signal: Signal, shape: Shape) -> NodeId {
+        self.add(Node::Output(signal, shape))
     }
 
     pub fn add_part(&mut self, kind: PartKind) -> NodeId {
@@ -513,20 +558,20 @@ impl Board {
     }
 
     pub fn outputs(&self) -> impl Iterator<Item = NodeId> {
-        self.nodes_where(|node| matches!(node, Node::Output(_)))
+        self.nodes_where(|node| matches!(node, Node::Output(..)))
     }
 
     pub fn parts(&self) -> impl Iterator<Item = (NodeId, PartKind)> {
         self.nodes.iter().filter_map(|(id, node)| match node {
             Node::Part(kind) => Some((*id, *kind)),
-            Node::Input(..) | Node::Output(_) => None,
+            Node::Input(..) | Node::Output(..) => None,
         })
     }
 
     pub fn kind(&self, part: NodeId) -> Option<PartKind> {
         match self.nodes.get(&part)? {
             Node::Part(kind) => Some(*kind),
-            Node::Input(..) | Node::Output(_) => None,
+            Node::Input(..) | Node::Output(..) => None,
         }
     }
 
@@ -555,42 +600,46 @@ impl Board {
     pub fn shapes(&self) -> Result<BTreeMap<Outlet, Shape>, WiringError> {
         let mut found = BTreeMap::new();
         for node in self.nodes.keys() {
-            self.find_shape(*node, &mut found)?;
+            self.find_shapes(*node, &mut found)?;
         }
-        let shapes = found.into_iter().filter_map(|(id, shape)| {
-            let outlets = 0..self.outlet_count(id).max(1);
-            Some(
-                outlets
-                    .map(move |slot| Outlet { node: id, slot })
-                    .zip(repeat(shape?)),
-            )
+        let shapes = found.into_iter().flat_map(|(node, shapes)| {
+            let outlets = (0..).map(move |slot| Outlet { node, slot });
+            outlets
+                .zip(shapes)
+                .filter_map(|(outlet, shape)| Some((outlet, shape?)))
         });
-        Ok(shapes.flatten().collect())
+        Ok(shapes.collect())
     }
 
-    fn find_shape(
+    fn find_shapes(
         &self,
         id: NodeId,
-        found: &mut BTreeMap<NodeId, Option<Shape>>,
-    ) -> Result<Option<Shape>, WiringError> {
-        if let Some(shape) = found.get(&id) {
-            return Ok(*shape);
+        found: &mut BTreeMap<NodeId, Vec<Option<Shape>>>,
+    ) -> Result<(), WiringError> {
+        if found.contains_key(&id) {
+            return Ok(());
         }
         let node = self.nodes[&id];
-        let arriving = self
-            .sources(id, node)
-            .map(|source| source.map_or(Ok(None), |source| self.find_shape(source.node, found)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let shape = match node {
-            Node::Input(_, shape) => Some(shape),
-            Node::Output(_) => {
-                Need::Number.check(None, arriving[0])?;
-                arriving[0]
+        let mut arriving = Vec::new();
+        for source in self.sources(id, node) {
+            arriving.push(match source {
+                Some(source) => {
+                    self.find_shapes(source.node, found)?;
+                    found[&source.node][source.slot]
+                }
+                None => None,
+            });
+        }
+        let shapes = match node {
+            Node::Input(_, shape) => vec![Some(shape)],
+            Node::Output(_, shape) => {
+                Need::exactly(shape).check(None, arriving[0])?;
+                arriving
             }
-            Node::Part(kind) => kind.output_shape(&arriving)?,
+            Node::Part(kind) => kind.output_shapes(&arriving)?,
         };
-        found.insert(id, shape);
-        Ok(shape)
+        found.insert(id, shapes);
+        Ok(())
     }
 
     pub fn evaluate(&self, inputs: &BTreeMap<NodeId, Value>) -> BTreeMap<Outlet, Value> {
@@ -625,7 +674,7 @@ impl Board {
             .collect();
         let values = match node {
             Node::Input(..) => inputs.get(&id).cloned().into_iter().collect(),
-            Node::Output(_) => arriving.unwrap_or_default(),
+            Node::Output(..) => arriving.unwrap_or_default(),
             Node::Part(kind) => arriving.map_or_else(Vec::new, |values| {
                 kind.outputs(&values, self.dial_settings(id))
             }),
@@ -687,7 +736,7 @@ mod tests {
         let mut board = Board::default();
         let a = board.add_input(Signal::Forward, Shape::Number);
         let blame = board.add_input(Signal::Blame, Shape::Number);
-        let blame_for_b = board.add_output(Signal::Forward);
+        let blame_for_b = board.add_output(Signal::Forward, Shape::Number);
         Example {
             board,
             a,
@@ -925,7 +974,7 @@ mod tests {
         let first = example.board.add_part(PartKind::ErrorBackward);
         example.wire(example.a, first, 0);
         example.wire(example.a, first, 1);
-        let blame_for_guess = example.board.add_output(Signal::Blame);
+        let blame_for_guess = example.board.add_output(Signal::Blame, Shape::Number);
         let plain = example.board.add_part(PartKind::Add);
         example.wire(example.a, plain, 0);
         example.wire(plain, blame_for_guess, 0);
@@ -968,12 +1017,14 @@ mod tests {
             (PartKind::Add, &[Shape::Number, Shape::List(3)][..]),
             (PartKind::Multiply, &[Shape::Number, Shape::List(3)]),
             (PartKind::Error, &[Shape::Number]),
+            (PartKind::Total, &[Shape::List(NEURON_CLUES)]),
         ] {
             let backward = kind.backward_side().unwrap();
             let takes = |name| backward.input_names().contains(&name);
             for shape in shapes.iter().copied().cycle().take(100) {
                 let inputs: Vec<Value> = (0..kind.input_count()).map(|_| value(shape)).collect();
-                let blame = takes(INCOMING_BLAME).then(|| value(shape));
+                let blamed_shape = kind.outputs(&inputs, &[])[0].shape();
+                let blame = takes(INCOMING_BLAME).then(|| value(blamed_shape));
                 let forward = inputs.iter().filter(|_| backward.input_count() > 1);
                 let arriving: Vec<Value> = forward.chain(&blame).cloned().collect();
                 for (input, blames) in backward.outputs(&arriving, &[]).iter().enumerate() {
@@ -1041,7 +1092,7 @@ mod tests {
             let mut board = Board::default();
             let [number, three, two] = [Shape::Number, Shape::List(3), Shape::List(2)]
                 .map(|shape| board.add_input(Signal::Forward, shape));
-            let output = board.add_output(Signal::Forward);
+            let output = board.add_output(Signal::Forward, Shape::Number);
             Self {
                 board,
                 number,
@@ -1125,6 +1176,45 @@ mod tests {
             lengths.refusal(lengths.three, lengths.output, 0),
             "This output takes a single number, but it would get a list of 3."
         );
+    }
+
+    #[test]
+    fn an_output_for_a_list_takes_only_a_list_of_its_length() {
+        let mut lengths = Lengths::new();
+        let output = lengths.board.add_output(Signal::Blame, Shape::List(3));
+        for (source, given) in [
+            (lengths.number, "a single number"),
+            (lengths.two, "a list of 2"),
+        ] {
+            assert_eq!(
+                lengths.refusal(source, output, 0),
+                format!("This output takes a list of 3, but it would get {given}.")
+            );
+        }
+        lengths
+            .board
+            .connect(lengths.three, socket(output, 0))
+            .unwrap();
+        assert_eq!(
+            lengths.board.shapes().unwrap()[&output.into()],
+            Shape::List(3)
+        );
+    }
+
+    #[test]
+    fn each_output_of_a_part_has_its_own_shape() {
+        let mut lengths = Lengths::new();
+        let node = lengths.board.add_part(PartKind::NeuronBackward);
+        let [for_dials, for_start] = [0, 1].map(|slot| Outlet { node, slot });
+        let shapes = lengths.board.shapes().unwrap();
+        assert_eq!(shapes[&for_dials], Shape::List(3));
+        assert_eq!(shapes[&for_start], Shape::Number);
+
+        let output = socket(lengths.output, 0);
+        lengths.board.connect(for_start, output).unwrap();
+        let refusal = lengths.board.connect(for_dials, output).unwrap_err();
+        assert!(refusal.to_string().ends_with("it would get a list of 3."));
+        assert_eq!(lengths.board.source(output), Some(for_start));
     }
 
     #[test]

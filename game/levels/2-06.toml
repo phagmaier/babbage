@@ -1,0 +1,57 @@
+title = "The chain"
+story = [
+  "A Neuron is Multiply, then Total, then Add, and the error comes last. Blame goes back through them in the opposite order, and each part multiplies it by its own effect. This is the chain rule. Used on a whole machine, it is called backpropagation.",
+  "Total, backward is new. Raising any place in a list by 1 raises its total by 1, so every place gets the same blame as the total.",
+  "Blame also has a usual name: the gradient. From now on, the two words mean the same thing.",
+  "The Neuron’s start isn’t on the board, because you won’t need its value.",
+]
+goal = "Build a chain of backward parts that begins at the error and gives blame to all three dials and to the start."
+hints = [
+  "The error comes last in the machine, so its backward part comes first in the chain. What did the Neuron do just before the error? And before that?",
+  "Go backward through Error, Add, Total, and Multiply. Add made the guess from the total and the start, so its backward part gives you the blame for both. Total, backward turns the blame for the total into a list, one place for each product. Multiply, backward needs the clues, the dials, and that list.",
+  "In case 1 the guess is 13 and the answer is 12, so Error, backward gives a blame of 2. Wire it into Add, backward. Send its “blame for b” to “blame for start”, and its “blame for a” into Total, backward, which gives [2, 2, 2]. Wire clues to a, dials to b, and that list to the incoming blame of a Multiply, backward. Its “blame for b” is [4 × 2, 10 × 2, 5 × 2] = [8, 20, 10]. Wire that to “blame for dials”.",
+]
+parts = ["total_backward"]
+fewest_parts = 3
+backward_side_of = "neuron"
+unlocks = ["total_backward", "neuron_backward"]
+
+cases = [
+  { clues = [4, 10, 5], dials = [1.5, 0.7, -0.4], guess = 13, answer = 12 },
+  { clues = [3, 0, -2], dials = [2, 4, 1], guess = 5, answer = 8 },
+  { clues = [1, 2, 3], dials = [1, 1, 1], guess = 6, answer = 6 },
+]
+
+[[inputs]]
+name = "clues"
+signal = "forward"
+length = 3
+lowest = -5
+highest = 5
+
+[[inputs]]
+name = "dials"
+signal = "forward"
+length = 3
+lowest = -3
+highest = 3
+
+[[inputs]]
+name = "guess"
+signal = "forward"
+lowest = -5
+highest = 5
+
+[[inputs]]
+name = "answer"
+signal = "forward"
+lowest = -5
+highest = 5
+
+[[outputs]]
+name = "blame for dials"
+blame_for = "dials"
+
+[[outputs]]
+name = "blame for start"
+blame_for = "start"

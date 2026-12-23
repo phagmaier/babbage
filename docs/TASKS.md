@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-015
-- Last done: BAB-014
+- Next: BAB-016
+- Last done: BAB-015
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -20,17 +20,10 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself.
 
-- [ ] BAB-015: Send blame through a whole Neuron in level 2.6
-  - Spec: LEVELS.md 2.6, Lists, Backward parts
-  - Files: `crates/core/`, `game/levels/`
-  - Note: the blame reaching a Neuron is one number, but the blame for its dials is a list, and a number is never stretched to fit a list. The plan is to supply Total's backward side here, as 1.6 supplied Total: it gives every place in the list the same blame. Level outputs only accept single numbers today and must accept lists.
-  - Note: Add, backward and Multiply, backward already take lists, but no level has shown them with any. `PartKind::output_shape` gives one shape for all of a part's outputs, and the Neuron's backward side needs one for each. A backward part has about 105 pixels for each value, so check how a list of 3 looks there.
-  - Note: opening a backward part that receives lists needs care. The boards from 2.3 and 2.4 have single-number inputs, so the wires inside wouldn't be drawn as lists, and a Dial in the player's wiring would cut a list down to its first number.
-  - Done when: blame from Error reaches every dial and the start; a missing link names the dial that gets no blame; a test nudges every dial of the whole machine and matches the player's wiring and the fast equivalent; the level introduces "gradient" as the usual name for blame; the Neuron's backward side is unlocked.
-
 - [ ] BAB-016: Add up blame from two roads in level 2.7
-  - Spec: LEVELS.md 2.7 · Depends on: BAB-015
+  - Spec: LEVELS.md 2.7
   - Files: `crates/core/`, `game/levels/`
+  - Note: `backward_side_of` nudges a single part, or for a Neuron the whole machine with Error. A value that feeds two places needs its own machine to nudge.
   - Done when: a value that feeds two places gets the sum of both blames; using only one road, or the last one, fails with a case that says which blame was lost; nudging confirms the sum; the backward side of Split is unlocked.
 
 - [ ] BAB-017: Order the training loop in level 2.8
@@ -48,6 +41,7 @@ Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map 
 - [ ] BAB-019: Solve what no straight line can in level 2.10 and end chapter 2
   - Spec: LEVELS.md 2.10, Chapter endings · Depends on: BAB-018
   - Files: `crates/core/`, `game/level/`, `game/levels/`, `game/ending/`
+  - Note: Neuron, backward sends out no blame for its clues, because in 2.6 they are given. Behind a hidden layer they come from other neurons, so the backward side of Layer has to send that blame out.
   - Note: use `max(0, x)` for the bend, as the letter models do. Choose a pattern and starting dials that train reliably, and record the settings in SPEC.md.
   - Done when: a machine without a bend visibly can't solve the pattern, and the level explains why; one with a hidden layer trains to a pass from each of at least 10 seeds; blame through Bend and Layer matches nudges; Bend and Layer are unlocked; the chapter ends with a scene in which Babbage is still silent.
 
@@ -66,4 +60,4 @@ Outcomes: letter input and count tables; a choice of player code language, with 
 
 Goal: other people can download and play it. Spec: Acceptance for the first version.
 
-Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
+Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.

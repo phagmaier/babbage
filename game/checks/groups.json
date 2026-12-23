@@ -4,5 +4,6 @@
   "tuning": ["check_skip_challenge", "check_tuning", "check_ending", "check_solving"],
   "learning": ["check_slope", "check_steps"],
   "blame": ["check_backward_parts"],
+  "chain": ["check_chain", "check_reusing_chain"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

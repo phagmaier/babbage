@@ -2,6 +2,9 @@ extends SceneTree
 
 const LEVEL := "res://levels/2-04.toml"
 const ROOMY_WINDOW := Vector2(1280, 720)
+const LAPTOP_WINDOW := Vector2(1366, 700)
+const VISIBLE_AND_GENERATED_CASES := 23
+const CASE_WITH_LONG_LISTS := 15
 const GROUPS := "res://checks/groups.json"
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
@@ -722,6 +725,144 @@ func check_backward_parts() -> void:
 		expect("a backward part fits between the ends", end.get_rect().intersects(product_back.get_rect()), false)
 
 
+func check_chain() -> void:
+	await start_game(write_levels(levels_with_chain()), new_save_path())
+	await choose_level(0)
+	solve_with_mouse()
+	player.click(player.center(level.next_button))
+	await enter_level()
+	await resize_window(LAPTOP_WINDOW)
+	expect("the chain opens next", level.title.text, "1.2 The chain")
+	expect("the chain is played with the whole toolbox", board.part_buttons.get_child_count(), 15)
+	var first: BuiltView = add_titled("Error, backward")
+	var sum: BuiltView = add_titled("Add, backward")
+	var total: BuiltView = add_titled("Total, backward")
+	var products: BuiltView = add_titled("Multiply, backward")
+	expect("the whole chain fits side by side", overlapping_parts(), 0)
+	expect("a supplied backward part can't be opened", total.open_button.visible, false)
+	drag_wire(input_view(2), first.input_ports[0])
+	drag_wire(input_view(3), first.input_ports[1])
+	drag_wire(first, sum.input_ports[0])
+	drag_wire(sum, output_view(1).input_ports[0], 1)
+	drag_wire(sum, output_view(0).input_ports[0])
+	expect("one number is refused where every dial needs blame", board.status.text,
+		"This output takes a list of 3, but it would get a single number.")
+	drag_wire(input_view(0), products.input_ports[0])
+	drag_wire(input_view(1), products.input_ports[1])
+	drag_wire(sum, products.input_ports[2])
+	expect("one number is refused for a list of products", board.status.text.contains(
+		"it would get a list of 3 and a single number"), true)
+	drag_wire(products, output_view(0).input_ports[0], 1)
+	player.click(player.center(level.run_button))
+	expect("a missing link names the dials without blame", level.message.text,
+		"Nothing is reaching “blame for dials” yet, so dial 1, dial 2, and dial 3 get no blame.")
+	await picture("chain-missing-link")
+	drag_wire(sum, total.input_ports[0])
+	expect("Total, backward gives every place the same blame", total.value_labels[0].text, "[2, 2, 2]")
+	key_wire(total, products.input_ports[2])
+	expect("blame reaches every dial and the start", [
+		output_view(0).value_labels[0].text, output_view(1).value_labels[0].text
+	], ["[8, 20, 10]", "2"])
+	for case_index in VISIBLE_AND_GENERATED_CASES:
+		level.show_case(case_index)
+		await process_frame
+		expect("no text overlaps in case %d" % (case_index + 1), crowded_views(), [])
+	level.show_case(CASE_WITH_LONG_LISTS)
+	await picture("chain-long-lists")
+	level.show_case(0)
+	await process_frame
+	expect("a list lines up with the numbers above it", right_edge(products.value_labels[1]),
+		right_edge(first.value_labels[0]))
+	await picture("chain-wired")
+	board.unplug(products.input_ports[0])
+	board.unplug(products.input_ports[1])
+	board.unplug(products.input_ports[2])
+	await process_frame
+	expect("an emptied list keeps its place", right_edge(products.value_labels[1]),
+		right_edge(first.value_labels[0]))
+	for slot in 2:
+		drag_wire(input_view(slot), products.input_ports[slot])
+	drag_wire(total, products.input_ports[2])
+	player.click(player.center(level.run_button))
+	expect("the chain unlocks the backward side of a Neuron", level.message.text.contains(
+		"Neuron, backward is now in your toolbox"), true)
+
+	player.click(player.center(card(0)))
+	player.click(player.center(products.open_button))
+	expect("a part fed by lists opens to their first place", level.inside_caption.text,
+		"Your wiring from 1.1, used once for each place in the lists. This is the first place.")
+	expect("the first place inside matches the lists", ends_inside(), ["3", "8"])
+	player.click(player.center(level.close_button))
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the chain fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	await picture("chain-small")
+
+
+func check_reusing_chain() -> void:
+	await resize_window(LAPTOP_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var first: BuiltView = add_titled("Error, backward")
+	var neuron: BuiltView = add_titled("Neuron, backward")
+	drag_wire(input_view(2), first.input_ports[0])
+	drag_wire(input_view(3), first.input_ports[1])
+	drag_wire(input_view(0), neuron.input_ports[0])
+	drag_wire(first, neuron.input_ports[1])
+	for slot in 2:
+		drag_wire(neuron, output_view(slot).input_ports[0], slot)
+	expect("Neuron, backward gives the same blame as the chain", [
+		output_view(0).value_labels[0].text, output_view(1).value_labels[0].text
+	], ["[8, 20, 10]", "2"])
+	expect("its list and its number have wires of their own", list_lengths().count(3), 2)
+	await process_frame
+	expect("no text overlaps in Neuron, backward", crowded_views(), [])
+	await picture("neuron-backward")
+	player.click(player.center(neuron.open_button))
+	expect("Neuron, backward opens to the chain", level.inside_caption.text,
+		"Your wiring from 1.2, with the numbers from its case 1.")
+	expect("the opened chain shows case 1", ends_inside(), ["[8, 20, 10]", "2"])
+	await picture("neuron-backward-opened")
+	player.click(player.center(level.close_button))
+	player.click(player.center(level.run_button))
+	expect("Neuron, backward solves its own level", main.campaign.is_solved(2), true)
+
+
+func crowded_views() -> Array:
+	return board.views.values().filter(has_overlapping_text).map(
+		func(view: NodeView) -> String: return view.title
+	)
+
+
+func has_overlapping_text(view: NodeView) -> bool:
+	var labels := view.get_children().filter(
+		func(child: Node) -> bool: return child is Label and child.visible and child.text
+	)
+	var boxes := labels.map(text_box)
+	for index in boxes.size():
+		if not Rect2(Vector2.ZERO, view.size).encloses(boxes[index]):
+			return true
+		for other in index:
+			if boxes[index].intersects(boxes[other]):
+				return true
+	return false
+
+
+func right_edge(label: Label) -> float:
+	return roundf(text_box(label).end.x)
+
+
+func text_box(label: Label) -> Rect2:
+	var box := label.get_character_bounds(0)
+	for index in label.text.length():
+		var bounds := label.get_character_bounds(index)
+		if bounds.has_area():
+			box = box.merge(bounds)
+	var glyph_height := label.get_theme_font_size(&"font_size") * 0.75
+	var spare := (label.get_line_height() - glyph_height) / 2
+	box = box.grow_individual(0, -spare, 0, -spare)
+	return Rect2(label.position + box.position, box.size)
+
+
 func add_titled(title: String) -> PartView:
 	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
 	return add_with_mouse(titles.find(title))
@@ -1087,6 +1228,17 @@ func levels_with_blame() -> Dictionary[String, String]:
 	return texts
 
 
+func levels_with_chain() -> Dictionary[String, String]:
+	var chain := FileAccess.get_file_as_string("res://levels/2-06.toml").replace(
+		'parts = ["total_backward"]',
+		'parts = ["total_backward", "dial", "multiply", "add", "error", "average_error",'
+		+ ' "several_dials", "total", "dot", "neuron", "nudge", "step", "add_backward", "error_backward"]'
+	)
+	return {
+		"1-01.toml": FileAccess.get_file_as_string(LEVEL), "1-02.toml": chain, "1-03.toml": chain
+	}
+
+
 func list_lengths() -> Array:
 	return board.wire_layer.wires.map(func(wire: WireLayer.Wire) -> int: return wire.list_length)
 
@@ -1150,6 +1302,13 @@ func start_game(levels_folder: String, save_path: String) -> void:
 	main.save_path = save_path
 	root.add_child(main)
 	root.size = ROOMY_WINDOW
+	main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await process_frame
+	await process_frame
+
+
+func resize_window(extent: Vector2) -> void:
+	root.size = extent
 	main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await process_frame
