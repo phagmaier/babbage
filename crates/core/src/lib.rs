@@ -7,6 +7,7 @@ pub mod level;
 pub mod mix_map;
 pub mod names;
 pub mod number_text;
+pub mod player_code;
 pub mod random;
 pub mod save_file;
 pub mod training;

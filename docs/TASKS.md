@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-021
-- Last done: BAB-020
+- Next: BAB-022
+- Last done: BAB-021
 
 M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 stays an outline until M4 is done.
 
@@ -20,12 +20,6 @@ M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-
 
 Uses the letter models, settings, and names already in `crates/core` and `data/names`. The names can be built into the library, as `train_names` does. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
 
-- [ ] BAB-021: Choose the player code language and prove it can be stopped
-  - Spec: Code levels, Player code language
-  - Files: `crates/core/`, `docs/SPEC.md`
-  - Note: comes first because a different language would change 3.3 and 3.12. The [documentation of starlark 0.14.2](https://docs.rs/starlark/0.14.2/starlark/eval/struct.Evaluator.html) lists `set_max_tick_count`, `set_max_heap_size`, and `set_check_cancelled`. A tick is one function call or one trip around a loop, and the heap limit is only checked now and then, so a single huge built-in call may get past both. Starlark has no `while`, so 3.12 would need a `for` with a `break`. Check the license and that it builds with the pinned Rust.
-  - Done when: `core` runs a player's function on given values and returns its result; tests stop an endless or very long loop, a function that calls itself forever, a huge list, and a huge text, each within a second and with a message in plain words; a mistake in the code or while it runs names its line; code can't open files or load other code; the choice is recorded in SPEC.md in place of "unconfirmed".
-
 - [ ] BAB-022: Turn letters into lists in level 3.1
   - Spec: LEVELS.md 3.1, Lists
   - Files: `crates/core/src/board.rs`, `crates/core/src/level.rs`, `crates/bridge/`, `game/board/`, `game/level/`, `game/levels/`
@@ -39,9 +33,9 @@ Uses the letter models, settings, and names already in `crates/core` and `data/n
   - Done when: the cases are real rows from the names, such as what follows “q”; the chances of a row add up to 1; a board that leaves the counts as they are, or divides by the wrong total, is told so; the Count table is unlocked and gives the same chances as `count_table`.
 
 - [ ] BAB-024: Pick a letter with code in level 3.3
-  - Spec: LEVELS.md 3.3, Code levels, Saving · Depends on: BAB-021, BAB-023
+  - Spec: LEVELS.md 3.3, Code levels, Saving · Depends on: BAB-023
   - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`, a new folder for the code view
-  - Note: the first level solved by writing code, so it needs its own kind of task, as 2.8 did, and a new kind of saved work. Any order of going through the letters is right, so judge how often each letter comes up over evenly spread rolls, not single picks. Keyboard users must be able to leave the editor.
+  - Note: the first level solved by writing code, so it needs its own kind of task, as 2.8 did, and a new kind of saved work. Any order of going through the letters is right, so judge how often each letter comes up over evenly spread rolls, not single picks. `Program` in `player_code.rs` runs the code and gives each mistake its line. Every call gets 1,000,000 steps of its own, which take under 0.1 s, so many slow calls in a row can still add up to a freeze. Keyboard users must be able to leave the editor.
   - Done when: the code can be written and run with the keyboard alone; a correct picker passes whatever order it uses; always picking the likeliest letter, ignoring the chances, and returning nothing each get their own message; a mistake marks its line in the editor; endless code is stopped while the game keeps responding; the code survives a restart, and older saves still open; the Picker is unlocked.
 
 - [ ] BAB-025: Measure surprise in levels 3.4 and 3.5
@@ -77,7 +71,7 @@ Uses the letter models, settings, and names already in `crates/core` and `data/n
 - [ ] BAB-030: Let Babbage speak in level 3.12 and end chapter 3
   - Spec: LEVELS.md 3.12, Code levels, Story, Chapter endings, Acceptance (3.12) · Depends on: BAB-024, BAB-028, BAB-029
   - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`, `game/ending/`
-  - Note: the player's code gets the chances from their own model and picks with their Picker. Judge the loop on a small made-up model with known results first, so luck doesn't decide. If the model from 3.10 was reset, say which level to train again.
+  - Note: the player's code gets the chances from their own model and picks with their Picker, so the player code language needs a way to call functions the game supplies. Judge the loop on a small made-up model with known results first, so luck doesn't decide. If the model from 3.10 was reset, say which level to train again.
   - Done when: a loop that never moves the letters along, one that ignores the end mark, and one that starts from the wrong letters each get their own message; turning the temperature up and down visibly changes the names; new names are told apart from ones in the training data; in the ending scene Babbage says names the player's model has just invented, at least one of them new, and none come from a script; the scene can be seen again with other names.
 
 - [ ] BAB-031: Skip probability and surprise with two challenges
@@ -87,7 +81,7 @@ Uses the letter models, settings, and names already in `crates/core` and `data/n
   - Done when: passing each one unlocks the same parts as its two levels and opens the level after them, with both levels still playable; each asks for more than either level does alone.
 
 - [ ] BAB-032: Review what the chapter 3 tasks share
-  - Range: `a4b105f`..HEAD · Depends on: BAB-021 to BAB-031
+  - Range: `a4b105f`..HEAD · Depends on: BAB-022 to BAB-031
   - Check that saves from before chapter 3 open with nothing cleared, that code and big sets of dials can't damage or slow down other progress, that no input can change a machine while its thread trains, that player code can't outlive its level, and that 3.1 to 3.12 can be solved in order using only parts and ideas from earlier levels.
 
 ## M5: First release (outline)
