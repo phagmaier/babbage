@@ -58,16 +58,21 @@ func settle() -> void:
 		settled.emit()
 
 
+func let_go() -> void:
+	is_held = false
+	settle()
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
-		is_held = event.pressed
-		if is_held:
+		if event.pressed:
+			is_held = true
 			grip = event.position
 			setting_at_grip = setting
 			held.emit()
 		else:
-			settle()
+			let_go()
 	elif event is InputEventMouseMotion and is_held:
 		accept_event()
 		var travel: Vector2 = event.position - grip

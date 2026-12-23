@@ -1,0 +1,43 @@
+title = "Hands off"
+story = [
+  "The ice cream stand from 1.7 is back, with the same 24 days. This time nobody turns the dials. Babbage does, with your Trainer from 2.8.",
+  "Every round, Guess runs your machine on all 24 days. Blame goes back through it to every dial, averaged over the days. Then Turn moves all the dials at once, each against its own blame.",
+  "Training starts from the dials on the board, so training again carries on from there. While it runs, the board and the settings are locked.",
+]
+goal = "Build the machine from 1.7 and choose a step size that lets Babbage beat your best error."
+hints = [
+  "A step size of 0.1 was fine for the one dial in 2.8. What does it do to the error here? And what did a step size like that need in 2.2?",
+  "The clues are bigger here and four dials turn at once, so the blame is far larger than in 2.8. The same step size then turns the dials much farther, past the bottom and up the other side. Try one that is ten times smaller. If the error is still falling when the rounds run out, train again.",
+  "Wire clues into a Neuron, and the Neuron into “guess”. With a step size of 0.02, the error falls from 87 to 1.15 in 200 rounds and to 0.28 in 1000. After 3000 it is 0.261, and hardly any lower is possible. Up to about 0.03 the steps still settle. Beyond that, each one lands farther from the bottom than the last. If your best from 1.7 is hard to beat, keep training, because Babbage can turn a dial by less than 0.01.",
+]
+parts = []
+fewest_parts = 1
+unlocks = []
+error_limit = 1
+
+cases = [
+  { clues = [5, 1, 0] },
+  { clues = [2, 5, 3] },
+  { clues = [3, 5, 1] },
+  { clues = [6, 2, 2] },
+]
+
+[training]
+beats = "1-07"
+step_size = 0.1
+rounds = 500
+
+[pattern]
+weights = { clues = [1.7, -0.3, -0.6] }
+start = 6.2
+noise = 1.2
+
+[[inputs]]
+name = "clues"
+signal = "forward"
+length = 3
+lowest = 0
+highest = 6
+
+[[outputs]]
+name = "guess"

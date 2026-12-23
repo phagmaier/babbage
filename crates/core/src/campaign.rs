@@ -7,6 +7,7 @@ use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::save_file::{Opened, Progress, SaveFile, Work};
+use crate::training::{Settings, Target, Training};
 use crate::training_loop::{LoopRun, LoopStep, StepOrder};
 use crate::value::Value;
 
@@ -31,6 +32,11 @@ pub struct Campaign {
     pub save_problem: Option<String>,
     progress: Progress,
     save_file: SaveFile,
+}
+
+pub struct TrainingResult {
+    pub message: String,
+    pub is_solved: bool,
 }
 
 pub struct Inside {
@@ -134,6 +140,21 @@ fn refuse_missing_levels(stages: &mut [Stage]) {
     }
 }
 
+fn refuse_missing_rivals(stages: &mut [Stage]) {
+    let ids: Vec<String> = stages.iter().map(|stage| stage.id.clone()).collect();
+    for stage in stages {
+        let contest = stage.level.as_ref().ok().and_then(|it| it.contest.as_ref());
+        if let Some(contest) = contest
+            && !ids.contains(&contest.rival)
+        {
+            stage.level = Err(LevelProblem::new(
+                &format!("{}.toml", stage.id),
+                format!("there is no level {} for training to beat", contest.rival),
+            ));
+        }
+    }
+}
+
 impl Campaign {
     pub fn open<'a>(
         save_path: PathBuf,
@@ -145,6 +166,7 @@ impl Campaign {
             .collect();
         stages.sort_by_key(|stage| (stage.position, !stage.is_challenge()));
         refuse_missing_levels(&mut stages);
+        refuse_missing_rivals(&mut stages);
         let Opened {
             file,
             progress,
@@ -337,7 +359,7 @@ impl Campaign {
 
     pub fn test(&mut self, index: usize, board: &Board, places: &[Place]) -> Option<Report> {
         let level = self.level(index)?;
-        if level.training_loop.is_some() {
+        if level.training_loop.is_some() || level.contest.is_some() {
             return None;
         }
         let mut report = level.test(board);
@@ -363,6 +385,82 @@ impl Campaign {
             self.keep_loop(index, steps);
         }
         Some(run)
+    }
+
+    pub fn target(&self, index: usize) -> Option<Target> {
+        let level = self.level(index)?;
+        let limit = level.error_limit()?;
+        let rival = &level.contest.as_ref()?.rival;
+        let rival = self.stages.iter().position(|stage| stage.id == *rival)?;
+        let label = self.stages[rival].label();
+        let best = self.best_error(rival).filter(|best| *best < limit);
+        Some(match best {
+            Some(error) => Target {
+                error,
+                name: format!("your best from {label}"),
+            },
+            None => Target {
+                error: limit,
+                name: format!("the limit from {label}"),
+            },
+        })
+    }
+
+    pub fn begin_training(
+        &self,
+        index: usize,
+        board: &Board,
+        settings: Settings,
+    ) -> Result<Training, String> {
+        let level = self
+            .level(index)
+            .filter(|level| level.contest.is_some())
+            .ok_or("There is nothing to train in this level.")?;
+        if level.average_error(board).is_none() {
+            return Err(level.test(board).message);
+        }
+        let order = self
+            .trainer()
+            .ok_or_else(|| self.how_to_get_the_trainer())?;
+        Training::begin(board, level.examples(board), order, settings)
+    }
+
+    fn how_to_get_the_trainer(&self) -> String {
+        let has_loop = |stage: &&Stage| {
+            let level = stage.level.as_ref();
+            level.is_ok_and(|level| level.training_loop.is_some())
+        };
+        let teacher = self.stages.iter().find(has_loop);
+        teacher.map_or_else(
+            || "Training needs the Trainer, and you don’t have it yet.".to_owned(),
+            |stage| {
+                let label = stage.label();
+                format!("Training uses your Trainer. Solve {label} again to get it back.")
+            },
+        )
+    }
+
+    pub fn keep_training(&mut self, index: usize, training: &Training, places: &[Place]) {
+        self.keep_board(index, &training.kept_board(), places);
+    }
+
+    pub fn end_training(
+        &mut self,
+        index: usize,
+        training: &Training,
+        places: &[Place],
+    ) -> Option<TrainingResult> {
+        let target = self.target(index)?;
+        let is_solved = training.beats(&target);
+        let mut message = training.report(&target);
+        if is_solved {
+            let board = training.kept_board();
+            let verdict = self.level(index)?.parts_verdict(board.part_count());
+            let solution = Work::Wiring(Layout::of(&board, places));
+            message += &format!(" {verdict}{}", self.accept_solution(index, solution));
+        }
+        self.keep_training(index, training, places);
+        Some(TrainingResult { message, is_solved })
     }
 
     fn accept_solution(&mut self, index: usize, solution: Work) -> String {
@@ -1374,6 +1472,170 @@ mod tests {
             assert!(notice.contains("no longer fits"), "{board}: {notice}");
             assert_eq!(campaign.loop_steps(LOOP), []);
         }
+    }
+
+    const RIVAL: usize = 0;
+    const TEACHER: usize = 1;
+    const CONTEST: usize = 2;
+
+    fn contest_files() -> [(&'static str, &'static str); 3] {
+        [
+            ("1-07.toml", include_str!("../../../game/levels/1-07.toml")),
+            ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+            ("2-09.toml", include_str!("../../../game/levels/2-09.toml")),
+        ]
+    }
+
+    fn open_with_contest(folder: &TempDir) -> Campaign {
+        Campaign::open(folder.path().join("progress.toml"), contest_files())
+    }
+
+    fn neuron_with(campaign: &Campaign, index: usize, settings: [f64; 4]) -> Board {
+        let mut board = campaign.level(index).unwrap().empty_board();
+        let node = board.add_part(PartKind::Neuron);
+        let clues = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        board.connect(clues, Socket { node, slot: 0 }).unwrap();
+        let guess = Socket {
+            node: output,
+            slot: 0,
+        };
+        board.connect(node, guess).unwrap();
+        for (dial, setting) in settings.into_iter().enumerate() {
+            board.turn_dial(node, dial, setting);
+        }
+        board
+    }
+
+    fn train(campaign: &Campaign, board: &Board, step_size: f64, rounds: usize) -> Training {
+        let settings = Settings::read(step_size, rounds).unwrap();
+        let mut training = campaign.begin_training(CONTEST, board, settings).unwrap();
+        while !training.is_over() {
+            training.advance(1.0);
+        }
+        training
+    }
+
+    #[test]
+    fn training_beats_the_best_dials_a_player_can_set_by_hand() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_contest(&folder);
+        campaign.run_loop(TEACHER, &WORKING_LOOP).unwrap();
+        let by_hand = neuron_with(&campaign, RIVAL, [1.69, -0.34, -0.65, 6.42]);
+        campaign.test(RIVAL, &by_hand, &[]).unwrap();
+        let target = campaign.target(CONTEST).unwrap();
+        assert_eq!(Some(target.error), campaign.best_error(RIVAL));
+        assert_eq!(target.name, "your best from 1.7");
+        assert!(target.error < 0.2612, "{}", target.error);
+
+        let board = neuron_with(&campaign, CONTEST, [0.0; 4]);
+        assert!(campaign.test(CONTEST, &board, &[]).is_none());
+        let short = train(&campaign, &board, 0.02, 1000);
+        let result = campaign.end_training(CONTEST, &short, &[]).unwrap();
+        assert!(!result.is_solved && !campaign.is_solved(CONTEST));
+        assert!(
+            result.message.contains("It was still falling"),
+            "{}",
+            result.message
+        );
+
+        let longer = train(&campaign, &campaign.board(CONTEST).0, 0.02, 3000);
+        let result = campaign
+            .end_training(CONTEST, &longer, &[(8.0, 9.0)])
+            .unwrap();
+        assert!(result.is_solved && campaign.is_solved(CONTEST));
+        assert!(
+            result
+                .message
+                .ends_with("your best from 1.7. You used the fewest parts possible: 1."),
+            "{}",
+            result.message
+        );
+
+        drop(campaign);
+        let campaign = open_with_contest(&folder);
+        assert_eq!(campaign.notice, None);
+        assert!(campaign.is_solved(CONTEST));
+        let (board, places) = campaign.board(CONTEST);
+        let trained = longer.kept_board();
+        for ((node, _), (kept, _)) in board.parts().zip(trained.parts()) {
+            assert_eq!(board.dial_settings(node), trained.dial_settings(kept));
+        }
+        assert_eq!(places, [(8.0, 9.0)]);
+    }
+
+    #[test]
+    fn training_has_to_beat_the_limit_when_there_is_no_better_best() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_contest(&folder);
+        let limit = Target {
+            error: 1.0,
+            name: "the limit from 1.7".to_owned(),
+        };
+        assert_eq!(campaign.target(CONTEST), Some(limit.clone()));
+        let poor = neuron_with(&campaign, RIVAL, [0.0; 4]);
+        campaign.keep_board(RIVAL, &poor, &[]);
+        assert!(campaign.best_error(RIVAL).unwrap() > 1.0);
+        assert_eq!(campaign.target(CONTEST), Some(limit));
+        assert_eq!(campaign.target(RIVAL), None);
+    }
+
+    #[test]
+    fn dials_saved_in_the_middle_of_training_survive_a_restart() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_contest(&folder);
+        campaign.run_loop(TEACHER, &WORKING_LOOP).unwrap();
+        let board = neuron_with(&campaign, CONTEST, [0.0; 4]);
+        let settings = Settings::read(0.02, 5000).unwrap();
+        let mut training = campaign.begin_training(CONTEST, &board, settings).unwrap();
+        training.advance(0.2);
+        assert!(!training.is_over() && training.rounds_done() > 1);
+        campaign.keep_training(CONTEST, &training, &[]);
+
+        drop(campaign);
+        let campaign = open_with_contest(&folder);
+        let saved = campaign.board(CONTEST).0;
+        let level = campaign.level(CONTEST).unwrap();
+        assert_eq!(
+            level.average_error(&saved),
+            training.errors().last().copied()
+        );
+        assert!(!campaign.is_solved(CONTEST));
+    }
+
+    #[test]
+    fn training_needs_a_wired_machine_and_the_trainer() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_contest(&folder);
+        let settings = Settings::read(0.02, 10).unwrap();
+        let board = neuron_with(&campaign, CONTEST, [0.0; 4]);
+        let refusal = |campaign: &Campaign, index, board: &Board| {
+            let attempt = campaign.begin_training(index, board, settings);
+            attempt.err().unwrap_or_default()
+        };
+        assert_eq!(
+            refusal(&campaign, CONTEST, &board),
+            "Training uses your Trainer. Solve 2.8 again to get it back."
+        );
+        campaign.run_loop(TEACHER, &WORKING_LOOP).unwrap();
+        assert_eq!(refusal(&campaign, CONTEST, &board), "");
+        let unwired = campaign.level(CONTEST).unwrap().empty_board();
+        assert_eq!(
+            refusal(&campaign, CONTEST, &unwired),
+            "Nothing is reaching “guess” yet."
+        );
+        assert!(refusal(&campaign, RIVAL, &board).contains("nothing to train"));
+    }
+
+    #[test]
+    fn training_against_a_missing_level_is_a_stage_with_a_problem() {
+        let folder = TempDir::new().unwrap();
+        let campaign = Campaign::open(folder.path().join("progress.toml"), [contest_files()[2]]);
+        let problem = campaign.stages[0].level.as_ref().unwrap_err().to_string();
+        assert_eq!(
+            problem,
+            "The level file 2-09.toml: there is no level 1-07 for training to beat"
+        );
     }
 
     const VECTORS: usize = 0;

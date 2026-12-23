@@ -12,6 +12,9 @@ const NO_MORE_HINTS := "No more hints"
 const NEXT_LEVEL := "Next level"
 const END_OF_CHAPTER := "End of chapter"
 const RUN_LOOP := "Run the loop"
+const TRAIN := "Train"
+const PAUSE := "Pause"
+const RESUME := "Resume"
 const LOOP_RESET_WARNING := (
 	"This empties the loop and marks the level unsolved. The Trainer leaves your toolbox until you"
 	+ " solve it again. Other levels keep their boards."
@@ -42,12 +45,14 @@ var shown_case := 0
 @onready var board_view: BoardView = %Board
 @onready var loop: LoopPanel = %Loop
 @onready var curve: CurvePanel = %Curve
+@onready var training_panel: TrainingPanel = %Training
 @onready var score: HBoxContainer = %Score
 @onready var average_error: Label = %AverageError
 @onready var error_goal: Label = %ErrorGoal
 @onready var cases: HBoxContainer = %Cases
 @onready var message: Label = %Message
 @onready var run_button: Button = %RunButton
+@onready var stop_button: Button = %StopButton
 @onready var next_button: Button = %NextButton
 @onready var inside: VBoxContainer = %Inside
 @onready var inside_caption: Label = %InsideCaption
@@ -59,7 +64,8 @@ func _ready() -> void:
 	hint_button.text = FIRST_HINT
 	hint_button.pressed.connect(show_next_hint)
 	run_button.pressed.connect(run)
-	map_button.pressed.connect(left.emit)
+	stop_button.pressed.connect(stop_training)
+	map_button.pressed.connect(leave)
 	next_button.pressed.connect(move_on)
 	reset.confirmed.connect(start_over)
 	reset.question_shown.connect(brief.ensure_control_visible)
@@ -73,6 +79,10 @@ func _ready() -> void:
 	curve.turned.connect(explore)
 	curve.held.connect(board_view.drop_wire)
 	curve.refused.connect(board_view.say)
+	training_panel.refused.connect(board_view.say)
+	training_panel.advanced.connect(show_training)
+	training_panel.save_due.connect(keep_training)
+	training_panel.ended.connect(stop_training)
 	board_view.opening_requested.connect(look_inside)
 	close_button.pressed.connect(close_inside)
 
@@ -126,6 +136,10 @@ func start_board() -> void:
 		add_card(case_index)
 	show_case(0)
 	score.visible = level.is_tuned()
+	training_panel.visible = level.has_training()
+	if level.has_training():
+		training_panel.open(level, campaign.target_error(index))
+		run_button.text = TRAIN
 	show_score()
 
 
@@ -158,6 +172,11 @@ func say(text: String) -> void:
 
 
 func show_score() -> void:
+	if level.has_training():
+		var texts := campaign.score_against_target(index, board_view.board)
+		average_error.text = texts[0]
+		error_goal.text = texts[1]
+		return
 	average_error.text = "Average error %s" % level.average_error_text(board_view.board)
 	error_goal.text = "Get it below %s. Your best so far: %s" % [
 		level.error_limit_text(), campaign.best_error_text(index)
@@ -179,6 +198,7 @@ func look_inside(part: BuiltView) -> void:
 	inside_caption.text = contents.caption
 	work.hide()
 	curve.hide()
+	training_panel.hide()
 	inside.show()
 	close_button.grab_focus(hide_focus)
 
@@ -190,6 +210,7 @@ func close_inside() -> void:
 	opened_board = null
 	work.show()
 	curve.visible = level.has_curve()
+	training_panel.visible = level.has_training()
 	opened_part.open_button.grab_focus(hide_focus)
 
 
@@ -205,6 +226,16 @@ func offer_next_level() -> void:
 	var has_next := campaign.next_open_level(index) != Campaign.NO_LEVEL
 	next_button.visible = campaign.is_solved(index) if has_ending else has_next
 	run_button.theme_type_variation = &"" if next_button.visible else GameTheme.PRIMARY_BUTTON
+
+
+func leave() -> void:
+	stop_training()
+	left.emit()
+
+
+func _exit_tree() -> void:
+	if training_panel.is_training():
+		campaign.end_training(index, training_panel.finish(), board_view.places())
 
 
 func move_on() -> void:
@@ -249,8 +280,78 @@ func show_curve() -> void:
 func run() -> void:
 	if level.has_loop():
 		run_loop()
+	elif level.has_training():
+		train_or_pause()
 	else:
 		run_tests()
+
+
+func train_or_pause() -> void:
+	if training_panel.is_training():
+		training_panel.toggle_pause()
+	else:
+		train()
+	show_training_buttons()
+
+
+func train() -> void:
+	forget_results()
+	set_board_locked(true)
+	var start := campaign.begin_training(index, board_view.board, training_panel.settings)
+	if start.refusal:
+		set_board_locked(false)
+		show_message(start.refusal, false)
+	else:
+		training_panel.begin(start.training)
+
+
+func show_training() -> void:
+	training_panel.training.show_dials(board_view.board)
+	show_trained_board()
+
+
+func show_trained_board() -> void:
+	board_view.refresh()
+	compare_guesses()
+	show_score()
+
+
+func keep_training() -> void:
+	campaign.keep_training(index, training_panel.training, board_view.places())
+	board_view.say(campaign.save_problem())
+
+
+func stop_training() -> void:
+	if not training_panel.is_training():
+		return
+	var finished := training_panel.finish()
+	var result := campaign.end_training(index, finished, board_view.places())
+	finished.keep_dials(board_view.board)
+	show_trained_board()
+	set_board_locked(false)
+	board_view.say(campaign.save_problem())
+	show_message(result.message, result.is_solved)
+	offer_next_level()
+	show_training_buttons()
+
+
+func set_board_locked(is_locked: bool) -> void:
+	board_view.set_locked(is_locked)
+	reset.set_locked(is_locked)
+
+
+func show_training_buttons() -> void:
+	var hide_focus := not stop_button.has_focus(true)
+	if stop_button.has_focus() and not training_panel.is_training():
+		run_button.grab_focus(hide_focus)
+	stop_button.visible = training_panel.is_training()
+	if training_panel.is_paused():
+		run_button.text = RESUME
+	else:
+		run_button.text = PAUSE if training_panel.is_training() else TRAIN
+	if training_panel.is_training():
+		next_button.hide()
+		run_button.theme_type_variation = GameTheme.PRIMARY_BUTTON
 
 
 func run_loop() -> void:

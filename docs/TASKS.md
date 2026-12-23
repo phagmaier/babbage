@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-018
-- Last done: BAB-017
+- Next: BAB-019
+- Last done: BAB-018
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -20,17 +20,12 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself.
 
-- [ ] BAB-018: Let Babbage beat the player in level 2.9
-  - Spec: LEVELS.md 2.9, Training, Best error, Trainer
-  - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`
-  - Note: `Campaign::trainer` gives the player's own order from 2.8. `training_loop.rs` runs it on one dial and one example, and here it has to run on a whole Neuron and 24 cases.
-  - Note: a player can come within 0.01 of the best possible error, so show enough decimals for the comparison to be visible.
-  - Done when: training runs without freezing the interface and the error is seen falling; it can be paused, resumed, and stopped; the board, data, and settings can't be changed by any input while it runs; an error that runs away stops training, keeps the last usable dials, and explains that the step size is the likely cause; the same seed and settings give the same dials twice; the result beats the saved best from 1.7, or its limit if there is none; trained dials survive a restart, including one in the middle of training.
-
 - [ ] BAB-019: Solve what no straight line can in level 2.10 and end chapter 2
-  - Spec: LEVELS.md 2.10, Chapter endings · Depends on: BAB-018
+  - Spec: LEVELS.md 2.10, Chapter endings, Training a machine
   - Files: `crates/core/`, `game/level/`, `game/levels/`, `game/ending/`
   - Note: Neuron, backward sends out no blame for its clues, because in 2.6 they are given. Behind a hidden layer they come from other neurons, so the backward side of Layer has to send that blame out.
+  - Note: `training.rs` trains any wiring whose parts have a `blame` in `board.rs`, so Bend and Layer need one each. The test beside it nudges every such part.
+  - Note: training starts from the dials on the board, and zeros can't train a hidden layer. This level needs a seed and a way to get new starting dials.
   - Note: use `max(0, x)` for the bend, as the letter models do. Choose a pattern and starting dials that train reliably, and record the settings in SPEC.md.
   - Done when: a machine without a bend visibly can't solve the pattern, and the level explains why; one with a hidden layer trains to a pass from each of at least 10 seeds; blame through Bend and Layer matches nudges; Bend and Layer are unlocked; the chapter ends with a scene in which Babbage is still silent.
 

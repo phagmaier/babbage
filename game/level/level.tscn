@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
@@ -8,6 +8,9 @@
 [ext_resource type="Script" path="res://level/curve_plot.gd" id="6"]
 [ext_resource type="Script" path="res://loop/loop_panel.gd" id="7"]
 [ext_resource type="Script" path="res://loop/loop_track.gd" id="8"]
+[ext_resource type="Script" path="res://training/training_panel.gd" id="9"]
+[ext_resource type="Script" path="res://training/training_plot.gd" id="10"]
+[ext_resource type="Script" path="res://look/number_field.gd" id="11"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -109,6 +112,54 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 160)
 layout_mode = 2
 script = ExtResource("6")
+
+[node name="Training" type="VBoxContainer" parent="Side"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+script = ExtResource("9")
+
+[node name="Settings" type="HBoxContainer" parent="Side/Training"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StepSizeLabel" type="Label" parent="Side/Training/Settings"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Step size"
+
+[node name="StepSize" type="LineEdit" parent="Side/Training/Settings"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(88, 32)
+layout_mode = 2
+accessibility_name = "Type a step size"
+script = ExtResource("11")
+
+[node name="RoundsLabel" type="Label" parent="Side/Training/Settings"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Rounds"
+
+[node name="Rounds" type="LineEdit" parent="Side/Training/Settings"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 32)
+layout_mode = 2
+accessibility_name = "Type how many rounds to train for"
+script = ExtResource("11")
+
+[node name="TrainingPlot" type="Control" parent="Side/Training"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+accessibility_name = "Average error after each round"
+script = ExtResource("10")
+
+[node name="TrainingProgress" type="Label" parent="Side/Training"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
 
 [node name="Work" type="ScrollContainer" parent="."]
 unique_name_in_owner = true
@@ -241,6 +292,13 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Run tests"
+
+[node name="StopButton" type="Button" parent="Work/Content/Verdict"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+text = "Stop"
 
 [node name="NextButton" type="Button" parent="Work/Content/Verdict"]
 unique_name_in_owner = true

@@ -1,0 +1,86 @@
+class_name TrainingPlot
+extends Control
+
+const MARGIN := Vector2(16, 12)
+const LABEL_ROOM := 20.0
+const LABEL_GAP := 4.0
+const FONT_SIZE := 14
+const ERROR_WIDTH := 3.0
+const LINE_WIDTH := 2.0
+const DASH := 6.0
+const MARKER_RADIUS := 6.0
+const TARGET_LABEL := "to beat"
+const TARGETS_IN_VIEW := 4.0
+const LATEST_ERRORS_IN_VIEW := 2.0
+const FARTHEST := 10000.0
+
+var errors := PackedVector2Array()
+var marker := Vector2.ZERO
+var target := 0.0
+var rounds := 0
+
+
+func _init() -> void:
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func room() -> Rect2:
+	return Rect2(MARGIN, size - MARGIN * 2 - Vector2(0, LABEL_ROOM))
+
+
+func highest_error() -> float:
+	var latest := errors[-1].y if errors else 0.0
+	return maxf(target * TARGETS_IN_VIEW, latest * LATEST_ERRORS_IN_VIEW)
+
+
+func place_of(point: Vector2) -> Vector2:
+	var inner := room()
+	var place := Vector2(
+		inner.position.x + point.x / maxi(rounds, 1) * inner.size.x,
+		inner.end.y - point.y / highest_error() * inner.size.y
+	)
+	return place.clampf(-FARTHEST, FARTHEST)
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Palette.BOARD)
+	var inner := room()
+	draw_line(Vector2(inner.position.x, inner.end.y), inner.end, Palette.LINE, 1)
+	draw_target()
+	draw_below_line("0", inner.position.x)
+	var last_label := "round %d" % rounds
+	draw_below_line(last_label, inner.end.x - width_of(last_label))
+	if errors.size() < 2:
+		return
+	var places := PackedVector2Array()
+	for point in errors:
+		places.append(place_of(point))
+	draw_polyline(places, Palette.TEXT, ERROR_WIDTH, true)
+	draw_circle(place_of(marker), MARKER_RADIUS, Palette.TEXT, true, -1, true)
+
+
+func draw_target() -> void:
+	var inner := room()
+	var height := place_of(Vector2(0, target)).y
+	draw_dashed_line(
+		Vector2(inner.position.x, height), Vector2(inner.end.x, height), Palette.PASS, LINE_WIDTH, DASH
+	)
+	var baseline := height + LABEL_GAP + get_theme_default_font().get_ascent(FONT_SIZE)
+	if baseline < inner.end.y:
+		write(TARGET_LABEL, Vector2(inner.position.x, baseline), Palette.PASS)
+
+
+func draw_below_line(text: String, left: float) -> void:
+	write(text, Vector2(left, size.y - LABEL_ROOM / 2 + FONT_SIZE / 4.0), Palette.MUTED)
+
+
+func write(text: String, at: Vector2, color: Color) -> void:
+	draw_string(
+		get_theme_default_font(), at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, color
+	)
+
+
+func width_of(text: String) -> float:
+	var font := get_theme_default_font()
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x

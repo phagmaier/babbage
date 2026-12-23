@@ -1,0 +1,116 @@
+class_name TrainingPanel
+extends VBoxContainer
+
+signal refused(reason: String)
+signal advanced
+signal save_due
+signal ended
+
+const SECONDS_BETWEEN_SAVES := 2.0
+const NOT_STARTED := "Training hasn’t started yet."
+const LOCKED_LOOK := Color(1, 1, 1, 0.5)
+
+var settings: TrainingSettings
+var training: Training
+var seconds_since_save := 0.0
+
+@onready var settings_row: HBoxContainer = %Settings
+@onready var step_size: NumberField = %StepSize
+@onready var rounds: NumberField = %Rounds
+@onready var plot: TrainingPlot = %TrainingPlot
+@onready var progress: Label = %TrainingProgress
+
+
+func _ready() -> void:
+	set_process(false)
+	step_size.typed.connect(type_step_size)
+	rounds.typed.connect(type_rounds)
+	progress.text = NOT_STARTED
+
+
+func open(level: Level, target: float) -> void:
+	settings = level.training_settings()
+	plot.target = target
+	show_settings()
+
+
+func show_settings() -> void:
+	step_size.show_text(settings.step_size_text())
+	rounds.show_text(settings.rounds_text())
+	if plot.errors.is_empty():
+		plot.rounds = int(settings.rounds_text())
+	plot.queue_redraw()
+
+
+func type_step_size(text: String) -> void:
+	refused.emit(settings.type_step_size(text))
+	show_settings()
+
+
+func type_rounds(text: String) -> void:
+	refused.emit(settings.type_rounds(text))
+	show_settings()
+
+
+func is_training() -> bool:
+	return training != null
+
+
+func is_paused() -> bool:
+	return is_training() and not is_processing()
+
+
+func begin(new_training: Training) -> void:
+	training = new_training
+	seconds_since_save = 0.0
+	set_settings_locked(true)
+	show_errors(training.rounds())
+	set_process(true)
+
+
+func toggle_pause() -> void:
+	set_process(is_paused())
+	show_progress()
+	if is_paused():
+		save_due.emit()
+
+
+func finish() -> Training:
+	var finished := training
+	show_errors(training.rounds_done())
+	plot.marker = training.kept_point()
+	training = null
+	set_process(false)
+	set_settings_locked(false)
+	return finished
+
+
+func set_settings_locked(is_locked: bool) -> void:
+	InputLock.set_locked(settings_row, is_locked)
+	settings_row.modulate = LOCKED_LOOK if is_locked else Color.WHITE
+
+
+func _process(delta: float) -> void:
+	training.advance(delta)
+	show_errors(training.rounds())
+	advanced.emit()
+	seconds_since_save += delta
+	if training.is_over():
+		ended.emit()
+	elif seconds_since_save >= SECONDS_BETWEEN_SAVES:
+		seconds_since_save = 0.0
+		save_due.emit()
+
+
+func show_errors(rounds_across: int) -> void:
+	plot.errors = training.error_points()
+	plot.marker = plot.errors[-1]
+	plot.rounds = rounds_across
+	plot.queue_redraw()
+	show_progress()
+
+
+func show_progress() -> void:
+	progress.text = "Round %d of %d%s" % [
+		training.rounds_done(), training.rounds(), ", paused" if is_paused() else ""
+	]

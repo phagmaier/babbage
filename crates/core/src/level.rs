@@ -12,6 +12,7 @@ use crate::board::{
 use crate::curve::{Curve, Spot};
 use crate::number_text::number_text;
 use crate::random::Random;
+use crate::training::{Example, Settings};
 use crate::training_loop::TrainingLoop;
 use crate::value::{Shape, Value};
 
@@ -41,11 +42,18 @@ pub struct Level {
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
     pub training_loop: Option<TrainingLoop>,
+    pub contest: Option<Contest>,
     fewest_parts: usize,
     task: Task,
     cases: Vec<Vec<Value>>,
     visible_cases: usize,
     spots: Vec<Spot>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contest {
+    pub rival: String,
+    pub settings: Settings,
 }
 
 #[derive(Debug)]
@@ -584,6 +592,19 @@ impl Level {
         }
     }
 
+    pub fn examples(&self, board: &Board) -> Vec<Example> {
+        let Task::Tune { answers, .. } = &self.task else {
+            return Vec::new();
+        };
+        let numbered = answers.iter().enumerate();
+        numbered
+            .map(|(case, answer)| Example {
+                inputs: self.values_on(board, case),
+                answer: *answer,
+            })
+            .collect()
+    }
+
     pub fn average_error(&self, board: &Board) -> Option<f64> {
         self.error_limit()?;
         let misses = self.distances(board)?;
@@ -833,7 +854,7 @@ impl Level {
         format!("{cases} {}", self.parts_verdict(parts_used))
     }
 
-    fn parts_verdict(&self, parts_used: usize) -> String {
+    pub fn parts_verdict(&self, parts_used: usize) -> String {
         let fewest = self.fewest_parts;
         if parts_used <= fewest {
             format!("You used the fewest parts possible: {parts_used}.")
@@ -947,6 +968,7 @@ impl LoopFile {
             inputs: Vec::new(),
             outputs: Vec::new(),
             training_loop: Some(self.training_loop),
+            contest: None,
             fewest_parts: 0,
             task: Task::Build(Vec::new()),
             cases: Vec::new(),
@@ -972,6 +994,7 @@ struct LevelFile {
     backward_side_of: Option<String>,
     pattern: Option<PatternEntry>,
     error_limit: Option<f64>,
+    training: Option<TrainingEntry>,
     curve: Option<CurveEntry>,
     cases: Vec<BTreeMap<String, Value>>,
     #[serde(default)]
@@ -1014,6 +1037,14 @@ struct PatternEntry {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct TrainingEntry {
+    beats: String,
+    step_size: f64,
+    rounds: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CurveEntry {
     answers: Vec<f64>,
     steps: Option<usize>,
@@ -1041,6 +1072,10 @@ impl LevelFile {
             Some(curve) => self.curve_puzzle(curve)?,
             None => self.board_puzzle()?,
         };
+        let contest = self.training.map(TrainingEntry::read).transpose()?;
+        if contest.is_some() && !matches!(puzzle.task, Task::Tune { .. }) {
+            return Err("training needs a pattern and an error_limit".to_owned());
+        }
 
         Ok(Level {
             title: self.title,
@@ -1065,6 +1100,7 @@ impl LevelFile {
                 })
                 .collect(),
             training_loop: None,
+            contest,
             fewest_parts: self.fewest_parts,
             task: puzzle.task,
             cases: puzzle.cases,
@@ -1212,6 +1248,15 @@ fn spots(cases: &[BTreeMap<String, Value>], curve: &Curve) -> Result<Vec<Spot>, 
             }),
     );
     Ok(spots)
+}
+
+impl TrainingEntry {
+    fn read(self) -> Result<Contest, String> {
+        Ok(Contest {
+            rival: self.beats,
+            settings: Settings::read(self.step_size, self.rounds)?,
+        })
+    }
 }
 
 impl InputEntry {
@@ -2716,6 +2761,31 @@ mod tests {
             let message = Level::parse("1-07.toml", &text).unwrap_err().to_string();
             assert!(message.contains(problem), "{message}");
         }
+    }
+
+    #[test]
+    fn malformed_training_is_explained() {
+        const HANDS_OFF: &str = include_str!("../../../game/levels/2-09.toml");
+        for (sound, broken, problem) in [
+            (
+                "step_size = 0.1",
+                "step_size = 0",
+                "step size has to be above 0",
+            ),
+            ("rounds = 500", "rounds = 0", "whole number from 1 to 5000"),
+            ("beats = \"1-07\"\n", "", "missing field `beats`"),
+            ("error_limit = 1\n", "", "needs an error_limit"),
+        ] {
+            assert!(HANDS_OFF.contains(sound), "{sound}");
+            let text = HANDS_OFF.replacen(sound, broken, 1);
+            let message = Level::parse("2-09.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+        let exact = HANDS_OFF
+            .replace("error_limit = 1\n", "")
+            .replace("noise = 1.2\n", "");
+        let message = Level::parse("2-09.toml", &exact).unwrap_err().to_string();
+        assert!(message.contains("training needs a pattern and an error_limit"));
     }
 
     #[test]

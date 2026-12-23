@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::slice;
 
 use crate::value::{Shape, Value};
 
@@ -34,6 +35,12 @@ impl From<NodeId> for Outlet {
 pub enum Signal {
     Forward,
     Blame,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Blame {
+    pub for_inputs: Vec<Value>,
+    pub for_dials: Vec<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -347,6 +354,64 @@ impl PartKind {
             Self::Step => numbers[0] - dials[0] * numbers[1],
         });
         vec![only]
+    }
+
+    pub fn lets_blame_through(self) -> bool {
+        matches!(
+            self,
+            Self::Dial
+                | Self::Multiply
+                | Self::Add
+                | Self::SeveralDials
+                | Self::Total
+                | Self::Dot
+                | Self::Neuron
+        )
+    }
+
+    pub fn blame(self, inputs: &[Value], dials: &[f64], incoming: &Value) -> Blame {
+        let numbers: Vec<f64> = inputs.iter().flat_map(Value::numbers).copied().collect();
+        let share = |numbers: &[f64]| -> Vec<f64> {
+            let blame = incoming.numbers()[0];
+            numbers.iter().map(|number| number * blame).collect()
+        };
+        let (for_inputs, for_dials) = match self {
+            Self::Dial => (Vec::new(), incoming.numbers().to_vec()),
+            Self::Add => {
+                let backward = Self::AddBackward;
+                (backward.outputs(slice::from_ref(incoming), &[]), Vec::new())
+            }
+            Self::Multiply => {
+                let arriving = [inputs, slice::from_ref(incoming)].concat();
+                (Self::MultiplyBackward.outputs(&arriving, &[]), Vec::new())
+            }
+            Self::SeveralDials => {
+                let for_clues = share(dials).into_iter().map(Value::Number);
+                (for_clues.collect(), share(&numbers))
+            }
+            Self::Total => {
+                let for_each_place = share(&vec![1.0; numbers.len()]);
+                (vec![Value::List(for_each_place)], Vec::new())
+            }
+            Self::Dot => {
+                let for_lists = [&inputs[1], &inputs[0]].map(|other| share(other.numbers()));
+                (for_lists.map(Value::List).to_vec(), Vec::new())
+            }
+            Self::Neuron => {
+                let (weights, _) = dials.split_at(NEURON_CLUES);
+                let arriving = [inputs, slice::from_ref(incoming)].concat();
+                let for_dials = Self::NeuronBackward.outputs(&arriving, &[]);
+                (
+                    vec![Value::List(share(weights))],
+                    for_dials.iter().flat_map(Value::numbers).copied().collect(),
+                )
+            }
+            _ => unreachable!("{} lets no blame through", self.title()),
+        };
+        Blame {
+            for_inputs,
+            for_dials,
+        }
     }
 }
 
@@ -696,6 +761,30 @@ impl Board {
             }),
         };
         settled.insert(id, values);
+    }
+
+    pub fn parts_behind(&self, output: NodeId) -> Vec<(NodeId, PartKind)> {
+        let mut in_order = Vec::new();
+        self.add_parts_behind(output, &mut BTreeSet::new(), &mut in_order);
+        in_order
+    }
+
+    fn add_parts_behind(
+        &self,
+        id: NodeId,
+        seen: &mut BTreeSet<NodeId>,
+        in_order: &mut Vec<(NodeId, PartKind)>,
+    ) {
+        if !seen.insert(id) {
+            return;
+        }
+        let node = self.nodes[&id];
+        for source in self.sources(id, node).flatten() {
+            self.add_parts_behind(source.node, seen, in_order);
+        }
+        if let Node::Part(kind) = node {
+            in_order.push((id, kind));
+        }
     }
 
     fn upstream(&self, start: NodeId) -> BTreeSet<NodeId> {
@@ -1322,6 +1411,125 @@ mod tests {
             lengths
                 .refusal(sum, lengths.output, 0)
                 .contains("a list of 3")
+        );
+    }
+
+    fn nudged(values: &[Value], position: usize, nudge: f64) -> Vec<Value> {
+        let mut remaining = position;
+        let nudged = values.iter().map(|value| {
+            let mut numbers = value.numbers().to_vec();
+            match numbers.get_mut(remaining) {
+                Some(number) => {
+                    *number += nudge;
+                    remaining = usize::MAX;
+                }
+                None => remaining -= numbers.len(),
+            }
+            match value {
+                Value::Number(_) => Value::Number(numbers[0]),
+                Value::List(_) => Value::List(numbers),
+            }
+        });
+        nudged.collect()
+    }
+
+    fn some_value(shape: Shape, random: &mut Random) -> Value {
+        let mut number = || random.between(-5.0, 5.0);
+        match shape {
+            Shape::Number => Value::Number(number()),
+            Shape::List(length) => Value::List((0..length).map(|_| number()).collect()),
+        }
+    }
+
+    fn shapes_to_try(kind: PartKind) -> Vec<Vec<Shape>> {
+        let shape_for = |need: &Need, any: Shape| match need {
+            Need::Number => Shape::Number,
+            Need::ListOf(length) => Shape::List(*length),
+            Need::AnyList => Shape::List(4),
+            Need::Anything => any,
+        };
+        [Shape::Number, Shape::List(4)]
+            .map(|any| {
+                let needs = kind.needs().iter();
+                needs.map(|need| shape_for(need, any)).collect()
+            })
+            .to_vec()
+    }
+
+    #[test]
+    fn blame_through_every_part_matches_nudges_of_its_inputs_and_dials() {
+        const TINY: f64 = 1e-5;
+        let mut random = Random::from_seed(5);
+        let trainable = PartKind::ALL
+            .into_iter()
+            .filter(|kind| kind.lets_blame_through());
+        let mut tried = 0;
+        for kind in trainable {
+            for shapes in shapes_to_try(kind) {
+                let inputs: Vec<Value> = shapes
+                    .iter()
+                    .map(|shape| some_value(*shape, &mut random))
+                    .collect();
+                let dials = some_value(Shape::List(kind.dial_count()), &mut random);
+                let output = kind.outputs(&inputs, dials.numbers()).remove(0);
+                let incoming = some_value(output.shape(), &mut random);
+                let error = |inputs: &[Value], dials: &[f64]| {
+                    let output = kind.outputs(inputs, dials).remove(0);
+                    dot(output.numbers(), incoming.numbers())
+                };
+                let slope = |error_at: &dyn Fn(f64) -> f64| {
+                    (error_at(TINY) - error_at(-TINY)) / (2.0 * TINY)
+                };
+
+                let blame = kind.blame(&inputs, dials.numbers(), &incoming);
+                let shapes_of =
+                    |values: &[Value]| -> Vec<Shape> { values.iter().map(Value::shape).collect() };
+                assert_eq!(shapes_of(&blame.for_inputs), shapes, "{kind:?}");
+                assert_eq!(blame.for_dials.len(), kind.dial_count(), "{kind:?}");
+                let for_inputs = blame.for_inputs.iter().flat_map(Value::numbers);
+                for (position, blame) in for_inputs.enumerate() {
+                    let expected =
+                        slope(&|nudge| error(&nudged(&inputs, position, nudge), dials.numbers()));
+                    assert!((blame - expected).abs() < 1e-6, "{kind:?} input {position}");
+                }
+                for (position, blame) in blame.for_dials.iter().enumerate() {
+                    let expected = slope(&|nudge| {
+                        let dials = nudged(slice::from_ref(&dials), position, nudge);
+                        error(&inputs, dials[0].numbers())
+                    });
+                    assert!((blame - expected).abs() < 1e-6, "{kind:?} dial {position}");
+                }
+                tried += 1;
+            }
+        }
+        assert_eq!(tried, 14);
+    }
+
+    #[test]
+    fn parts_behind_an_output_come_after_everything_that_feeds_them() {
+        let mut example = example();
+        let last = example.board.add_part(PartKind::Add);
+        let first = example.board.add_part(PartKind::Multiply);
+        let unused = example.board.add_part(PartKind::Dial);
+        let dial = example.board.add_part(PartKind::Dial);
+        for (source, node, slot) in [
+            (first, last, 0),
+            (first, last, 1),
+            (example.a, first, 0),
+            (dial, first, 1),
+            (last, example.blame_for_b, 0),
+            (unused, example.blame_for_b, 0),
+            (last, example.blame_for_b, 0),
+        ] {
+            example.wire(source, node, slot);
+        }
+        assert_eq!(
+            example.board.parts_behind(example.blame_for_b),
+            [
+                (dial, PartKind::Dial),
+                (first, PartKind::Multiply),
+                (last, PartKind::Add)
+            ]
         );
     }
 }

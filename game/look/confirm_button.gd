@@ -53,6 +53,12 @@ func fold() -> void:
 	ask_button.grab_focus(hide_focus)
 
 
+func set_locked(is_locked: bool) -> void:
+	show_question(false)
+	ask_button.disabled = is_locked
+	ask_button.focus_mode = Control.FOCUS_NONE if is_locked else Control.FOCUS_ALL
+
+
 func show_question(is_asking: bool) -> void:
 	ask_button.visible = not is_asking
 	warning_label.visible = is_asking

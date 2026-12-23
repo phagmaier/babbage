@@ -92,16 +92,24 @@ func within_board(at: Vector2) -> Vector2:
 	return at.min(room).max(MARGIN)
 
 
+func let_go() -> void:
+	for dial in dials:
+		dial.let_go()
+	if is_grabbed:
+		is_grabbed = false
+		settled.emit(self)
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
-		is_grabbed = event.pressed
-		grab_offset = event.position
 		if event.pressed:
+			is_grabbed = true
+			grab_offset = event.position
 			move_to_front()
 			grabbed.emit(self)
 		else:
-			settled.emit(self)
+			let_go()
 	elif event is InputEventMouseMotion and is_grabbed:
 		accept_event()
 		place(position + event.position - grab_offset)

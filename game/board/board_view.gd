@@ -17,6 +17,8 @@ const ROW_SHIFT := 124.0
 const PLACES_TO_TRY := 24
 const PART_GAP := 24.0
 const NO_PICK_MESSAGE := "Take a wire from a filled dot first, then choose this one."
+const LOCKED_LOOK := Color(1, 1, 1, 0.4)
+const HELP_LOCKED := "The board is locked while Babbage trains."
 const HELP_START := "Tab reaches every part and dot."
 const HELP_PART := "Arrow keys move this part. Delete removes it."
 const HELP_KNOB := "Drag or use arrow keys. Shift is finer, Page keys are faster."
@@ -33,6 +35,7 @@ var picked: Port
 var loose_end := NOWHERE
 var drag_start := NOWHERE
 var is_for_looking := false
+var is_locked := false
 
 @onready var toolbar: HBoxContainer = %Toolbar
 @onready var part_buttons: HFlowContainer = %PartButtons
@@ -73,9 +76,18 @@ func open_for_looking(level: Level, restored: Board, places: PackedVector2Array)
 	is_for_looking = true
 	toolbar.hide()
 	footer.hide()
-	mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
-	focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	InputLock.set_locked(self, true)
 	open(level, PackedStringArray(), restored, places)
+
+
+func set_locked(new_is_locked: bool) -> void:
+	drop_wire()
+	for part: PartView in parts.get_children():
+		part.let_go()
+	is_locked = new_is_locked
+	InputLock.set_locked(self, is_locked)
+	toolbar.modulate = LOCKED_LOOK if is_locked else Color.WHITE
+	refresh_help()
 
 
 func add_ends(
@@ -339,6 +351,8 @@ func refresh_help() -> void:
 
 
 func help_for(control: Control) -> String:
+	if is_locked:
+		return HELP_LOCKED
 	if control == null or not control.has_focus(true):
 		return HELP_START
 	if control is PartView:

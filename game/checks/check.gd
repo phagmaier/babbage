@@ -8,6 +8,8 @@ const CASE_WITH_LONG_LISTS := 15
 const ROADS_LEFT := 200.0
 const GAP_BETWEEN_FONTS := 2.0
 const GROUPS := "res://checks/groups.json"
+const LOOP := 1
+const TRAINING := 2
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
 var player: CheckPlayer
@@ -1056,6 +1058,271 @@ func check_loop_by_keyboard() -> void:
 	await enter_level()
 	expect("resetting empties the loop", level.loop.order().size(), 0)
 	expect("resetting takes the Trainer back", main.campaign.toolbox_titles().size(), 0)
+
+
+func check_training() -> void:
+	await open_training()
+	var panel := level.training_panel
+	expect("training opens last", level.title.text, "2.9 Hands off")
+	expect("the score to beat is the one from 1.7", level.error_goal.text,
+		"Get it below 0.2811, your best from 1.7")
+	player.click(player.center(level.run_button))
+	expect("an unwired machine is not trained", level.message.text, "Nothing is reaching “guess” yet.")
+	expect("a refused machine stays unlocked", [board.is_locked, level.run_button.text], [false, "Train"])
+	var neuron := wire_neuron()
+
+	player.click(player.center(level.run_button))
+	expect("the button offers a pause", level.run_button.text, "Pause")
+	await wait_for_training_to_end()
+	expect("a step size that is too big is explained", level.message.text.begins_with(
+		"The error ran away to 7.2e4 in 2 rounds, so training stopped. The step size is probably too big"
+	), true)
+	expect("the last usable dials are back on the board", settings_of(neuron), [0.0, 0.0, 0.0, 0.0])
+	expect("the board can be changed again", board.is_locked, false)
+	await picture("training-ran-away")
+
+	type_into(panel.step_size, "0")
+	expect("a step size of 0 is refused", board.status.text,
+		"The step size has to be above 0 and at most 10.")
+	expect("a refused step size changes nothing", panel.step_size.text, "0.1")
+	type_into(panel.step_size, "0.02")
+	type_into(panel.rounds, "2000")
+	expect("the refusal goes once a number works", board.status.text, "")
+	player.click(player.center(level.run_button))
+	expect("an old result is cleared", level.message.text, "")
+	var errors: Array[float] = []
+	var dials := []
+	var frames := 0
+	while panel.is_training():
+		errors.append(level.level.average_error_text(board.board).to_float())
+		dials.append(neuron.dials[0].field.text)
+		if frames == 3:
+			await picture("training")
+		frames += 1
+		await process_frame
+	expect("training spans many frames", frames > 20, true)
+	var falling := errors.duplicate()
+	falling.sort()
+	falling.reverse()
+	expect("the error is seen falling", [errors == falling, errors[0] > errors[-1]], [true, true])
+	expect("the dials are seen turning", dials[0] == dials[-1], false)
+	expect("Babbage beats the player", level.message.text,
+		"In 2000 rounds the average error went from 87.0921 to 0.2611. That is below 0.2811, your best"
+		+ " from 1.7. You used the fewest parts possible: 1.")
+	expect("beating the player solves the level", main.campaign.is_solved(TRAINING), true)
+	expect("the plot covers the whole run", [panel.plot.errors[-1].x, panel.plot.rounds], [2000.0, 2000])
+	await picture("training-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("training fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	for shown: Control in [panel.step_size, panel.rounds, panel.plot, panel.progress]:
+		expect("the training settings fit beside the board",
+			main.get_global_rect().encloses(shown.get_global_rect()), true)
+
+
+func check_training_lock() -> void:
+	await open_training()
+	var panel := level.training_panel
+	var neuron := wire_neuron()
+	type_into(panel.step_size, "0.02")
+	type_into(panel.rounds, "5000")
+	var knob := player.center(neuron.dials[0].knob)
+	reach(level.run_button)
+	player.move_mouse(knob)
+	player.set_button(knob, true)
+	level.run_button.grab_focus()
+	player.press(KEY_ENTER)
+	await wait_for_round(5)
+	player.press(KEY_ENTER)
+	expect("the button pauses training", [panel.is_paused(), level.run_button.text], [true, "Resume"])
+	var paused_at := panel.training.rounds_done()
+	var locked := everything_locked(neuron)
+	for frame in 5:
+		await process_frame
+	expect("a paused training stands still", panel.training.rounds_done(), paused_at)
+	expect("the progress says so", panel.progress.text, "Round %d of 5000, paused" % paused_at)
+
+	player.move_mouse(knob + Vector2(0, -80), true)
+	expect("a knob held from before training stops turning", everything_locked(neuron), locked)
+	player.set_button(knob + Vector2(0, -80), false)
+	player.drag(knob, knob + Vector2(0, -80))
+	expect("a knob can't be turned", everything_locked(neuron), locked)
+	player.drag(neuron.global_position + Vector2(100, 12), neuron.global_position + Vector2(160, 60))
+	expect("a part can't be moved", everything_locked(neuron), locked)
+	player.click(player.center(neuron.remove_button))
+	player.click(player.center(board.part_buttons.get_child(0)))
+	expect("parts can't be added or removed", everything_locked(neuron), locked)
+	drag_wire(input_view(0), output_view(0).input_ports[0])
+	player.click(player.center(output_view(0).input_ports[0]))
+	expect("wires can't be changed", everything_locked(neuron), locked)
+	var fields: Array[NumberField] = [neuron.dials[1].field, panel.step_size, panel.rounds]
+	var numbers := fields.map(func(field: NumberField) -> String: return field.text)
+	for field in fields:
+		player.click(player.center(field))
+		player.type("7")
+	expect("numbers can't be typed",
+		fields.map(func(field: NumberField) -> String: return field.text), numbers)
+	player.click(player.center(level.reset.ask_button))
+	expect("the level can't be reset", level.reset.choices.is_visible_in_tree(), false)
+	var focused := {}
+	level.run_button.grab_focus()
+	for press in 40:
+		player.press(KEY_TAB)
+		focused[root.gui_get_focus_owner()] = true
+	for locked_part: Control in [board, panel, level.reset]:
+		expect("Tab stays out of what is locked", focused.keys().any(
+			func(control: Control) -> bool: return locked_part.is_ancestor_of(control)), false)
+	expect("the board says it is locked", board.help.text, BoardView.HELP_LOCKED)
+	player.click(player.center(card(2)))
+	expect("another case can still be looked at", input_view(0).value_labels[0].text, "[3, 5, 1]")
+	expect("looking at a case changes nothing", everything_locked(neuron), locked)
+
+	player.click(player.center(level.run_button))
+	await wait_for_round(paused_at + 5)
+	expect("training goes on after a pause", panel.training.rounds_done() > paused_at, true)
+	player.click(player.center(level.stop_button))
+	expect("Stop ends training and says how far it got", [
+		panel.is_training(), level.message.text.begins_with("In "), level.stop_button.visible
+	], [false, true, false])
+	var before := neuron.dials[0].field.text
+	player.move_mouse(knob)
+	player.move_mouse(knob + Vector2(0, -12))
+	expect("a knob let go while locked stays let go", neuron.dials[0].field.text, before)
+	reach(neuron.dials[0].knob)
+	player.press(KEY_PAGEUP)
+	expect("the dials turn by hand again", neuron.dials[0].field.text == before, false)
+
+
+func check_training_restart() -> void:
+	await open_training()
+	var neuron := wire_neuron()
+	type_into(level.training_panel.step_size, "0.01")
+	type_into(level.training_panel.rounds, "5000")
+	player.click(player.center(level.run_button))
+	await wait_for_round(5)
+	expect("nothing is saved in the first moments", saved_dials(), [0.0, 0.0, 0.0, 0.0])
+	level.training_panel.seconds_since_save = TrainingPanel.SECONDS_BETWEEN_SAVES
+	await process_frame
+	expect("training saves its dials while it runs", [
+		level.training_panel.is_training(), saved_dials()[0] > 0.0
+	], [true, true])
+	await wait_for_round(level.training_panel.training.rounds_done() + 5)
+	var last_shown := []
+	board.tree_exiting.connect(func() -> void: last_shown.append_array(settings_of(neuron)))
+	await restart()
+	expect("closing the game in the middle of training keeps the dials", saved_dials(), last_shown)
+	expect("a training cut short has not solved the level", main.campaign.is_solved(TRAINING), false)
+
+	await choose_level(TRAINING)
+	neuron = board.parts.get_child(0)
+	expect("the trained dials are on the board", settings_of(neuron), last_shown)
+	type_into(level.training_panel.step_size, "0.02")
+	type_into(level.training_panel.rounds, "5000")
+	player.click(player.center(level.run_button))
+	while level.training_panel.training.rounds_done() < 1500:
+		await process_frame
+	reach(level.map_button)
+	player.press(KEY_ENTER)
+	await process_frame
+	expect("leaving ends training and counts it", main.campaign.is_solved(TRAINING), true)
+	await restart()
+	expect("the trained machine survives a restart", main.campaign.is_solved(TRAINING), true)
+
+	main.campaign.reset_level(LOOP)
+	await choose_level(TRAINING)
+	player.click(player.center(level.run_button))
+	expect("training without a Trainer says how to get it back", level.message.text,
+		"Training uses your Trainer. Solve 2.8 again to get it back.")
+
+
+func check_training_by_keyboard() -> void:
+	await open_training()
+	var first := input_view(0)
+	reach(board.part_buttons.get_child(0))
+	player.press(KEY_ENTER)
+	var neuron: BuiltView = board.parts.get_child(0)
+	key_wire(first, neuron.input_ports[0])
+	key_wire(neuron, output_view(0).input_ports[0])
+	reach(level.training_panel.step_size)
+	player.type("0.02")
+	player.press(KEY_ENTER)
+	reach(level.run_button)
+	player.press(KEY_ENTER)
+	await wait_for_round(3)
+	player.press(KEY_TAB)
+	expect("Stop comes after Pause", root.gui_get_focus_owner(), level.stop_button)
+	player.press(KEY_ENTER)
+	expect("Stop works by keyboard", level.training_panel.is_training(), false)
+	expect("the way to train again is focused", root.gui_get_focus_owner(), level.run_button)
+	expect("the button offers to train again", level.run_button.text, "Train")
+
+
+func open_training() -> void:
+	Engine.time_scale = 1.0
+	var with_neuron := func(file_name: String) -> String:
+		return FileAccess.get_file_as_string("res://levels/%s" % file_name).replace(
+			"parts = []", 'parts = ["neuron"]'
+		)
+	await start_game(write_levels({
+		"1-07.toml": with_neuron.call("1-07.toml"),
+		"2-08.toml": FileAccess.get_file_as_string("res://levels/2-08.toml"),
+		"2-09.toml": with_neuron.call("2-09.toml"),
+	}), new_save_path())
+	main.campaign.run_loop(LOOP, PackedStringArray(["guess", "blame", "turn", "clear"]))
+	var by_hand := main.campaign.board(0)
+	var neuron := by_hand.add_part("neuron")
+	by_hand.add_wire(by_hand.input_nodes()[0], 0, neuron, 0)
+	by_hand.add_wire(neuron, 0, by_hand.output_nodes()[0], 0)
+	for dial in 4:
+		by_hand.turn_dial(neuron, dial, [1.7, -0.3, -0.6, 6.2][dial])
+	main.campaign.keep_board(0, by_hand, PackedVector2Array([Vector2.ZERO]))
+	main.map.refresh()
+	await choose_level(TRAINING)
+	Engine.time_scale = 4.0
+
+
+func wire_neuron() -> BuiltView:
+	var neuron: BuiltView = add_with_mouse(0)
+	drag_wire(input_view(0), neuron.input_ports[0])
+	drag_wire(neuron, output_view(0).input_ports[0])
+	return neuron
+
+
+func type_into(field: NumberField, text: String) -> void:
+	reach(field)
+	player.type(text)
+	player.press(KEY_ENTER)
+
+
+func wait_for_round(round_number: int) -> void:
+	while level.training_panel.training.rounds_done() < round_number:
+		await process_frame
+
+
+func wait_for_training_to_end() -> void:
+	while level.training_panel.is_training():
+		await process_frame
+
+
+func settings_of(neuron: PartView) -> Array:
+	return range(4).map(func(dial: int) -> float: return board.board.setting_of(neuron.node_id, dial))
+
+
+func saved_dials() -> Array:
+	var saved := main.campaign.board(TRAINING)
+	return range(4).map(
+		func(dial: int) -> float: return saved.setting_of(saved.part_nodes()[0], dial)
+	)
+
+
+func everything_locked(neuron: PartView) -> Array:
+	return [
+		settings_of(neuron),
+		neuron.position,
+		neuron.home,
+		board.parts.get_child_count(),
+		wires_into(neuron),
+		wires_into(output_view(0)),
+	]
 
 
 func drag_card(card: StepCard, to_place: int) -> void:

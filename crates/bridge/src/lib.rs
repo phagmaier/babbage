@@ -3,13 +3,15 @@ use std::rc::Rc;
 
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
-use babbage_core::number_text::{number_text, typed_number};
+use babbage_core::number_text::{number_text, told_apart, typed_number};
+use babbage_core::training;
 use babbage_core::training_loop::{self, LoopStep, StepResult};
 use babbage_core::value::{Shape, Value};
 use babbage_core::{campaign, level};
 use godot::prelude::*;
 
 const NO_VALUE: &str = "–";
+const MOST_PLOTTED_ERRORS: usize = 300;
 
 struct BabbageExtension;
 
@@ -241,6 +243,75 @@ impl Campaign {
     }
 
     #[func]
+    fn target_error(&self, index: u32) -> f64 {
+        let target = self.contents.target(index as usize);
+        target.map_or(0.0, |target| target.error)
+    }
+
+    #[func]
+    fn score_against_target(&self, index: u32, board: Gd<Board>) -> PackedStringArray {
+        let stage = &self.contents.stages[index as usize];
+        let (Ok(level), Some(target)) = (&stage.level, self.contents.target(index as usize)) else {
+            return PackedStringArray::new();
+        };
+        let error = level.average_error(&board.bind().wiring);
+        let [score, to_beat] = told_apart(error.unwrap_or(f64::INFINITY), target.error);
+        let score = error.map_or(NO_VALUE, |_| score.as_str());
+        texts([
+            format!("Average error {score}"),
+            format!("Get it below {to_beat}, {}", target.name),
+        ])
+    }
+
+    #[func]
+    fn begin_training(
+        &self,
+        index: u32,
+        board: Gd<Board>,
+        settings: Gd<TrainingSettings>,
+    ) -> Gd<TrainingStart> {
+        let settings = settings.bind().contents;
+        let wiring = &board.bind().wiring;
+        let attempt = self
+            .contents
+            .begin_training(index as usize, wiring, settings);
+        Gd::from_object(match attempt {
+            Ok(training) => TrainingStart {
+                refusal: GString::new(),
+                training: Some(Gd::from_object(Training { contents: training })),
+            },
+            Err(refusal) => TrainingStart {
+                refusal: refusal.as_str().into(),
+                training: None,
+            },
+        })
+    }
+
+    #[func]
+    fn keep_training(&mut self, index: u32, training: Gd<Training>, places: PackedVector2Array) {
+        let training = &training.bind().contents;
+        self.contents
+            .keep_training(index as usize, training, &pairs(&places));
+    }
+
+    #[func]
+    fn end_training(
+        &mut self,
+        index: u32,
+        training: Gd<Training>,
+        places: PackedVector2Array,
+    ) -> Option<Gd<TrainingResult>> {
+        let training = &training.bind().contents;
+        let result = self
+            .contents
+            .end_training(index as usize, training, &pairs(&places))?;
+        Some(Gd::from_object(TrainingResult {
+            message: result.message.as_str().into(),
+            is_solved: result.is_solved,
+        }))
+    }
+
+    #[func]
     fn reset_level(&mut self, index: u32) {
         self.contents.reset_level(index as usize);
     }
@@ -312,6 +383,19 @@ impl Level {
     fn loop_rounds(&self) -> u32 {
         let lesson = self.contents.training_loop.as_ref();
         lesson.map_or(0, |lesson| lesson.rounds() as u32)
+    }
+
+    #[func]
+    fn has_training(&self) -> bool {
+        self.contents.contest.is_some()
+    }
+
+    #[func]
+    fn training_settings(&self) -> Option<Gd<TrainingSettings>> {
+        let contest = self.contents.contest.as_ref()?;
+        Some(Gd::from_object(TrainingSettings {
+            contents: contest.settings,
+        }))
     }
 
     #[func]
@@ -448,6 +532,111 @@ struct Report {
 impl Report {
     #[constant]
     const NO_CASE: i64 = -1;
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct TrainingSettings {
+    contents: training::Settings,
+}
+
+#[godot_api]
+impl TrainingSettings {
+    #[func]
+    fn step_size_text(&self) -> GString {
+        self.contents.step_size_text().as_str().into()
+    }
+
+    #[func]
+    fn rounds_text(&self) -> GString {
+        self.contents.rounds().to_string().as_str().into()
+    }
+
+    #[func]
+    fn type_step_size(&mut self, text: GString) -> GString {
+        refusal_of(self.contents.type_step_size(&text.to_string()))
+    }
+
+    #[func]
+    fn type_rounds(&mut self, text: GString) -> GString {
+        refusal_of(self.contents.type_rounds(&text.to_string()))
+    }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct TrainingStart {
+    #[var(no_set)]
+    refusal: GString,
+    #[var(no_set)]
+    training: Option<Gd<Training>>,
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct TrainingResult {
+    #[var(no_set)]
+    message: GString,
+    #[var(no_set)]
+    is_solved: bool,
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct Training {
+    contents: training::Training,
+}
+
+#[godot_api]
+impl Training {
+    #[func]
+    fn advance(&mut self, seconds: f64) {
+        self.contents.advance(seconds);
+    }
+
+    #[func]
+    fn is_over(&self) -> bool {
+        self.contents.is_over()
+    }
+
+    #[func]
+    fn rounds(&self) -> u32 {
+        self.contents.rounds() as u32
+    }
+
+    #[func]
+    fn rounds_done(&self) -> u32 {
+        self.contents.rounds_done() as u32
+    }
+
+    #[func]
+    fn error_points(&self) -> PackedVector2Array {
+        let errors = self.contents.errors();
+        let spacing = errors.len().div_ceil(MOST_PLOTTED_ERRORS);
+        let last = errors.len() - 1;
+        let shown = (0..last).step_by(spacing).chain([last]);
+        vectors_on_curve(shown.map(|round| (round as f64, errors[round])))
+    }
+
+    #[func]
+    fn kept_point(&self) -> Vector2 {
+        let round = self.contents.kept_round();
+        Vector2::new(round as f32, self.contents.errors()[round] as f32)
+    }
+
+    #[func]
+    fn show_dials(&self, mut board: Gd<Board>) {
+        let mut board = board.bind_mut();
+        self.contents.show_dials(&mut board.wiring);
+        board.settle();
+    }
+
+    #[func]
+    fn keep_dials(&self, mut board: Gd<Board>) {
+        let mut board = board.bind_mut();
+        self.contents.keep_dials(&mut board.wiring);
+        board.settle();
+    }
 }
 
 #[derive(GodotClass)]
@@ -759,6 +948,12 @@ fn socket(node: u32, slot: u32) -> Socket {
         node: NodeId(node),
         slot: slot as usize,
     }
+}
+
+fn refusal_of(attempt: Result<(), String>) -> GString {
+    attempt
+        .err()
+        .map_or_else(GString::new, |refusal| refusal.as_str().into())
 }
 
 fn optional_number_text(number: Option<f64>) -> GString {

@@ -1,0 +1,672 @@
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use crate::board::{Board, DIAL_LIMIT, NodeId, Outlet, PartKind, Socket, squared_error};
+use crate::number_text::{number_text, told_apart, typed_number};
+use crate::training_loop::LoopStep;
+use crate::value::Value;
+
+const MOST_ROUNDS: usize = 5000;
+const LARGEST_STEP_SIZE: f64 = 10.0;
+const SLOWEST_ROUNDS_PER_SECOND: f64 = 60.0;
+const LONGEST_RUN_IN_SECONDS: f64 = 10.0;
+const LONGEST_ADVANCE: Duration = Duration::from_millis(8);
+const VISIBLE_CLIMB: f64 = 1.01;
+const NO_BLAME_LEFT: f64 = 1e-6;
+
+type Values = BTreeMap<Outlet, Value>;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    step_size: f64,
+    rounds: usize,
+}
+
+impl Settings {
+    pub fn read(step_size: f64, rounds: usize) -> Result<Self, String> {
+        if !(step_size > 0.0 && step_size <= LARGEST_STEP_SIZE) {
+            return Err(format!(
+                "The step size has to be above 0 and at most {}.",
+                number_text(LARGEST_STEP_SIZE)
+            ));
+        }
+        if !(1..=MOST_ROUNDS).contains(&rounds) {
+            return Err(refused_rounds());
+        }
+        Ok(Self { step_size, rounds })
+    }
+
+    pub fn type_step_size(&mut self, text: &str) -> Result<(), String> {
+        let step_size =
+            typed_number(text).ok_or("The step size needs a number, such as 0.05.".to_owned())?;
+        *self = Self::read(step_size, self.rounds)?;
+        Ok(())
+    }
+
+    pub fn type_rounds(&mut self, text: &str) -> Result<(), String> {
+        let rounds = text.trim().parse().map_err(|_| refused_rounds())?;
+        *self = Self::read(self.step_size, rounds)?;
+        Ok(())
+    }
+
+    pub fn step_size_text(&self) -> String {
+        self.step_size.to_string()
+    }
+
+    pub fn rounds(&self) -> usize {
+        self.rounds
+    }
+}
+
+fn refused_rounds() -> String {
+    format!("The rounds need a whole number from 1 to {MOST_ROUNDS}.")
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Example {
+    pub inputs: BTreeMap<NodeId, Value>,
+    pub answer: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target {
+    pub error: f64,
+    pub name: String,
+}
+
+struct Machine {
+    board: Board,
+    parts: Vec<(NodeId, PartKind)>,
+    last_part: NodeId,
+    examples: Vec<Example>,
+}
+
+impl Machine {
+    fn read(board: &Board, examples: Vec<Example>) -> Result<Self, String> {
+        let nothing_to_turn =
+            "Your machine has no dials, so there is nothing for Babbage to turn.".to_owned();
+        let output = board.outputs().next().ok_or(&nothing_to_turn)?;
+        let parts = board.parts_behind(output);
+        if let Some((_, stuck)) = parts.iter().find(|(_, kind)| !kind.lets_blame_through()) {
+            return Err(format!(
+                "Babbage can’t send blame back through {}, so it can’t train a machine that uses it.",
+                stuck.title()
+            ));
+        }
+        if parts.iter().all(|(_, kind)| kind.dial_count() == 0) {
+            return Err(nothing_to_turn);
+        }
+        let (last_part, _) = *parts.last().ok_or(&nothing_to_turn)?;
+        Ok(Self {
+            board: board.clone(),
+            parts,
+            last_part,
+            examples,
+        })
+    }
+
+    fn dials(&self) -> Vec<f64> {
+        let settings = self
+            .parts
+            .iter()
+            .map(|(id, _)| self.board.dial_settings(*id));
+        settings.flatten().copied().collect()
+    }
+
+    fn place_dials(&self, board: &mut Board, dials: &[f64]) {
+        let mut remaining = dials.iter();
+        for (id, kind) in &self.parts {
+            for (dial, setting) in (0..kind.dial_count()).zip(&mut remaining) {
+                board.set_dial(*id, dial, *setting);
+            }
+        }
+    }
+
+    fn set_dials(&mut self, dials: &[f64]) {
+        let mut board = std::mem::take(&mut self.board);
+        self.place_dials(&mut board, dials);
+        self.board = board;
+    }
+
+    fn guess_every_example(&self) -> Vec<Values> {
+        let examples = self.examples.iter();
+        examples
+            .map(|example| self.board.evaluate(&example.inputs))
+            .collect()
+    }
+
+    fn guess_in(&self, values: &Values) -> f64 {
+        values[&self.last_part.into()].numbers()[0]
+    }
+
+    fn average_error(&self, guesses: &[Values]) -> f64 {
+        let errors = guesses
+            .iter()
+            .zip(&self.examples)
+            .map(|(values, example)| squared_error(self.guess_in(values), example.answer));
+        errors.sum::<f64>() / self.examples.len() as f64
+    }
+
+    fn average_blame(&self, guesses: &[Values]) -> Vec<f64> {
+        let mut average = vec![0.0; self.dials().len()];
+        for (values, example) in guesses.iter().zip(&self.examples) {
+            let guess_and_answer = [self.guess_in(values), example.answer].map(Value::Number);
+            let blame_for_guess = PartKind::ErrorBackward
+                .outputs(&guess_and_answer, &[])
+                .remove(0);
+            let blame = self.blame_for_dials(values, blame_for_guess);
+            for (average, blame) in average.iter_mut().zip(blame) {
+                *average += blame / self.examples.len() as f64;
+            }
+        }
+        average
+    }
+
+    fn blame_for_dials(&self, values: &Values, blame_for_guess: Value) -> Vec<f64> {
+        let mut arriving = BTreeMap::from([(self.last_part, blame_for_guess)]);
+        let mut for_dials = Vec::new();
+        for (id, kind) in self.parts.iter().rev() {
+            let incoming = &arriving[id];
+            let sources: Vec<Outlet> = (0..kind.input_count())
+                .filter_map(|slot| self.board.source(Socket { node: *id, slot }))
+                .collect();
+            let inputs: Vec<Value> = sources
+                .iter()
+                .map(|source| values[source].clone())
+                .collect();
+            let blame = kind.blame(&inputs, self.board.dial_settings(*id), incoming);
+            for (source, new) in sources.iter().zip(blame.for_inputs) {
+                let both_roads = match arriving.remove(&source.node) {
+                    Some(earlier) => PartKind::SplitBackward
+                        .outputs(&[earlier, new], &[])
+                        .remove(0),
+                    None => new,
+                };
+                arriving.insert(source.node, both_roads);
+            }
+            for_dials.push(blame.for_dials);
+        }
+        for_dials.into_iter().rev().flatten().collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Kept {
+    round: usize,
+    error: f64,
+    dials: Vec<f64>,
+}
+
+pub struct Training {
+    machine: Machine,
+    order: Vec<LoopStep>,
+    settings: Settings,
+    guesses: Vec<Values>,
+    blame: Vec<f64>,
+    errors: Vec<f64>,
+    kept: Kept,
+    rounds_due: f64,
+    is_over: bool,
+}
+
+impl Training {
+    pub fn begin(
+        board: &Board,
+        examples: Vec<Example>,
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> Result<Self, String> {
+        let machine = Machine::read(board, examples)?;
+        let dials = machine.dials();
+        let error = machine.average_error(&machine.guess_every_example());
+        let mut training = Self {
+            machine,
+            order,
+            settings,
+            guesses: Vec::new(),
+            blame: vec![0.0; dials.len()],
+            errors: vec![error],
+            kept: Kept {
+                round: 0,
+                error,
+                dials,
+            },
+            rounds_due: 0.0,
+            is_over: false,
+        };
+        training.go_around();
+        Ok(training)
+    }
+
+    pub fn advance(&mut self, seconds: f64) {
+        let started = Instant::now();
+        let planned = self.settings.rounds as f64 / LONGEST_RUN_IN_SECONDS;
+        self.rounds_due += seconds * planned.max(SLOWEST_ROUNDS_PER_SECOND);
+        while self.rounds_due >= 1.0 && !self.is_over && started.elapsed() < LONGEST_ADVANCE {
+            self.go_around();
+            self.rounds_due -= 1.0;
+        }
+        self.rounds_due = self.rounds_due.fract();
+    }
+
+    fn go_around(&mut self) {
+        for step in &self.order {
+            match step {
+                LoopStep::Guess => self.guesses = self.machine.guess_every_example(),
+                LoopStep::Blame => {
+                    let new = self.machine.average_blame(&self.guesses);
+                    for (blame, new) in self.blame.iter_mut().zip(new) {
+                        *blame += new;
+                    }
+                }
+                LoopStep::Turn => {
+                    let settings = self.machine.dials().into_iter().zip(&self.blame);
+                    let turned: Vec<f64> = settings
+                        .map(|(setting, blame)| setting - self.settings.step_size * blame)
+                        .collect();
+                    self.machine.set_dials(&turned);
+                }
+                LoopStep::Clear => self.blame.fill(0.0),
+            }
+        }
+        let dials = self.machine.dials();
+        let error = self
+            .machine
+            .average_error(&self.machine.guess_every_example());
+        let is_in_reach = error.is_finite() && dials.iter().all(|dial| dial.abs() <= DIAL_LIMIT);
+        self.errors.push(error);
+        if is_in_reach && error < self.kept.error {
+            self.kept = Kept {
+                round: self.rounds_done(),
+                error,
+                dials,
+            };
+        }
+        self.is_over = !is_in_reach || self.rounds_done() == self.settings.rounds;
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.is_over
+    }
+
+    pub fn rounds(&self) -> usize {
+        self.settings.rounds
+    }
+
+    pub fn rounds_done(&self) -> usize {
+        self.errors.len() - 1
+    }
+
+    pub fn errors(&self) -> &[f64] {
+        &self.errors
+    }
+
+    pub fn kept_round(&self) -> usize {
+        self.kept.round
+    }
+
+    pub fn show_dials(&self, board: &mut Board) {
+        self.machine.place_dials(board, &self.machine.dials());
+    }
+
+    pub fn keep_dials(&self, board: &mut Board) {
+        self.machine.place_dials(board, &self.kept.dials);
+    }
+
+    pub fn kept_board(&self) -> Board {
+        let mut board = self.machine.board.clone();
+        self.keep_dials(&mut board);
+        board
+    }
+
+    pub fn beats(&self, target: &Target) -> bool {
+        self.kept.error < target.error
+    }
+
+    pub fn report(&self, target: &Target) -> String {
+        let (first, last) = (self.errors[0], self.errors[self.rounds_done()]);
+        let [kept, to_beat] = told_apart(self.kept.error, target.error);
+        let [first, _] = told_apart(first, self.kept.error);
+        let rounds = match self.rounds_done() {
+            1 => "1 round".to_owned(),
+            several => format!("{several} rounds"),
+        };
+        let was_cut_short = self.is_over && self.rounds_done() < self.settings.rounds;
+        let has_climbed = !last.is_finite() || last > self.kept.error * VISIBLE_CLIMB;
+        let verdict = if self.beats(target) {
+            format!("That is below {to_beat}, {}.", target.name)
+        } else {
+            format!("It has to get below {to_beat}, {}.", target.name)
+        };
+        if has_climbed {
+            let last = number_text(last);
+            let climb = if was_cut_short {
+                format!("The error ran away to {last} in {rounds}, so training stopped.")
+            } else {
+                format!("The error climbed to {last} by the end of {rounds}.")
+            };
+            return format!(
+                "{climb} The step size is probably too big: each step jumps past the bottom and \
+                 lands farther away than the last. The dials are back where the error was lowest, \
+                 at {kept}. {verdict}"
+            );
+        }
+        let fall = format!("In {rounds} the average error went from {first} to {kept}. {verdict}");
+        if was_cut_short {
+            let limit = number_text(DIAL_LIMIT);
+            format!("{fall} Training stopped because the next step would turn a dial past {limit}.")
+        } else if self.beats(target) {
+            fall
+        } else if self.has_blame_left() {
+            format!("{fall} It was still falling, so train again or try a bigger step size.")
+        } else {
+            format!(
+                "{fall} Every dial’s blame is almost 0 now, so more rounds won’t help this \
+                 machine. Does every clue reach a dial?"
+            )
+        }
+    }
+
+    fn has_blame_left(&self) -> bool {
+        let guesses = self.machine.guess_every_example();
+        let blame = self.machine.average_blame(&guesses);
+        blame.iter().any(|blame| blame.abs() > NO_BLAME_LEFT)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::level::Level;
+
+    const HANDS_OFF: &str = include_str!("../../../game/levels/2-09.toml");
+    const TUNE_IT_BY_HAND: &str = include_str!("../../../game/levels/1-07.toml");
+    const TINY_NUDGE: f64 = 1e-5;
+    const LOWEST_POSSIBLE_ERROR: f64 = 0.260_970_155;
+    const WORKING_ORDERS: [[LoopStep; 4]; 5] = {
+        use LoopStep::{Blame, Clear, Guess, Turn};
+        [
+            [Guess, Blame, Turn, Clear],
+            [Guess, Clear, Blame, Turn],
+            [Turn, Guess, Clear, Blame],
+            [Turn, Clear, Guess, Blame],
+            [Clear, Guess, Blame, Turn],
+        ]
+    };
+
+    fn level() -> Level {
+        Level::parse("2-09.toml", HANDS_OFF).unwrap()
+    }
+
+    fn wire(board: &mut Board, source: NodeId, node: NodeId, slot: usize) {
+        board.connect(source, Socket { node, slot }).unwrap();
+    }
+
+    fn neuron_board(level: &Level) -> Board {
+        let mut board = level.empty_board();
+        let (clues, guess) = ends(&board);
+        let neuron = board.add_part(PartKind::Neuron);
+        wire(&mut board, clues, neuron, 0);
+        wire(&mut board, neuron, guess, 0);
+        board
+    }
+
+    fn ends(board: &Board) -> (NodeId, NodeId) {
+        (
+            board.inputs().next().unwrap(),
+            board.outputs().next().unwrap(),
+        )
+    }
+
+    fn begin(board: &Board, step_size: f64, rounds: usize) -> Result<Training, String> {
+        let settings = Settings::read(step_size, rounds).unwrap();
+        let order = WORKING_ORDERS[0].to_vec();
+        Training::begin(board, level().examples(board), order, settings)
+    }
+
+    fn finish(mut training: Training) -> Training {
+        while !training.is_over() {
+            training.advance(1.0);
+        }
+        training
+    }
+
+    fn train(step_size: f64, rounds: usize) -> Training {
+        finish(begin(&neuron_board(&level()), step_size, rounds).unwrap())
+    }
+
+    fn limit() -> Target {
+        Target {
+            error: 1.0,
+            name: "the limit from 1.7".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_days_are_the_ones_from_1_7() {
+        let by_hand = Level::parse("1-07.toml", TUNE_IT_BY_HAND).unwrap();
+        let [first, second] = [by_hand, level()].map(|level| {
+            let examples = level.examples(&level.empty_board());
+            assert_eq!(examples.len(), 24);
+            (examples, level.error_limit())
+        });
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn every_working_order_reaches_the_lowest_possible_error() {
+        let level = level();
+        let board = neuron_board(&level);
+        for order in WORKING_ORDERS {
+            let settings = Settings::read(0.02, 5000).unwrap();
+            let examples = level.examples(&board);
+            let training = Training::begin(&board, examples, order.to_vec(), settings).unwrap();
+            let training = finish(training);
+            let error = level.average_error(&training.kept_board()).unwrap();
+            assert!(
+                (error - LOWEST_POSSIBLE_ERROR).abs() < 1e-8,
+                "{order:?}: {error}"
+            );
+            assert_eq!(training.rounds_done(), 5000);
+        }
+    }
+
+    #[test]
+    fn blame_for_every_dial_matches_nudges_of_the_whole_machine() {
+        let level = level();
+        let mut board = neuron_board(&level);
+        let (clues, guess) = ends(&board);
+        let first = board.parts().next().unwrap().0;
+        let [total, dial, scaled, second, sum, product, several, dot] = [
+            PartKind::Total,
+            PartKind::Dial,
+            PartKind::Multiply,
+            PartKind::Neuron,
+            PartKind::Add,
+            PartKind::Multiply,
+            PartKind::SeveralDials,
+            PartKind::Dot,
+        ]
+        .map(|kind| board.add_part(kind));
+        for (source, node, slot) in [
+            (clues, total, 0),
+            (total, scaled, 0),
+            (dial, scaled, 1),
+            (clues, second, 0),
+            (first, sum, 0),
+            (second, sum, 1),
+            (sum, product, 0),
+            (scaled, product, 1),
+            (clues, dot, 0),
+            (clues, dot, 1),
+            (product, several, 0),
+            (dot, several, 1),
+            (first, several, 2),
+            (several, guess, 0),
+        ] {
+            wire(&mut board, source, node, slot);
+        }
+        let mut machine = Machine::read(&board, level.examples(&board)).unwrap();
+        let settings: Vec<f64> = (0..12).map(|dial| 0.3 - 0.07 * f64::from(dial)).collect();
+        assert_eq!(machine.dials().len(), settings.len());
+        machine.set_dials(&settings);
+        let blame = machine.average_blame(&machine.guess_every_example());
+        for (dial, blame) in blame.into_iter().enumerate() {
+            let [low, high] = [-TINY_NUDGE, TINY_NUDGE].map(|nudge| {
+                let mut nudged = settings.clone();
+                nudged[dial] += nudge;
+                machine.set_dials(&nudged);
+                level.average_error(&machine.board).unwrap()
+            });
+            let slope = (high - low) / (2.0 * TINY_NUDGE);
+            let gap = (blame - slope).abs();
+            assert!(
+                gap <= 1e-6 * slope.abs().max(1.0),
+                "dial {dial}: {blame} is not {slope}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_settings_give_the_same_dials_however_the_time_is_divided() {
+        let board = neuron_board(&level());
+        let steady = train(0.013, 700);
+        let mut uneven = begin(&board, 0.013, 700).unwrap();
+        for turn in 0.. {
+            if uneven.is_over() {
+                break;
+            }
+            uneven.advance(f64::from(turn % 7) * 0.031);
+        }
+        assert_eq!(steady.errors(), uneven.errors());
+        assert_eq!(steady.machine.dials(), uneven.machine.dials());
+        assert_eq!(steady.kept, uneven.kept);
+    }
+
+    #[test]
+    fn training_again_carries_on_from_the_kept_dials() {
+        let half = train(0.02, 300);
+        let rest = finish(begin(&half.kept_board(), 0.02, 300).unwrap());
+        assert_eq!(rest.kept.dials, train(0.02, 600).kept.dials);
+    }
+
+    #[test]
+    fn a_step_size_that_runs_away_stops_and_keeps_the_dials_it_had() {
+        let started_well = train(0.02, 300).kept_board();
+        for (board, step_size) in [(neuron_board(&level()), 0.1), (started_well, 0.033)] {
+            let before = level().average_error(&board).unwrap();
+            let training = finish(begin(&board, step_size, 5000).unwrap());
+            assert!(training.rounds_done() < 5000);
+            let kept = training.kept_board();
+            let error = level().average_error(&kept).unwrap();
+            assert!(error <= before, "{error} is worse than {before}");
+            assert_eq!(error, training.errors()[training.kept_round()]);
+            let message = training.report(&limit());
+            assert!(message.starts_with("The error ran away to "), "{message}");
+            assert!(message.contains("The step size is probably too big"));
+        }
+    }
+
+    #[test]
+    fn dials_past_the_end_of_their_range_are_never_kept() {
+        let mut board = neuron_board(&level());
+        let (_, guess) = ends(&board);
+        let neuron = board.parts().next().unwrap().0;
+        let [tenth, scaled] = [PartKind::Dial, PartKind::Multiply].map(|it| board.add_part(it));
+        board.set_dial(tenth, 0, 0.1);
+        for (source, node, slot) in [(neuron, scaled, 0), (tenth, scaled, 1), (scaled, guess, 0)] {
+            wire(&mut board, source, node, slot);
+        }
+        for step_size in [0.0001, 0.001, 0.01, 1.0] {
+            let training = finish(begin(&board, step_size, 5000).unwrap());
+            let dials = &training.kept.dials;
+            assert!(
+                dials.iter().all(|dial| dial.abs() <= DIAL_LIMIT),
+                "{dials:?}"
+            );
+            assert!(training.kept.error <= training.errors()[0]);
+        }
+    }
+
+    #[test]
+    fn a_report_says_what_the_error_did_and_what_to_try() {
+        assert_eq!(
+            train(0.1, 500).report(&limit()),
+            "The error ran away to 7.2e4 in 2 rounds, so training stopped. The step size is \
+             probably too big: each step jumps past the bottom and lands farther away than the \
+             last. The dials are back where the error was lowest, at 87.0921. It has to get \
+             below 1, the limit from 1.7."
+        );
+        assert_eq!(
+            train(0.031, 20).report(&limit()).split(" The step").next(),
+            Some("The error climbed to 845.01 by the end of 20 rounds.")
+        );
+        assert_eq!(
+            train(0.02, 200).report(&limit()),
+            "In 200 rounds the average error went from 87.0921 to 1.1455. It has to get below 1, \
+             the limit from 1.7. It was still falling, so train again or try a bigger step size."
+        );
+        let close = Target {
+            error: 0.260_98,
+            name: "your best from 1.7".to_owned(),
+        };
+        assert_eq!(
+            train(0.02, 4000).report(&close),
+            "In 4000 rounds the average error went from 87.0921 to 0.26097. That is below \
+             0.26098, your best from 1.7."
+        );
+    }
+
+    #[test]
+    fn a_machine_that_ignores_the_clues_stops_getting_better() {
+        let mut board = level().empty_board();
+        let (_, guess) = ends(&board);
+        let dial = board.add_part(PartKind::Dial);
+        wire(&mut board, dial, guess, 0);
+        let training = finish(begin(&board, 0.1, 500).unwrap());
+        let message = training.report(&limit());
+        assert!(
+            message.ends_with("Does every clue reach a dial?"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_machine_that_cannot_be_trained_is_refused_with_a_reason() {
+        let mut board = level().empty_board();
+        let (clues, guess) = ends(&board);
+        let total = board.add_part(PartKind::Total);
+        wire(&mut board, clues, total, 0);
+        wire(&mut board, total, guess, 0);
+        let refusal = |board: &Board| begin(board, 0.02, 10).err().unwrap();
+        assert_eq!(
+            refusal(&board),
+            "Your machine has no dials, so there is nothing for Babbage to turn."
+        );
+
+        let step = board.add_part(PartKind::Step);
+        wire(&mut board, total, step, 0);
+        wire(&mut board, total, step, 1);
+        wire(&mut board, step, guess, 0);
+        assert_eq!(
+            refusal(&board),
+            "Babbage can’t send blame back through Step, so it can’t train a machine that uses it."
+        );
+    }
+
+    #[test]
+    fn typed_settings_are_checked() {
+        let mut settings = Settings::read(0.1, 500).unwrap();
+        for text in ["0", "−0.1", "11", "x", ""] {
+            assert!(settings.type_step_size(text).is_err(), "{text}");
+        }
+        for text in ["0", "-5", "5001", "2.5", ""] {
+            assert!(settings.type_rounds(text).is_err(), "{text}");
+        }
+        assert_eq!(settings, Settings::read(0.1, 500).unwrap());
+        settings.type_step_size(" 0.0125 ").unwrap();
+        settings.type_rounds(" 5000 ").unwrap();
+        assert_eq!(settings.step_size_text(), "0.0125");
+        assert_eq!(settings.rounds(), 5000);
+    }
+}
