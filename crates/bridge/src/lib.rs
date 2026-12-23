@@ -23,6 +23,9 @@ struct Campaign {
 
 #[godot_api]
 impl Campaign {
+    #[constant]
+    const NO_LEVEL: i64 = -1;
+
     #[func]
     fn open(
         save_path: GString,
@@ -52,12 +55,34 @@ impl Campaign {
 
     #[func]
     fn chapter(&self, index: u32) -> u32 {
-        self.contents.stages[index as usize].chapter
+        self.contents.stages[index as usize].chapter()
     }
 
     #[func]
-    fn label(&self, index: u32) -> GString {
-        self.contents.stages[index as usize].label().as_str().into()
+    fn heading(&self, index: u32) -> GString {
+        let stage = &self.contents.stages[index as usize];
+        stage.heading().as_str().into()
+    }
+
+    #[func]
+    fn skipped_labels(&self, index: u32) -> GString {
+        let labels = self.contents.stages[index as usize].skipped_labels();
+        labels.unwrap_or_default().as_str().into()
+    }
+
+    #[func]
+    fn label_before(&self, index: u32) -> GString {
+        let before = self.contents.level_before(index as usize);
+        before
+            .map_or_else(String::new, |stage| stage.label())
+            .as_str()
+            .into()
+    }
+
+    #[func]
+    fn next_open_level(&self, index: u32) -> i64 {
+        let next = self.contents.next_open_level(index as usize);
+        next.map_or(Self::NO_LEVEL, |next| next as i64)
     }
 
     #[func]
@@ -84,6 +109,11 @@ impl Campaign {
     #[func]
     fn is_solved(&self, index: u32) -> bool {
         self.contents.is_solved(index as usize)
+    }
+
+    #[func]
+    fn is_skipped(&self, index: u32) -> bool {
+        self.contents.is_skipped(index as usize)
     }
 
     #[func]
@@ -209,11 +239,6 @@ struct Level {
 
 #[godot_api]
 impl Level {
-    #[func]
-    fn title(&self) -> GString {
-        self.contents.title.as_str().into()
-    }
-
     #[func]
     fn story(&self) -> PackedStringArray {
         texts(&self.contents.story)

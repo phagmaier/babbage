@@ -27,6 +27,7 @@ func _initialize() -> void:
 	await check_reusing_error()
 	await check_several_dials()
 	await check_bundles()
+	await check_skip_challenge()
 	await check_tuning()
 	await check_ending()
 	await check_mouse()
@@ -353,6 +354,47 @@ func check_bundles() -> void:
 	player.click(player.center(level.close_button))
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("list cases fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+
+
+func check_skip_challenge() -> void:
+	await start_game(write_levels(levels_with_challenge()), new_save_path())
+	expect("a skip challenge says what it skips", main.map.cards[0].text,
+		"Skip challenge: Vectors\nOptional: skips 1.5 and 1.6")
+	expect("the later levels start locked", main.map.cards.map(
+		func(shown: LevelCard) -> bool: return shown.disabled
+	), [false, false, true, true])
+	await choose_level(0)
+	player.click(player.center(level.run_button))
+	expect("a failed challenge leads nowhere", level.next_button.visible, false)
+	var product := add_with_mouse(0)
+	var total := add_with_mouse(2)
+	var sum := add_with_mouse(1)
+	drag_wire(input_view(0), product.input_ports[0])
+	drag_wire(input_view(1), product.input_ports[1])
+	drag_wire(product, total.input_ports[0])
+	drag_wire(total, sum.input_ports[0])
+	drag_wire(input_view(2), sum.input_ports[1])
+	drag_wire(sum, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("passing the challenge names the parts", level.message.text.contains(
+		"Neuron is now in your toolbox"), true)
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("a passed challenge fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	player.click(player.center(level.map_button))
+	await process_frame
+	await process_frame
+	expect("skipped levels are marked and playable", main.map.cards.map(
+		func(shown: LevelCard) -> String: return shown.text.get_slice("\n", 1)
+	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Ready to play"])
+	await choose_level(0)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("the challenge leads past the skipped levels", level.title.text, "1.7 Tune it by hand")
+	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var neuron: BuiltView = add_with_mouse(titles.find("Neuron"))
+	player.click(player.center(neuron.open_button))
+	expect("a skipped part says where its wiring comes from", board.status.text,
+		"You skipped 1.6. Solve it to see your own wiring inside this part.")
 
 
 func check_tuning() -> void:
@@ -734,6 +776,18 @@ func levels_with_bundles() -> Dictionary[String, String]:
 	var text := FileAccess.get_file_as_string("res://levels/1-06.toml")
 	var supplied := text.replace('parts = ["total"]', 'parts = ["multiply", "add", "total"]')
 	return {"1-01.toml": supplied, "1-02.toml": supplied}
+
+
+func levels_with_challenge() -> Dictionary[String, String]:
+	var texts: Dictionary[String, String] = {}
+	for number in [5, 6, 7]:
+		var file_name := "1-0%d.toml" % number
+		texts[file_name] = FileAccess.get_file_as_string("res://levels/" + file_name)
+	var challenge := "skip-1-05-and-1-06.toml"
+	texts[challenge] = FileAccess.get_file_as_string("res://levels/" + challenge).replace(
+		'parts = ["total"]', 'parts = ["multiply", "add", "total"]'
+	)
+	return texts
 
 
 func list_lengths() -> Array:

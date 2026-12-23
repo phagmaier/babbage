@@ -21,8 +21,9 @@ func open(campaign: Campaign, index: int, hide_focus: bool) -> void:
 		paragraphs.add_child(label)
 	best_error.visible = campaign.level(index).is_tuned()
 	best_error.text = "Your best average error: %s" % campaign.best_error_text(index)
-	next_button.visible = campaign.is_open(index + 1)
-	next_button.pressed.connect(func() -> void: level_requested.emit(index + 1))
+	var next := campaign.next_open_level(index)
+	next_button.visible = next != Campaign.NO_LEVEL
+	next_button.pressed.connect(func() -> void: level_requested.emit(next))
 	map_button.pressed.connect(left.emit)
 	(next_button if next_button.visible else map_button).grab_focus(hide_focus)
 	figure.wake(campaign.solved_dials(index))

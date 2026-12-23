@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -8,10 +9,16 @@ use crate::level::{Level, LevelProblem, Report};
 use crate::save_file::{Opened, Progress, SaveFile};
 use crate::value::Value;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Position {
+    chapter: u32,
+    number: u32,
+}
+
 pub struct Stage {
     id: String,
-    pub chapter: u32,
-    number: u32,
+    position: Position,
+    skips: Option<[Position; 2]>,
     pub level: Result<Rc<Level>, LevelProblem>,
 }
 
@@ -31,30 +38,96 @@ pub struct Inside {
     pub inputs: BTreeMap<NodeId, Value>,
 }
 
+impl Position {
+    fn read(text: &str) -> Option<Self> {
+        let (chapter, number) = text.split_once('-')?;
+        Some(Self {
+            chapter: chapter.parse().ok()?,
+            number: number.parse().ok()?,
+        })
+    }
+}
+
+impl fmt::Display for Position {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}.{}", self.chapter, self.number)
+    }
+}
+
+fn skipped_positions(id: &str) -> Option<[Position; 2]> {
+    let (first, second) = id.strip_prefix("skip-")?.split_once("-and-")?;
+    Some([Position::read(first)?, Position::read(second)?])
+}
+
 impl Stage {
     fn read(file_name: &str, text: &str) -> Self {
         let id = file_name.strip_suffix(".toml").unwrap_or(file_name);
-        let position = id
-            .split_once('-')
-            .and_then(|(chapter, number)| Some((chapter.parse().ok()?, number.parse().ok()?)));
-        let (chapter, number) = position.unwrap_or_default();
+        let skips = skipped_positions(id);
+        let position = skips.map(|[first, _]| first).or_else(|| Position::read(id));
         let level = match position {
             Some(_) => Level::parse(file_name, text).map(Rc::new),
             None => Err(LevelProblem::new(
                 file_name,
-                "the name should look like 2-04.toml".to_owned(),
+                "the name should look like 2-04.toml or skip-1-05-and-1-06.toml".to_owned(),
             )),
         };
         Self {
             id: id.to_owned(),
-            chapter,
-            number,
+            position: position.unwrap_or_default(),
+            skips,
             level,
         }
     }
 
+    pub fn chapter(&self) -> u32 {
+        self.position.chapter
+    }
+
     pub fn label(&self) -> String {
-        format!("{}.{}", self.chapter, self.number)
+        self.skipped_labels().map_or_else(
+            || self.position.to_string(),
+            |labels| format!("the challenge for {labels}"),
+        )
+    }
+
+    pub fn heading(&self) -> String {
+        let title = self.level.as_ref().ok().map(|level| &level.title);
+        match (&self.skips, title) {
+            (Some(_), Some(title)) => format!("Skip challenge: {title}"),
+            (Some(_), None) => "Skip challenge".to_owned(),
+            (None, Some(title)) => format!("{} {title}", self.position),
+            (None, None) => format!("Level {}", self.position),
+        }
+    }
+
+    pub fn skipped_labels(&self) -> Option<String> {
+        self.skips
+            .map(|[first, second]| format!("{first} and {second}"))
+    }
+
+    fn is_challenge(&self) -> bool {
+        self.skips.is_some()
+    }
+
+    fn is_level_at(&self, position: Position) -> bool {
+        !self.is_challenge() && self.position == position
+    }
+}
+
+fn refuse_missing_levels(stages: &mut [Stage]) {
+    let levels: Vec<Position> = stages
+        .iter()
+        .filter(|stage| !stage.is_challenge())
+        .map(|stage| stage.position)
+        .collect();
+    for stage in stages {
+        let mut skipped = stage.skips.into_iter().flatten();
+        if let Some(missing) = skipped.find(|position| !levels.contains(position)) {
+            stage.level = Err(LevelProblem::new(
+                &format!("{}.toml", stage.id),
+                format!("there is no level {missing} to skip"),
+            ));
+        }
     }
 }
 
@@ -67,7 +140,8 @@ impl Campaign {
             .into_iter()
             .map(|(file_name, text)| Stage::read(file_name, text))
             .collect();
-        stages.sort_by_key(|stage| (stage.chapter, stage.number));
+        stages.sort_by_key(|stage| (stage.position, !stage.is_challenge()));
+        refuse_missing_levels(&mut stages);
         let Opened {
             file,
             progress,
@@ -88,9 +162,32 @@ impl Campaign {
         self.solution(index).is_some()
     }
 
+    pub fn is_skipped(&self, index: usize) -> bool {
+        let Some(stage) = self.stages.get(index) else {
+            return false;
+        };
+        self.stages
+            .iter()
+            .enumerate()
+            .filter(|(challenge, _)| self.is_solved(*challenge))
+            .flat_map(|(_, challenge)| challenge.skips.into_iter().flatten())
+            .any(|position| stage.is_level_at(position))
+    }
+
     pub fn is_open(&self, index: usize) -> bool {
         index < self.stages.len()
-            && (index == 0 || self.is_solved(index - 1) || self.is_solved(index))
+            && (self.is_passed(index)
+                || self
+                    .index_before(index)
+                    .is_none_or(|before| self.is_passed(before)))
+    }
+
+    pub fn level_before(&self, index: usize) -> Option<&Stage> {
+        self.stages.get(self.index_before(index)?)
+    }
+
+    pub fn next_open_level(&self, index: usize) -> Option<usize> {
+        self.level_after(index).filter(|next| self.is_open(*next))
     }
 
     pub fn toolbox(&self) -> Vec<PartKind> {
@@ -125,9 +222,13 @@ impl Campaign {
         let stage = &self.stages[builder];
         let level = stage.level.as_ref().map_err(LevelProblem::to_string)?;
         let label = stage.label();
-        let solution = self
-            .solution(builder)
-            .ok_or_else(|| format!("Solve {label} again to see your wiring inside this part."))?;
+        let solution = self.solution(builder).ok_or_else(|| {
+            if self.is_skipped(builder) {
+                format!("You skipped {label}. Solve it to see your own wiring inside this part.")
+            } else {
+                format!("Solve {label} again to see your wiring inside this part.")
+            }
+        })?;
         let (inside, places) = solution.restore(level.empty_board()).ok_or_else(nothing)?;
         let (inputs, caption) = if kind.built_from().is_empty() {
             (
@@ -247,6 +348,22 @@ impl Campaign {
         progress.solution.as_ref()
     }
 
+    fn is_passed(&self, index: usize) -> bool {
+        self.is_solved(index) || self.is_skipped(index)
+    }
+
+    fn index_before(&self, index: usize) -> Option<usize> {
+        (0..index).rfind(|before| !self.stages[*before].is_challenge())
+    }
+
+    fn level_after(&self, index: usize) -> Option<usize> {
+        let stage = self.stages.get(index)?;
+        let last_covered = stage.skips.map_or(stage.position, |[_, last]| last);
+        self.stages
+            .iter()
+            .position(|later| !later.is_challenge() && later.position > last_covered)
+    }
+
     fn builder_of(&self, kind: PartKind) -> Option<usize> {
         let builds = |level: &Level| kind.is_built_by_player() && level.unlocks.contains(&kind);
         (0..self.stages.len()).find(|index| self.level(*index).is_some_and(builds))
@@ -255,7 +372,7 @@ impl Campaign {
     fn unlocked_before(&self, end: usize) -> Vec<PartKind> {
         without_repeats(
             (0..end)
-                .filter(|index| self.is_solved(*index))
+                .filter(|index| self.is_passed(*index))
                 .filter_map(|index| self.level(index))
                 .flat_map(|level| level.unlocks.iter().copied()),
         )
@@ -911,6 +1028,148 @@ mod tests {
         assert!(!player.campaign.is_open(SECOND));
         assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
         assert_eq!(player.campaign.notice, None);
+    }
+
+    const VECTORS: usize = 0;
+    const MORE_CLUES: usize = 1;
+    const BUNDLES: usize = 2;
+    const TUNING: usize = 3;
+    const CHALLENGE_FILE: (&str, &str) = (
+        "skip-1-05-and-1-06.toml",
+        include_str!("../../../game/levels/skip-1-05-and-1-06.toml"),
+    );
+
+    fn open_with_challenge(folder: &TempDir) -> Campaign {
+        let files = [
+            ("1-05.toml", include_str!("../../../game/levels/1-05.toml")),
+            ("1-06.toml", include_str!("../../../game/levels/1-06.toml")),
+            ("1-07.toml", include_str!("../../../game/levels/1-07.toml")),
+            CHALLENGE_FILE,
+        ];
+        Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    fn pass_challenge(campaign: &mut Campaign) -> Report {
+        let mut board = campaign.board(VECTORS).0;
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let output = board.outputs().next().unwrap();
+        let products = board.add_part(PartKind::Multiply);
+        let total = board.add_part(PartKind::Total);
+        let sum = board.add_part(PartKind::Add);
+        for (source, node, slot) in [
+            (inputs[0], products, 0),
+            (inputs[1], products, 1),
+            (products, total, 0),
+            (total, sum, 0),
+            (inputs[2], sum, 1),
+            (sum, output, 0),
+        ] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let report = campaign.test(VECTORS, &board, &[]).unwrap();
+        assert_eq!(report.missed, []);
+        report
+    }
+
+    fn open_stages(campaign: &Campaign) -> Vec<usize> {
+        let stages = 0..campaign.stages.len();
+        stages.filter(|index| campaign.is_open(*index)).collect()
+    }
+
+    #[test]
+    fn failing_a_skip_challenge_changes_nothing() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_challenge(&folder);
+        let empty = campaign.board(VECTORS).0;
+        assert!(
+            !campaign
+                .test(VECTORS, &empty, &[])
+                .unwrap()
+                .missed
+                .is_empty()
+        );
+        assert_eq!(open_stages(&campaign), [VECTORS, MORE_CLUES]);
+        assert_eq!(campaign.toolbox(), []);
+        assert!(!campaign.is_skipped(MORE_CLUES));
+        assert_eq!(campaign.next_open_level(VECTORS), None);
+    }
+
+    #[test]
+    fn passing_a_skip_challenge_gives_the_parts_and_leaves_the_levels_playable() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_challenge(&folder);
+        let report = pass_challenge(&mut campaign);
+        assert!(report.message.contains("Neuron is now in your toolbox."));
+        drop(campaign);
+
+        let mut campaign = open_with_challenge(&folder);
+        let skipped_parts = [
+            PartKind::SeveralDials,
+            PartKind::Total,
+            PartKind::Dot,
+            PartKind::Neuron,
+        ];
+        assert_eq!(campaign.toolbox(), skipped_parts);
+        assert_eq!(campaign.parts_for(TUNING), skipped_parts);
+        assert_eq!(campaign.parts_for(MORE_CLUES), []);
+        assert_eq!(
+            open_stages(&campaign),
+            [VECTORS, MORE_CLUES, BUNDLES, TUNING]
+        );
+        for level in [MORE_CLUES, BUNDLES] {
+            assert!(campaign.is_skipped(level));
+            assert!(!campaign.is_solved(level));
+        }
+        assert_eq!(campaign.next_open_level(VECTORS), Some(TUNING));
+        assert_eq!(campaign.next_open_level(MORE_CLUES), Some(BUNDLES));
+        assert_eq!(campaign.next_open_level(TUNING), None);
+
+        let mut board = campaign.board(TUNING).0;
+        let neuron = board.add_part(PartKind::Neuron);
+        let refusal = campaign.look_inside(&board, &BTreeMap::new(), neuron);
+        assert!(refusal.err().unwrap().starts_with("You skipped 1.6."));
+
+        campaign.reset_level(BUNDLES);
+        assert_eq!(campaign.toolbox(), skipped_parts);
+        campaign.reset_level(VECTORS);
+        assert_eq!(campaign.toolbox(), []);
+        assert_eq!(open_stages(&campaign), [VECTORS, MORE_CLUES]);
+    }
+
+    #[test]
+    fn a_level_before_a_skip_challenge_leads_to_the_level_after_it() {
+        let folder = TempDir::new().unwrap();
+        let files = [
+            ("1-04.toml", LEVEL),
+            ("1-05.toml", LEVEL),
+            ("1-06.toml", LEVEL),
+            CHALLENGE_FILE,
+        ];
+        let campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let headings: Vec<String> = campaign.stages.iter().map(Stage::heading).collect();
+        assert_eq!(
+            headings,
+            [
+                "1.4 Blame the inputs",
+                "Skip challenge: Vectors",
+                "1.5 Blame the inputs",
+                "1.6 Blame the inputs"
+            ]
+        );
+        assert_eq!(open_stages(&campaign), [0]);
+        for behind in [1, 2] {
+            assert_eq!(campaign.level_before(behind).unwrap().label(), "1.4");
+        }
+        assert_eq!(campaign.level_after(0), Some(2));
+    }
+
+    #[test]
+    fn a_skip_challenge_for_a_missing_level_is_a_stage_with_a_problem() {
+        let folder = TempDir::new().unwrap();
+        let files = [("1-05.toml", LEVEL), CHALLENGE_FILE];
+        let campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let problem = campaign.stages[0].level.as_ref().unwrap_err().to_string();
+        assert!(problem.contains("there is no level 1.6"), "{problem}");
     }
 
     #[test]

@@ -11,6 +11,10 @@ const NEXT_HINT := "Show the next hint"
 const NO_MORE_HINTS := "No more hints"
 const NEXT_LEVEL := "Next level"
 const END_OF_CHAPTER := "End of chapter"
+const SKIPPED_RESET_WARNING := (
+	"This clears the board and marks the level unsolved. Its parts stay in your toolbox,"
+	+ " because you passed its skip challenge. Other levels keep their boards."
+)
 
 var campaign: Campaign
 var index: int
@@ -62,6 +66,7 @@ func _ready() -> void:
 func open(for_campaign: Campaign, at_index: int) -> void:
 	campaign = for_campaign
 	index = at_index
+	title.text = campaign.heading(index)
 	var mistake := campaign.problem(index)
 	if mistake:
 		show_problem(mistake)
@@ -70,7 +75,6 @@ func open(for_campaign: Campaign, at_index: int) -> void:
 
 
 func show_problem(text: String) -> void:
-	title.text = "Level %s" % campaign.label(index)
 	goal.hide()
 	hint_button.hide()
 	reset.hide()
@@ -81,7 +85,6 @@ func show_problem(text: String) -> void:
 
 func start() -> void:
 	level = campaign.level(index)
-	title.text = "%s %s" % [campaign.label(index), level.title()]
 	goal.text = level.goal()
 	for paragraph in level.story():
 		story.add_child(paragraph_label(paragraph))
@@ -91,6 +94,8 @@ func start() -> void:
 	show_case(0)
 	score.visible = level.is_tuned()
 	show_score()
+	if campaign.is_skipped(index):
+		reset.warning_label.text = SKIPPED_RESET_WARNING
 	offer_next_level()
 
 
@@ -153,13 +158,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func offer_next_level() -> void:
 	var has_ending := not level.ending().is_empty()
 	next_button.text = END_OF_CHAPTER if has_ending else NEXT_LEVEL
-	next_button.visible = campaign.is_solved(index) if has_ending else campaign.is_open(index + 1)
+	var has_next := campaign.next_open_level(index) != Campaign.NO_LEVEL
+	next_button.visible = campaign.is_solved(index) if has_ending else has_next
 	run_button.theme_type_variation = &"" if next_button.visible else GameTheme.PRIMARY_BUTTON
 
 
 func move_on() -> void:
 	if level.ending().is_empty():
-		level_requested.emit(index + 1)
+		level_requested.emit(campaign.next_open_level(index))
 	else:
 		ending_requested.emit(index)
 

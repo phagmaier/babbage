@@ -7,7 +7,7 @@ const EXTENT := Vector2(232, 78)
 static func create(campaign: Campaign, index: int) -> LevelCard:
 	var card := LevelCard.new()
 	var is_open := campaign.is_open(index)
-	card.text = "%s\n%s" % [heading(campaign, index), state(campaign, index)]
+	card.text = "%s\n%s" % [campaign.heading(index), state(campaign, index)]
 	card.disabled = not is_open
 	card.focus_mode = Control.FOCUS_ALL if is_open else Control.FOCUS_NONE
 	card.theme_type_variation = (
@@ -19,15 +19,14 @@ static func create(campaign: Campaign, index: int) -> LevelCard:
 	return card
 
 
-static func heading(campaign: Campaign, index: int) -> String:
-	if campaign.problem(index):
-		return campaign.label(index)
-	return "%s %s" % [campaign.label(index), campaign.level(index).title()]
-
-
 static func state(campaign: Campaign, index: int) -> String:
 	if not campaign.is_open(index):
-		return "Locked: solve %s first" % campaign.label(index - 1)
+		return "Locked: solve %s first" % campaign.label_before(index)
 	if campaign.problem(index):
 		return "The level file has a mistake"
-	return "Solved" if campaign.is_solved(index) else "Ready to play"
+	var skipped := campaign.skipped_labels(index)
+	if skipped:
+		return "Passed" if campaign.is_solved(index) else "Optional: skips %s" % skipped
+	if campaign.is_solved(index):
+		return "Solved"
+	return "Skipped, ready to play" if campaign.is_skipped(index) else "Ready to play"

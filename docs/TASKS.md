@@ -4,20 +4,14 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-011
-- Last done: BAB-010
+- Next: BAB-012, which is blocked until the user finds a playtester
+- Last done: BAB-011
 
 M1 is done and M2 is detailed. Later milestones are outlined, because what M2 shows about the board and the difficulty will change them.
 
 ## M2: Chapter 1 playable from start to finish
 
-- [ ] BAB-011: Skip a topic with a challenge
-  - Spec: Hints and skipping
-  - Files: `game/map/`, `game/levels/`
-  - Done when: passing the vectors challenge unlocks the parts from 1.5 and 1.6 and leaves both levels playable; failing it changes nothing.
-
 - [ ] BAB-012: Watch someone new play chapter 1
-  - Depends on: BAB-011
   - Blocked: resume when the user finds at least one person who knows algebra but not machine learning.
   - Done when: where they got stuck, which hints they used, and what they could explain afterward are recorded, and the resulting changes are added as tasks.
 

@@ -1,0 +1,44 @@
+title = "Vectors"
+story = [
+  "This challenge is for players who already know vectors and dot products. Pass it to get the parts from 1.5 and 1.6 and go straight to 1.7. If those words are new to you, play 1.5 and 1.6 instead. They teach both from the start.",
+  "A double line carries a list, and the number on it is the list’s length. Multiply and Add work on two lists place by place. Total adds up one list.",
+]
+goal = "Send the dot product of clues and dials, plus the start, to “neuron”."
+hints = [
+  "A dot product turns two lists into a single number. Which part here turns a list into a single number?",
+  "Multiply the two lists place by place, then add up the results. That is the dot product. The start is a single number, so add it only after the lists have become one.",
+  "In case 1, multiplying [2, 4, −1] and [3, 0.5, 4] place by place gives [6, 2, −4]. Their total is 4, and adding the start of 3 makes 7.",
+]
+parts = ["total"]
+fewest_parts = 3
+builds = ["neuron"]
+unlocks = []
+
+cases = [
+  { clues = [2, 4, -1], dials = [3, 0.5, 4], start = 3 },
+  { clues = [0, 3, 0], dials = [5, -2, 1], start = 0 },
+  { clues = [1, 1, 1], dials = [2, -1, -1], start = -4 },
+]
+
+[[inputs]]
+name = "clues"
+signal = "forward"
+length = 3
+lowest = -5
+highest = 5
+
+[[inputs]]
+name = "dials"
+signal = "forward"
+length = 3
+lowest = -3
+highest = 3
+
+[[inputs]]
+name = "start"
+signal = "forward"
+lowest = -5
+highest = 5
+
+[[outputs]]
+name = "neuron"
