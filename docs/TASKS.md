@@ -4,21 +4,17 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-003
-- Last done: BAB-002
+- Next: BAB-004
+- Last done: BAB-003
 
 M1 and M2 are detailed. Later milestones are outlined, because what M1 and M2 show about the board and the difficulty will change them.
 
 ## M1: One real level, and proof the ending works
 
-- [ ] BAB-003: Wire a board and watch values move
-  - Spec: Playing a level · Depends on: BAB-001
-  - Files: `crates/core/`, `crates/bridge/`, `game/board/`
-  - Done when: with the parts from level 2.4, the player can add, move, remove, and wire parts by mouse and by keyboard; values update at once; a second wire into an input replaces the first; a loop is refused with a reason. Wiring rules are tested in `core`.
-
 - [ ] BAB-004: Solve "Blame the inputs" in the real game
-  - Spec: Testing a solution, Hints and skipping, Levels as data · Depends on: BAB-003
+  - Spec: Testing a solution, Hints and skipping, Levels as data
   - Files: `crates/core/`, `game/level/`, `levels/2-04.*`
+  - Now: `game/main.gd` sets up the 2.4 parts, one fixed case, and the labels in code. The level file replaces that.
   - Done when: the level loads from a data file; the correct wiring passes; replacing one Multiply with Add fails and names the case, the expected value, and the board's value; a circuit that only fits the visible cases fails on a generated one; three hints appear in order; a malformed level file reports its name and the problem.
 
 - [ ] BAB-005: User compares the Godot level with the prototype

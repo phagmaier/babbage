@@ -1,14 +1,17 @@
-extends CenterContainer
+extends MarginContainer
 
-const INPUT := 3.0
-const DIAL := 4.0
+const SMALLEST_WINDOW := Vector2i(960, 600)
+
+@onready var board: BoardView = $Board
 
 
 func _ready() -> void:
-	$Guess.text = "%s × %s = %s" % [
-		format_number(INPUT), format_number(DIAL), format_number(Machine.guess(INPUT, DIAL))
-	]
-
-
-func format_number(value: float) -> String:
-	return String.num(value).trim_suffix(".0")
+	theme = GameTheme.build()
+	get_window().min_size = SMALLEST_WINDOW
+	board.offer_part("multiply")
+	board.offer_part("add")
+	board.add_input("a", 3, false)
+	board.add_input("b", 5, false)
+	board.add_input("incoming blame", 2, true)
+	board.add_output("blame for a")
+	board.add_output("blame for b")

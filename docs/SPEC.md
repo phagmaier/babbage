@@ -100,6 +100,8 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Connection:** a thin separate crate using godot-rust. That library has no 1.0 release and warns of breaking changes, so its version is pinned and little code depends on it.
 - **Versions:** Godot 4.7.2 and Rust 1.99.1 come from the nixpkgs revision in `flake.lock`, and godot-rust is fixed at 0.5.6 in `crates/bridge/Cargo.toml`. The first two change together with `nix flake update`; keep the `api-4-*` feature no newer than Godot.
 - **Renderer:** Godot's Compatibility renderer, because the game is 2D and must run without a dedicated graphics card.
+- **Forward and blame marks:** forward values use circles and blame uses diamonds, on both dots and wires. Filled dots are outputs and hollow dots are inputs. Gray means no value has arrived.
+- **Checking the board:** `game/checks/check.gd` plays the board with simulated mouse and key events, because the wiring tests in `core` can't show that the controls work.
 - **Levels as data:** level text, parts, cases, and hints live in data files, so most levels need no new code.
 - **Player code language:** Starlark is the first choice because its syntax follows Python and it has no file or network access by default. How to stop long-running code in its Rust version is unconfirmed. If it can't be stopped safely, choose another embedded language.
 - **Names data:** US Social Security national baby names, published as CC0. The game uses the 7,618 names with at least 2,000 uses, each once. See [data/names](../data/names/README.md).
