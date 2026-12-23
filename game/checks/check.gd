@@ -5,6 +5,7 @@ const ROOMY_WINDOW := Vector2(1280, 720)
 const LAPTOP_WINDOW := Vector2(1366, 700)
 const VISIBLE_AND_GENERATED_CASES := 23
 const CASE_WITH_LONG_LISTS := 15
+const ROADS_LEFT := 200.0
 const GROUPS := "res://checks/groups.json"
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
@@ -827,6 +828,84 @@ func check_reusing_chain() -> void:
 	expect("Neuron, backward solves its own level", main.campaign.is_solved(2), true)
 
 
+func check_two_roads() -> void:
+	await start_game(write_levels(levels_with_roads()), new_save_path())
+	await choose_level(0)
+	expect("the split opens", level.title.text, "1.1 Two roads")
+	var on_road_a := add_titled("Multiply ×")
+	var on_road_b := add_titled("Multiply ×")
+	for slot in 2:
+		drag_wire(input_view(slot), on_road_a.input_ports[slot])
+		drag_wire(input_view(2 + slot), on_road_b.input_ports[slot])
+	drag_wire(on_road_a, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("one road alone names the lost blame", level.message.text,
+		"Case 1: the blame for dial should be 10, but yours is 6. "
+		+ "That is only the blame from road A. The blame from road B, 4, got lost.")
+	await picture("roads-one-lost")
+	drag_wire(on_road_b, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("the last road alone names the lost blame", level.message.text,
+		"Case 1: the blame for dial should be 10, but yours is 4. "
+		+ "That is only the blame from road B. The blame from road A, 6, got lost.")
+	var sum := add_titled("Add +")
+	drag_wire(on_road_a, sum.input_ports[0])
+	drag_wire(on_road_b, sum.input_ports[1])
+	drag_wire(sum, output_view(0).input_ports[0])
+	expect("both roads add up", output_view(0).value_labels[0].text, "10")
+	for case_index in VISIBLE_AND_GENERATED_CASES:
+		level.show_case(case_index)
+		await process_frame
+		expect("no text overlaps in case %d" % (case_index + 1), crowded_views(), [])
+	level.show_case(0)
+	expect("names of inputs stay clear of their dots", board.inputs.get_children().filter(
+		func(end: NodeView) -> bool:
+			return text_box(end.title_label).end.x > end.size.x - Port.MARK_RADIUS
+	), [])
+	player.click(player.center(level.run_button))
+	expect("the sum unlocks the backward side of Split", level.message.text.contains(
+		"Split, backward is now in your toolbox"), true)
+	await picture("roads-joined")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("both roads fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	for index in 3:
+		expect("inputs stay apart in the smallest window",
+			input_view(index).get_rect().intersects(input_view(index + 1).get_rect()), false)
+	await picture("roads-small")
+
+
+func check_reusing_split() -> void:
+	await resize_window(LAPTOP_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var on_road_a := add_titled("Multiply ×")
+	var on_road_b := add_titled("Multiply ×")
+	on_road_a.place(Vector2(ROADS_LEFT, on_road_a.position.y))
+	on_road_b.place(Vector2(ROADS_LEFT, on_road_b.position.y))
+	var split: BuiltView = add_titled("Split, backward")
+	expect("both roads and the Split fit side by side", overlapping_parts(), 0)
+	for slot in 2:
+		drag_wire(input_view(slot), on_road_a.input_ports[slot])
+		drag_wire(input_view(2 + slot), on_road_b.input_ports[slot])
+	drag_wire(on_road_a, split.input_ports[0])
+	key_wire(on_road_b, split.input_ports[1])
+	drag_wire(split, output_view(0).input_ports[0])
+	expect("Split, backward adds up both roads", [
+		split.value_labels[0].text, split.output_ports[0].is_blame, output_view(0).value_labels[0].text
+	], ["10", true, "10"])
+	await process_frame
+	expect("no text overlaps in Split, backward", crowded_views(), [])
+	await picture("split-backward")
+	player.click(player.center(split.open_button))
+	expect("Split, backward opens to its wiring", level.inside_caption.text,
+		"Your wiring from 1.1, with the numbers from its case 1.")
+	expect("the opened Split shows case 1", ends_inside(), ["10"])
+	await picture("split-backward-opened")
+	player.click(player.center(level.close_button))
+	player.click(player.center(level.run_button))
+	expect("Split, backward solves its own level", main.campaign.is_solved(1), true)
+
+
 func crowded_views() -> Array:
 	return board.views.values().filter(has_overlapping_text).map(
 		func(view: NodeView) -> String: return view.title
@@ -1237,6 +1316,16 @@ func levels_with_chain() -> Dictionary[String, String]:
 	return {
 		"1-01.toml": FileAccess.get_file_as_string(LEVEL), "1-02.toml": chain, "1-03.toml": chain
 	}
+
+
+func levels_with_roads() -> Dictionary[String, String]:
+	var roads := FileAccess.get_file_as_string("res://levels/2-07.toml").replace(
+		"parts = []",
+		'parts = ["dial", "multiply", "add", "error", "average_error", "several_dials", "total",'
+		+ ' "dot", "neuron", "nudge", "step", "add_backward", "multiply_backward", "error_backward",'
+		+ ' "total_backward", "neuron_backward"]'
+	)
+	return {"1-01.toml": roads, "1-02.toml": roads}
 
 
 func list_lengths() -> Array:

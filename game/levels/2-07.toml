@@ -1,0 +1,52 @@
+title = "Two roads"
+story = [
+  "Babbage uses the same dial for every example. With two examples, the dial’s wire forks: on road A, clue A × dial makes guess A, and on road B, clue B × dial makes guess B.",
+  "A fork like this is called a Split. Going forward, both roads get the same number. Going backward, blame comes back along both, and the dial has to end up with one.",
+  "Each guess already has the blame from its own error. The dial’s blame is how fast both errors together change when the dial is nudged.",
+  "The dial’s setting isn’t on the board, because you won’t need it.",
+]
+goal = "Work out the blame for a dial that feeds both guesses."
+hints = [
+  "Cover road B with your hand. What would the dial’s blame be if guess A were the only guess? Now cover road A instead. When you turn the real dial, both of these happen at once.",
+  "On each road the dial goes through a Multiply, so that road brings back the clue times the blame for its guess. A nudge to the dial changes both errors, so their sum changes by both amounts. Add up the two blames. If you wire only one road to the output, the other road’s blame is lost.",
+  "In case 1, road A brings back 3 × 2 = 6 and road B brings back 4 × 1 = 4, so the dial’s blame is 6 + 4 = 10. Wire clue A and “blame for guess A” into one Multiply, and clue B and “blame for guess B” into another. Then Add the two results and wire the sum to “blame for dial”.",
+]
+parts = []
+fewest_parts = 3
+backward_side_of = "split"
+unlocks = ["split_backward"]
+
+cases = [
+  { "clue A" = 3, "blame for guess A" = 2, "clue B" = 4, "blame for guess B" = 1 },
+  { "clue A" = 5, "blame for guess A" = -2, "clue B" = 2, "blame for guess B" = 3 },
+  { "clue A" = 2, "blame for guess A" = 3, "clue B" = 6, "blame for guess B" = -1 },
+  { "clue A" = -4, "blame for guess A" = 1.5, "clue B" = 1, "blame for guess B" = 0 },
+]
+
+[[inputs]]
+name = "clue A"
+signal = "forward"
+lowest = -5
+highest = 5
+
+[[inputs]]
+name = "blame for guess A"
+signal = "blame"
+lowest = -4
+highest = 4
+
+[[inputs]]
+name = "clue B"
+signal = "forward"
+lowest = -5
+highest = 5
+
+[[inputs]]
+name = "blame for guess B"
+signal = "blame"
+lowest = -4
+highest = 4
+
+[[outputs]]
+name = "blame for dial"
+blame_for = "dial"

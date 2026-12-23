@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-016
-- Last done: BAB-015
+- Next: BAB-017
+- Last done: BAB-016
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -20,14 +20,8 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself.
 
-- [ ] BAB-016: Add up blame from two roads in level 2.7
-  - Spec: LEVELS.md 2.7
-  - Files: `crates/core/`, `game/levels/`
-  - Note: `backward_side_of` nudges a single part, or for a Neuron the whole machine with Error. A value that feeds two places needs its own machine to nudge.
-  - Done when: a value that feeds two places gets the sum of both blames; using only one road, or the last one, fails with a case that says which blame was lost; nudging confirms the sum; the backward side of Split is unlocked.
-
 - [ ] BAB-017: Order the training loop in level 2.8
-  - Spec: LEVELS.md 2.8 · Depends on: BAB-016
+  - Spec: LEVELS.md 2.8
   - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`
   - Note: the first level that isn't solved on the board. The player puts steps in order, so it needs its own kind of task in `core` and its own view.
   - Done when: the steps guess, blame, turn, and clear can be ordered by mouse and keyboard; running an order shows the error over several rounds; every working order passes; leaving out clear shows blame piling up from earlier rounds, and other wrong orders say what went wrong; the order survives a restart; the Trainer is unlocked.

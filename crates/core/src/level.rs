@@ -24,6 +24,8 @@ const TOLERANCE: f64 = 1e-6;
 const BOTTOM_REACH: f64 = 0.25;
 const GENERATED_BOTTOM_LIMIT: f64 = 5.0;
 const SLOPE_LINE_REACH: f64 = 2.0;
+const SPLIT: &str = "split";
+const ROADS: [&str; 2] = ["road A", "road B"];
 
 #[derive(Debug)]
 pub struct Level {
@@ -46,7 +48,7 @@ pub struct Level {
 #[derive(Debug)]
 enum Task {
     Build(Vec<PartKind>),
-    BackwardSide { part: PartKind, blamed: Vec<Blamed> },
+    BackwardSide(Vec<Blamed>),
     MatchPattern(Pattern),
     Tune { answers: Vec<f64>, error_limit: f64 },
     Descend { steps: usize, label: String },
@@ -64,7 +66,7 @@ impl Task {
 
     fn output_shape(&self, output: usize) -> Shape {
         match self {
-            Self::BackwardSide { blamed, .. } => blamed[output].shape(),
+            Self::BackwardSide(blamed) => blamed[output].shape(),
             _ => Shape::Number,
         }
     }
@@ -72,15 +74,24 @@ impl Task {
 
 #[derive(Debug)]
 enum Blamed {
-    Input(usize),
-    Dials(Range<usize>),
+    Input { part: PartKind, input: usize },
+    NeuronDials(Range<usize>),
+    SharedDial,
 }
 
 impl Blamed {
     fn shape(&self) -> Shape {
         match self {
-            Self::Dials(dials) if dials.len() > 1 => Shape::List(dials.len()),
-            Self::Input(_) | Self::Dials(_) => Shape::Number,
+            Self::NeuronDials(dials) if dials.len() > 1 => Shape::List(dials.len()),
+            Self::Input { .. } | Self::NeuronDials(_) | Self::SharedDial => Shape::Number,
+        }
+    }
+
+    fn dial_names(&self) -> Vec<String> {
+        match self {
+            Self::Input { .. } => Vec::new(),
+            Self::NeuronDials(dials) => dials.clone().map(neuron_dial_name).collect(),
+            Self::SharedDial => vec!["the dial".to_owned()],
         }
     }
 }
@@ -180,6 +191,11 @@ enum Fault<'a> {
         change_for_one: f64,
         slope_from_nudge: f64,
     },
+    LostRoad {
+        kept: &'static str,
+        lost: &'static str,
+        lost_blame: f64,
+    },
     WrongGuess,
     WrongResult,
     Cancelling {
@@ -248,6 +264,17 @@ impl Miss<'_> {
                 } else {
                     blame_meaning(input, *expected, actual)
                 },
+            ),
+            Fault::LostRoad {
+                kept,
+                lost,
+                lost_blame,
+            } => (
+                wrong_result,
+                format!(
+                    "That is only the blame from {kept}. The blame from {lost}, {}, got lost.",
+                    number_text(*lost_blame)
+                ),
             ),
             Fault::WrongGuess => (
                 format!("the answer is {expected_text}, but your {output} is {actual_text}."),
@@ -510,7 +537,7 @@ impl Level {
             Task::Build(_) => "needed",
             Task::MatchPattern(_) | Task::Tune { .. } => "answer",
             Task::Descend { .. } => "bottom",
-            Task::BackwardSide { .. } => return Vec::new(),
+            Task::BackwardSide(_) => return Vec::new(),
         };
         if case >= self.cases.len() {
             return Vec::new();
@@ -663,10 +690,7 @@ impl Level {
 
     fn dials_blamed_at(&self, output: usize) -> Vec<String> {
         match &self.task {
-            Task::BackwardSide { blamed, .. } => match &blamed[output] {
-                Blamed::Dials(dials) => dials.clone().map(dial_name).collect(),
-                Blamed::Input(_) => Vec::new(),
-            },
+            Task::BackwardSide(blamed) => blamed[output].dial_names(),
             _ => Vec::new(),
         }
     }
@@ -702,25 +726,30 @@ impl Level {
         actual: f64,
     ) -> Fault<'_> {
         match &self.task {
-            Task::BackwardSide { part, blamed } => {
-                let blamed = &blamed[output];
-                let error_after = |nudge| self.error_after(*part, blamed, place, case, nudge);
-                let change_for = |nudge| error_after(nudge) - error_after(0.0);
-                Fault::WrongBlame {
-                    input: match blamed {
-                        Blamed::Input(input) => self.inputs[*input].name.clone(),
-                        Blamed::Dials(dials) => dial_name(dials.start + place),
-                    },
-                    change_for_one: change_for(1.0),
-                    slope_from_nudge: change_for(NUDGE) / NUDGE,
-                }
-            }
+            Task::BackwardSide(blamed) => match &blamed[output] {
+                Blamed::SharedDial => lost_road(case, actual)
+                    .unwrap_or_else(|| self.wrong_blame(&Blamed::SharedDial, place, case)),
+                blamed => self.wrong_blame(blamed, place, case),
+            },
             Task::MatchPattern(_) | Task::Tune { .. } => Fault::WrongGuess,
             Task::Build(parts) if parts[output] == PartKind::Error => self
                 .cancelling(board, case, actual)
                 .unwrap_or(Fault::WrongResult),
             Task::Build(parts) if parts[output] == PartKind::Nudge => Fault::WrongSlope,
             Task::Build(_) | Task::Descend { .. } => Fault::WrongResult,
+        }
+    }
+
+    fn wrong_blame(&self, blamed: &Blamed, place: usize, case: &[Value]) -> Fault<'_> {
+        let error_after = |nudge| self.error_after(blamed, place, case, nudge);
+        let change_for = |nudge| error_after(nudge) - error_after(0.0);
+        Fault::WrongBlame {
+            input: match blamed {
+                Blamed::Input { input, .. } => self.inputs[*input].name.clone(),
+                _ => blamed.dial_names().swap_remove(place),
+            },
+            change_for_one: change_for(1.0),
+            slope_from_nudge: change_for(NUDGE) / NUDGE,
         }
     }
 
@@ -748,9 +777,10 @@ impl Level {
     fn expected(&self, output: usize, case_index: usize) -> Value {
         let case = &self.cases[case_index];
         let number = match &self.task {
-            Task::BackwardSide { part, blamed } => {
+            Task::BackwardSide(blamed) => {
                 let blamed = &blamed[output];
-                let blame_at = |place| self.blame_by_nudging(*part, blamed, place, case);
+                let blame_at =
+                    |place| slope_by_nudging(|nudge| self.error_after(blamed, place, case, nudge));
                 match blamed.shape() {
                     Shape::Number => blame_at(0),
                     Shape::List(length) => return Value::List((0..length).map(blame_at).collect()),
@@ -770,30 +800,13 @@ impl Level {
         Value::Number(number)
     }
 
-    fn blame_by_nudging(
-        &self,
-        part: PartKind,
-        blamed: &Blamed,
-        place: usize,
-        case: &[Value],
-    ) -> f64 {
-        let error_after = |nudge| self.error_after(part, blamed, place, case, nudge);
-        (error_after(TINY_NUDGE) - error_after(-TINY_NUDGE)) / (2.0 * TINY_NUDGE)
-    }
-
-    fn error_after(
-        &self,
-        part: PartKind,
-        blamed: &Blamed,
-        place: usize,
-        case: &[Value],
-        nudge: f64,
-    ) -> f64 {
-        let nudged_input = match blamed {
-            Blamed::Input(input) => *input,
-            Blamed::Dials(dials) => {
-                return error_of_whole_machine(part, case, dials.start + place, nudge);
+    fn error_after(&self, blamed: &Blamed, place: usize, case: &[Value], nudge: f64) -> f64 {
+        let (part, nudged_input) = match blamed {
+            Blamed::Input { part, input } => (*part, *input),
+            Blamed::NeuronDials(dials) => {
+                return error_of_whole_neuron(case, dials.start + place, nudge);
             }
+            Blamed::SharedDial => return error_on_both_roads(case, [nudge; 2]),
         };
         let mut forward = Vec::new();
         let mut incoming_blame = 1.0;
@@ -828,18 +841,48 @@ impl Level {
     }
 }
 
-fn error_of_whole_machine(neuron: PartKind, case: &[Value], nudged_dial: usize, nudge: f64) -> f64 {
+fn slope_by_nudging(error_after: impl Fn(f64) -> f64) -> f64 {
+    (error_after(TINY_NUDGE) - error_after(-TINY_NUDGE)) / (2.0 * TINY_NUDGE)
+}
+
+fn error_on_both_roads(case: &[Value], dial_nudges: [f64; 2]) -> f64 {
+    let (roads, _) = case.as_chunks::<2>();
+    roads
+        .iter()
+        .zip(dial_nudges)
+        .map(|([clue, blame_for_guess], nudge)| {
+            let miss = blame_for_guess.numbers()[0] / 2.0;
+            squared_error(miss + clue.numbers()[0] * nudge, 0.0)
+        })
+        .sum()
+}
+
+fn lost_road(case: &[Value], actual: f64) -> Option<Fault<'static>> {
+    let blames = [[1.0, 0.0], [0.0, 1.0]].map(|road: [f64; 2]| {
+        slope_by_nudging(|nudge| error_on_both_roads(case, road.map(|share| share * nudge)))
+    });
+    let kept = blames.iter().position(|blame| agree(*blame, actual))?;
+    let lost = 1 - kept;
+    Some(Fault::LostRoad {
+        kept: ROADS[kept],
+        lost: ROADS[lost],
+        lost_blame: blames[lost],
+    })
+}
+
+fn error_of_whole_neuron(case: &[Value], nudged_dial: usize, nudge: f64) -> f64 {
     let [clues, weights, guess, answer] = case else {
         return f64::NAN;
     };
-    let guess_with = |dials: &[f64]| neuron.outputs(slice::from_ref(clues), dials)[0].numbers()[0];
+    let guess_with =
+        |dials: &[f64]| PartKind::Neuron.outputs(slice::from_ref(clues), dials)[0].numbers()[0];
     let mut dials = [weights.numbers(), &[0.0]].concat();
     dials[NEURON_CLUES] = guess.numbers()[0] - guess_with(&dials);
     dials[nudged_dial] += nudge;
     squared_error(guess_with(&dials), answer.numbers()[0])
 }
 
-fn dial_name(dial: usize) -> String {
+fn neuron_dial_name(dial: usize) -> String {
     if dial < NEURON_CLUES {
         format!("dial {}", dial + 1)
     } else {
@@ -986,7 +1029,7 @@ impl LevelFile {
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
         let mut task = match (&self.builds, &self.backward_side_of, &self.pattern) {
             (Some(parts), None, None) => build(parts_named(parts)?, &inputs, outputs)?,
-            (None, Some(part), None) => backward_side(part_named(part)?, &inputs, outputs)?,
+            (None, Some(part), None) => backward_side(part, &inputs, outputs)?,
             (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, outputs)?),
             _ => {
                 return Err(
@@ -1158,8 +1201,8 @@ impl OutputEntry {
 
     fn blamed_dials(&self) -> Result<Blamed, String> {
         match self.blame_for.as_deref() {
-            Some("dials") => Ok(Blamed::Dials(0..NEURON_CLUES)),
-            Some("start") => Ok(Blamed::Dials(NEURON_CLUES..NEURON_CLUES + 1)),
+            Some("dials") => Ok(Blamed::NeuronDials(0..NEURON_CLUES)),
+            Some("start") => Ok(Blamed::NeuronDials(NEURON_CLUES..NEURON_CLUES + 1)),
             _ => Err(format!(
                 "“{}” needs a blame_for that is either dials or start",
                 self.name
@@ -1302,11 +1345,12 @@ fn check_ingredients(part: PartKind, inputs: &[Input]) -> Result<(), String> {
     Ok(())
 }
 
-fn backward_side(
-    part: PartKind,
-    inputs: &[Input],
-    outputs: &[OutputEntry],
-) -> Result<Task, String> {
+fn backward_side(name: &str, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Task, String> {
+    if name == SPLIT {
+        check_shared_dial(inputs, outputs)?;
+        return Ok(Task::BackwardSide(vec![Blamed::SharedDial]));
+    }
+    let part = part_named(name)?;
     let blamed = if part == PartKind::Neuron {
         check_whole_machine(inputs)?;
         let blamed = outputs.iter().map(OutputEntry::blamed_dials);
@@ -1314,13 +1358,42 @@ fn backward_side(
     } else {
         let blamed = outputs
             .iter()
-            .map(|output| output.blamed_input(inputs).map(Blamed::Input))
-            .collect::<Result<_, _>>()?;
+            .map(|output| {
+                let input = output.blamed_input(inputs)?;
+                Ok(Blamed::Input { part, input })
+            })
+            .collect::<Result<_, String>>()?;
         refuse_lists("a backward side", inputs)?;
         check_signals(part, inputs)?;
         blamed
     };
-    Ok(Task::BackwardSide { part, blamed })
+    Ok(Task::BackwardSide(blamed))
+}
+
+fn check_shared_dial(inputs: &[Input], outputs: &[OutputEntry]) -> Result<(), String> {
+    let needed = [
+        ("clue A", Signal::Forward),
+        ("blame for guess A", Signal::Blame),
+        ("clue B", Signal::Forward),
+        ("blame for guess B", Signal::Blame),
+    ];
+    let given = inputs
+        .iter()
+        .map(|input| (input.name.as_str(), input.signal));
+    if !given.eq(needed) {
+        return Err(
+            "the backward side of “split” needs these inputs in this order: clue A, blame for guess A, clue B, blame for guess B"
+                .to_owned(),
+        );
+    }
+    refuse_lists("the backward side of “split”", inputs)?;
+    match outputs {
+        [only] if only.blame_for.as_deref() == Some("dial") => Ok(()),
+        _ => Err(
+            "the backward side of “split” needs exactly one output, with a blame_for that is dial"
+                .to_owned(),
+        ),
+    }
 }
 
 fn check_whole_machine(inputs: &[Input]) -> Result<(), String> {
@@ -1452,6 +1525,7 @@ mod tests {
     const PASS_IT_ON: &str = include_str!("../../../game/levels/2-03.toml");
     const WHERE_BLAME_BEGINS: &str = include_str!("../../../game/levels/2-05.toml");
     const THE_CHAIN: &str = include_str!("../../../game/levels/2-06.toml");
+    const TWO_ROADS: &str = include_str!("../../../game/levels/2-07.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -1921,6 +1995,128 @@ mod tests {
             "Case 1: raising dial 1 by 1 changes the error by 0, but your board says 4. \
              Here dial 1 doesn’t affect the error, so it should get no blame."
         );
+    }
+
+    struct Roads {
+        level: Level,
+        board: Board,
+        blames: [NodeId; 2],
+    }
+
+    fn two_roads() -> Roads {
+        let level = Level::parse("2-07.toml", TWO_ROADS).unwrap();
+        let mut board = level.empty_board();
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let blames = [[inputs[0], inputs[1]], [inputs[2], inputs[3]]]
+            .map(|road| combine(&mut board, PartKind::Multiply, road));
+        Roads {
+            level,
+            board,
+            blames,
+        }
+    }
+
+    #[test]
+    fn a_value_that_feeds_two_places_gets_the_sum_of_both_blames() {
+        for kind in [PartKind::Add, PartKind::SplitBackward] {
+            let mut roads = two_roads();
+            let sum = combine(&mut roads.board, kind, roads.blames);
+            deliver(&mut roads.board, sum, 0);
+            let report = roads.level.test(&roads.board);
+            assert_eq!(report.missed, []);
+            assert!(report.message.contains("fewest parts possible: 3"));
+        }
+        assert_eq!(two_roads().level.unlocks, [PartKind::SplitBackward]);
+    }
+
+    #[test]
+    fn nudging_a_dial_wired_to_two_guesses_confirms_the_sum() {
+        let level = two_roads().level;
+        for (index, case) in level.cases.iter().enumerate() {
+            let number = |input: usize| case[input].single().unwrap();
+            let mut machine = Board::default();
+            let dial = machine.add_part(PartKind::Dial);
+            let setting = 0.7;
+            let errors = [0, 2].map(|road| {
+                let [clue, answer] = [(); 2].map(|()| machine.add_part(PartKind::Dial));
+                let miss = number(road + 1) / 2.0;
+                machine.set_dial(clue, 0, number(road));
+                machine.set_dial(answer, 0, number(road) * setting - miss);
+                let guess = combine(&mut machine, PartKind::Multiply, [clue, dial]);
+                combine(&mut machine, PartKind::Error, [guess, answer])
+            });
+            let both = combine(&mut machine, PartKind::Add, errors);
+            let slope = slope_by_nudging(|nudge| {
+                let mut nudged = machine.clone();
+                nudged.set_dial(dial, 0, setting + nudge);
+                nudged.evaluate(&BTreeMap::new())[&both.into()]
+                    .single()
+                    .unwrap()
+            });
+            let expected = level.expected(0, index).single().unwrap();
+            assert!(agree(expected, slope), "{expected}, {slope}");
+            let by_hand = number(0) * number(1) + number(2) * number(3);
+            assert!(agree(expected, by_hand), "{expected}, {by_hand}");
+        }
+    }
+
+    #[test]
+    fn a_lost_road_is_named_with_the_blame_that_went_missing() {
+        let mut roads = two_roads();
+        assert_eq!(
+            roads.level.test(&roads.board).message,
+            "Nothing is reaching “blame for dial” yet, so the dial gets no blame."
+        );
+        for (road, message) in [
+            (
+                0,
+                "Case 1: the blame for dial should be 10, but yours is 6. \
+                 That is only the blame from road A. The blame from road B, 4, got lost.",
+            ),
+            (
+                1,
+                "Case 1: the blame for dial should be 10, but yours is 4. \
+                 That is only the blame from road B. The blame from road A, 6, got lost.",
+            ),
+        ] {
+            deliver(&mut roads.board, roads.blames[road], 0);
+            assert_eq!(roads.level.test(&roads.board).message, message);
+        }
+
+        let blames_for_guesses = [1, 3].map(|input| roads.board.inputs().nth(input).unwrap());
+        let without_clues = combine(&mut roads.board, PartKind::Add, blames_for_guesses);
+        deliver(&mut roads.board, without_clues, 0);
+        assert_eq!(
+            roads.level.test(&roads.board).message,
+            "Case 1: the blame for dial should be 10, but yours is 3. \
+             That is too little blame for the dial."
+        );
+    }
+
+    #[test]
+    fn a_malformed_split_is_explained() {
+        for (sound, broken, problem) in [
+            (
+                "name = \"clue B\"\nsignal = \"forward\"",
+                "name = \"clue B\"\nsignal = \"blame\"",
+                "in this order: clue A, blame for guess A, clue B, blame for guess B",
+            ),
+            (
+                "name = \"clue B\"",
+                "name = \"clue B\"\nlength = 3",
+                "can only use single numbers, but “clue B” is a list",
+            ),
+            (
+                "blame_for = \"dial\"",
+                "blame_for = \"clue A\"",
+                "exactly one output, with a blame_for that is dial",
+            ),
+        ] {
+            assert!(TWO_ROADS.contains(sound), "{sound}");
+            let text = TWO_ROADS.replacen(sound, broken, 1);
+            let message = Level::parse("2-07.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
     }
 
     #[test]

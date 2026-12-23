@@ -54,10 +54,11 @@ pub enum PartKind {
     ErrorBackward,
     TotalBackward,
     NeuronBackward,
+    SplitBackward,
 }
 
 impl PartKind {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -74,6 +75,7 @@ impl PartKind {
         Self::ErrorBackward,
         Self::TotalBackward,
         Self::NeuronBackward,
+        Self::SplitBackward,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -98,6 +100,7 @@ impl PartKind {
             Self::ErrorBackward => "error_backward",
             Self::TotalBackward => "total_backward",
             Self::NeuronBackward => "neuron_backward",
+            Self::SplitBackward => "split_backward",
         }
     }
 
@@ -119,6 +122,7 @@ impl PartKind {
             Self::ErrorBackward => "Error, backward",
             Self::TotalBackward => "Total, backward",
             Self::NeuronBackward => "Neuron, backward",
+            Self::SplitBackward => "Split, backward",
         }
     }
 
@@ -141,6 +145,7 @@ impl PartKind {
                 | Self::ErrorBackward
                 | Self::TotalBackward
                 | Self::NeuronBackward
+                | Self::SplitBackward
         )
     }
 
@@ -148,7 +153,7 @@ impl PartKind {
         match self {
             Self::Dial => &[],
             Self::AddBackward => &[Need::Anything],
-            Self::Multiply | Self::Add => &[Need::Anything; 2],
+            Self::Multiply | Self::Add | Self::SplitBackward => &[Need::Anything; 2],
             Self::MultiplyBackward => &[Need::Anything; 3],
             Self::Error | Self::Nudge | Self::Step | Self::ErrorBackward => &[Need::Number; 2],
             Self::SeveralDials => &[Need::Number; 3],
@@ -176,6 +181,7 @@ impl PartKind {
             Self::AddBackward | Self::TotalBackward => &[INCOMING_BLAME],
             Self::MultiplyBackward => &["a", "b", INCOMING_BLAME],
             Self::NeuronBackward => &["clues", INCOMING_BLAME],
+            Self::SplitBackward => &["road A", "road B"],
             Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
         }
     }
@@ -186,6 +192,7 @@ impl PartKind {
             Self::ErrorBackward => &["blame for guess"],
             Self::TotalBackward => &["blame for list"],
             Self::NeuronBackward => &["blame for dials", "blame for start"],
+            Self::SplitBackward => &["blame for value"],
             _ => &[],
         }
     }
@@ -210,7 +217,8 @@ impl PartKind {
             | Self::MultiplyBackward
             | Self::ErrorBackward
             | Self::TotalBackward
-            | Self::NeuronBackward => 0,
+            | Self::NeuronBackward
+            | Self::SplitBackward => 0,
         }
     }
 
@@ -239,7 +247,8 @@ impl PartKind {
             | Self::Total
             | Self::Step
             | Self::TotalBackward
-            | Self::NeuronBackward => &[],
+            | Self::NeuronBackward
+            | Self::SplitBackward => &[],
         }
     }
 
@@ -255,7 +264,8 @@ impl PartKind {
             | Self::AddBackward
             | Self::MultiplyBackward
             | Self::ErrorBackward
-            | Self::NeuronBackward => true,
+            | Self::NeuronBackward
+            | Self::SplitBackward => true,
             Self::Dial | Self::Multiply | Self::Add | Self::Total | Self::TotalBackward => false,
         }
     }
@@ -269,7 +279,11 @@ impl PartKind {
         }
         let each_clue = Some(Shape::List(NEURON_CLUES));
         Ok(match self {
-            Self::Multiply | Self::Add | Self::AddBackward | Self::MultiplyBackward => {
+            Self::Multiply
+            | Self::Add
+            | Self::AddBackward
+            | Self::MultiplyBackward
+            | Self::SplitBackward => {
                 vec![self.shared_shape(arriving)?; self.output_count()]
             }
             Self::Dot => {
@@ -301,7 +315,9 @@ impl PartKind {
         };
         let only = Value::Number(match self {
             Self::Multiply => return vec![times(0, 1)],
-            Self::Add => return vec![inputs[0].place_by_place(&inputs[1], |a, b| a + b)],
+            Self::Add | Self::SplitBackward => {
+                return vec![inputs[0].place_by_place(&inputs[1], |a, b| a + b)];
+            }
             Self::AddBackward => return vec![inputs[0].clone(); 2],
             Self::MultiplyBackward => return vec![times(1, 2), times(0, 2)],
             Self::TotalBackward => return vec![Value::List(vec![numbers[0]; NEURON_CLUES])],
@@ -1038,6 +1054,72 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn split_backward_matches_small_nudges_of_a_list_that_feeds_two_dots() {
+        const NUDGE_SIZE: f64 = 1e-4;
+        let list = Shape::List(NEURON_CLUES);
+        let mut board = Board::default();
+        let shared = board.add_input(Signal::Forward, list);
+        let split = board.add_part(PartKind::SplitBackward);
+        let sum_of_errors = board.add_part(PartKind::Add);
+        let mut inputs = BTreeMap::from([(shared, Value::List(vec![1.5, -2.0, 0.5]))]);
+        for (road, (factors, answer)) in [([2.0, 1.0, -3.0], 4.0), ([-1.0, 0.5, 2.5], -2.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let other = board.add_input(Signal::Forward, list);
+            inputs.insert(other, Value::List(factors.to_vec()));
+            let [
+                guess,
+                wanted,
+                error,
+                first_blame,
+                for_products,
+                product_blame,
+            ] = [
+                PartKind::Dot,
+                PartKind::Dial,
+                PartKind::Error,
+                PartKind::ErrorBackward,
+                PartKind::TotalBackward,
+                PartKind::MultiplyBackward,
+            ]
+            .map(|kind| board.add_part(kind));
+            board.set_dial(wanted, 0, answer);
+            for (source, node, slot) in [
+                (shared, guess, 0),
+                (other, guess, 1),
+                (guess, error, 0),
+                (wanted, error, 1),
+                (error, sum_of_errors, road),
+                (guess, first_blame, 0),
+                (wanted, first_blame, 1),
+                (first_blame, for_products, 0),
+                (shared, product_blame, 0),
+                (other, product_blame, 1),
+                (for_products, product_blame, 2),
+                (product_blame, split, road),
+            ] {
+                board.connect(source, socket(node, slot)).unwrap();
+            }
+        }
+        let blame = board.evaluate(&inputs)[&split.into()].clone();
+        assert_eq!(blame.shape(), list);
+        for (place, blamed) in blame.numbers().iter().enumerate() {
+            let [up, down] = [NUDGE_SIZE, -NUDGE_SIZE].map(|nudge| {
+                let mut nudged = inputs[&shared].numbers().to_vec();
+                nudged[place] += nudge;
+                let mut inputs = inputs.clone();
+                inputs.insert(shared, Value::List(nudged));
+                board.evaluate(&inputs)[&sum_of_errors.into()]
+                    .single()
+                    .unwrap()
+            });
+            let slope = (up - down) / (2.0 * NUDGE_SIZE);
+            assert!((slope - blamed).abs() < 1e-6, "{slope}, {blamed}");
         }
     }
 

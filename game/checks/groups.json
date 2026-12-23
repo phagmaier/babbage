@@ -5,5 +5,6 @@
   "learning": ["check_slope", "check_steps"],
   "blame": ["check_backward_parts"],
   "chain": ["check_chain", "check_reusing_chain"],
+  "roads": ["check_two_roads", "check_reusing_split"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }
