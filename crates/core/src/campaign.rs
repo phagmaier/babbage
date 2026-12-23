@@ -1801,6 +1801,53 @@ mod tests {
     }
 
     #[test]
+    fn passing_the_slopes_challenge_gives_nudge_and_step_and_opens_2_3() {
+        const SLOPES: usize = 0;
+        const DOWNHILL: usize = 1;
+        const STEP_SIZE: usize = 2;
+        const PASS_IT_ON: usize = 3;
+        let folder = TempDir::new().unwrap();
+        let files = [
+            ("2-01.toml", include_str!("../../../game/levels/2-01.toml")),
+            ("2-02.toml", include_str!("../../../game/levels/2-02.toml")),
+            ("2-03.toml", include_str!("../../../game/levels/2-03.toml")),
+            (
+                "skip-2-01-and-2-02.toml",
+                include_str!("../../../game/levels/skip-2-01-and-2-02.toml"),
+            ),
+        ];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        assert_eq!(open_stages(&campaign), [SLOPES, DOWNHILL]);
+
+        let mut board = campaign.board(SLOPES).0;
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let output = board.outputs().next().unwrap();
+        let node = board.add_part(PartKind::SeveralDials);
+        for (slot, (input, weight)) in inputs.into_iter().zip([1.0, 3.0, -3.0]).enumerate() {
+            board.connect(input, Socket { node, slot }).unwrap();
+            board.turn_dial(node, slot, weight);
+        }
+        let end = Socket {
+            node: output,
+            slot: 0,
+        };
+        board.connect(node, end).unwrap();
+        let report = campaign.test(SLOPES, &board, &[]).unwrap();
+        assert_eq!(report.missed, []);
+
+        let skipped_parts = [PartKind::Nudge, PartKind::Step];
+        assert_eq!(campaign.parts_for(PASS_IT_ON), skipped_parts);
+        assert_eq!(campaign.next_open_level(SLOPES), Some(PASS_IT_ON));
+        assert_eq!(
+            open_stages(&campaign),
+            [SLOPES, DOWNHILL, STEP_SIZE, PASS_IT_ON]
+        );
+        for level in [DOWNHILL, STEP_SIZE] {
+            assert!(campaign.is_skipped(level) && !campaign.is_solved(level));
+        }
+    }
+
+    #[test]
     fn a_level_before_a_skip_challenge_leads_to_the_level_after_it() {
         let folder = TempDir::new().unwrap();
         let files = [

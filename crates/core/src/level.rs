@@ -66,17 +66,28 @@ enum Task {
     Build(Vec<PartKind>),
     BackwardSide(Vec<Blamed>),
     MatchPattern(Pattern),
-    Tune { answers: Vec<f64>, error_limit: f64 },
-    Descend { steps: usize, label: String },
+    Tune {
+        answers: Vec<f64>,
+        error_limit: f64,
+    },
+    Descend {
+        steps: usize,
+        label: String,
+        hides_slope: bool,
+    },
 }
 
 impl Task {
     fn readings(&self, curve: &Curve, setting: f64) -> Vec<Value> {
+        let errors = curve.errors_around_nudge(setting);
         match self {
+            Self::Descend {
+                hides_slope: true, ..
+            } => [&[Value::Number(setting)], &errors[..]].concat(),
             Self::Descend { .. } => [setting, curve.slope_at(setting)]
                 .map(Value::Number)
                 .to_vec(),
-            _ => curve.errors_around_nudge(setting).to_vec(),
+            _ => errors.to_vec(),
         }
     }
 
@@ -1101,6 +1112,8 @@ struct MapEntry {
 struct CurveEntry {
     answers: Vec<f64>,
     steps: Option<usize>,
+    #[serde(default)]
+    hides_slope: bool,
 }
 
 struct Puzzle {
@@ -1276,15 +1289,27 @@ impl LevelFile {
         if self.outputs.len() != 1 {
             return Err("a curve needs exactly one output".to_owned());
         }
+        if entry.hides_slope && entry.steps.is_none() {
+            return Err("hides_slope needs a number of steps".to_owned());
+        }
         let curve = Curve::read(entry.answers)?;
         let (task, inputs) = match (entry.steps, &self.builds) {
             (Some(0), _) => return Err("the curve needs at least 1 step".to_owned()),
             (Some(steps), None) => {
-                let inputs = PartKind::Step.input_names().iter().copied().map(any_number);
-                let inputs: Vec<Input> = inputs.collect();
+                let for_step = PartKind::Step.input_names();
+                let names = if entry.hides_slope {
+                    [&for_step[..1], PartKind::Nudge.input_names()].concat()
+                } else {
+                    for_step.to_vec()
+                };
+                let inputs: Vec<Input> = names.into_iter().map(any_number).collect();
                 check_forward_only("a curve", &inputs, &self.outputs)?;
-                let label = format!("after {steps} steps");
-                (Task::Descend { steps, label }, inputs)
+                let task = Task::Descend {
+                    steps,
+                    label: format!("after {steps} steps"),
+                    hides_slope: entry.hides_slope,
+                };
+                (task, inputs)
             }
             (None, Some(parts)) if *parts == [PartKind::Nudge.name()] => {
                 let inputs = PartKind::Nudge
@@ -1739,6 +1764,7 @@ mod tests {
     const TUNE_IT_BY_HAND: &str = include_str!("../../../game/levels/1-07.toml");
     const WHICH_WAY_IS_DOWN: &str = include_str!("../../../game/levels/2-01.toml");
     const HOW_BIG_A_STEP: &str = include_str!("../../../game/levels/2-02.toml");
+    const SLOPES_AND_STEPS: &str = include_str!("../../../game/levels/skip-2-01-and-2-02.toml");
     const PASS_IT_ON: &str = include_str!("../../../game/levels/2-03.toml");
     const WHERE_BLAME_BEGINS: &str = include_str!("../../../game/levels/2-05.toml");
     const THE_CHAIN: &str = include_str!("../../../game/levels/2-06.toml");
@@ -3009,11 +3035,17 @@ mod tests {
         assert!(message.contains("Neuron takes a list of 3"), "{message}");
     }
 
-    fn combination_of_inputs(level: &Level, weights: [f64; 2]) -> Board {
+    fn combination_of_inputs<const INPUTS: usize>(level: &Level, weights: [f64; INPUTS]) -> Board {
         let mut board = level.empty_board();
         let inputs: Vec<NodeId> = board.inputs().collect();
-        let [first, second] = [0, 1].map(|index| scaled(&mut board, inputs[index], weights[index]));
-        let sum = combine(&mut board, PartKind::Add, [first, second]);
+        let sum = inputs
+            .into_iter()
+            .zip(weights)
+            .map(|(input, weight)| scaled(&mut board, input, weight))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .reduce(|sum, term| combine(&mut board, PartKind::Add, [sum, term]))
+            .unwrap();
         deliver(&mut board, sum, 0);
         board
     }
@@ -3176,6 +3208,58 @@ mod tests {
         );
     }
 
+    fn step_after_nudge(level: &Level, step_size: f64) -> Board {
+        let mut board = level.empty_board();
+        let [setting, error, nudged_error] = board.inputs().collect::<Vec<_>>().try_into().unwrap();
+        let slope = combine(&mut board, PartKind::Nudge, [error, nudged_error]);
+        let next = combine(&mut board, PartKind::Step, [setting, slope]);
+        board.turn_dial(next, 0, step_size);
+        deliver(&mut board, next, 0);
+        board
+    }
+
+    #[test]
+    fn the_slopes_challenge_takes_a_nudge_and_a_step_on_one_board() {
+        let level = Level::parse("skip-2-01-and-2-02.toml", SLOPES_AND_STEPS).unwrap();
+        assert_eq!(
+            level.case_text(0),
+            "setting\u{a0}5, error\u{a0}66, nudged error\u{a0}67.61"
+        );
+        for step_size in [0.2, 0.3, 0.5, 0.7] {
+            let per_nudge = step_size / NUDGE;
+            let weights = [1.0, per_nudge, -per_nudge];
+            let wired = combination_of_inputs(&level, weights);
+            let fast = step_after_nudge(&level, step_size);
+            let several = with_one_part(&level, PartKind::SeveralDials, &weights);
+            for board in [&wired, &fast, &several] {
+                assert_eq!(level.test(board).missed, [], "{step_size}");
+            }
+            let praise = level.test(&several).message;
+            assert!(praise.contains("fewest parts possible: 1"), "{praise}");
+        }
+    }
+
+    #[test]
+    fn half_of_the_slopes_challenge_is_not_enough() {
+        let level = Level::parse("skip-2-01-and-2-02.toml", SLOPES_AND_STEPS).unwrap();
+        let explanations = [
+            ([0.0, -10.0, 10.0], "Your first step turned it up."),
+            (
+                [1.0, 0.3, -0.3],
+                "The steps go the right way but are too small to get there in time.",
+            ),
+            (
+                [1.0, -3.0, 3.0],
+                "The slope there is 16.1, so the error falls when the dial goes down. \
+                 Your first step turned it up.",
+            ),
+        ];
+        for (weights, explanation) in explanations {
+            let message = level.test(&combination_of_inputs(&level, weights)).message;
+            assert!(message.contains(explanation), "{message}");
+        }
+    }
+
     #[test]
     fn a_malformed_curve_is_explained() {
         let breakages = [
@@ -3190,6 +3274,11 @@ mod tests {
                 "steps = 10",
                 "",
                 "builds = [\"nudge\"] or a number of steps",
+            ),
+            (
+                "steps = 10",
+                "hides_slope = true",
+                "hides_slope needs a number of steps",
             ),
             ("setting = 9", "setting = 90", "case 2 has a setting out of"),
             ("setting = 9", "dial = 9", "case 2 gives a value for “dial”"),

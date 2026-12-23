@@ -1,0 +1,29 @@
+title = "Slopes and steps"
+story = [
+  "This challenge is for players who already know slopes and learning rates. Pass it to get the parts from 2.1 and 2.2 and go straight to 2.3. If those words are new to you, play 2.1 and 2.2 instead. They teach both from the start.",
+  "Babbage guesses tonight’s temperature, and its guess is always the setting of its one dial. The curve shows the average error for every setting, but Babbage can’t see it. It only knows the setting, the error there, and the nudged error: the error after turning the dial up by 0.1.",
+  "Babbage uses your board for ten steps in a row, and the curve shows where each one lands.",
+]
+goal = "Work out the dial’s next setting from its setting now, the error, and the nudged error. Ten steps have to end close to the bottom, wherever they start."
+hints = [
+  "In case 1, does the nudge make the error go up or down? So which way should the dial turn?",
+  "The change from the error to the nudged error is for a turn of 0.1. The slope is for a turn of 1, so it is 10 times as big. The next setting is setting − step size × slope. If the steps creep along the curve, make the step size bigger. If they jump from side to side, make it smaller.",
+  "In case 1 the error goes from 66 to 67.61. The change is 1.61, so the slope is 16.1. With a step size of 0.3, the dial has to turn down by 0.3 × 16.1 = 4.83. From 5 that takes it to 0.17, which is a lot closer to the bottom at −3.",
+]
+parts = []
+fewest_parts = 1
+unlocks = []
+
+cases = [
+  { setting = 5 },
+  { setting = -9 },
+  { setting = -1 },
+]
+
+[curve]
+answers = [-5, -3, -3, -1]
+steps = 10
+hides_slope = true
+
+[[outputs]]
+name = "next setting"

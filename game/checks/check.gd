@@ -620,6 +620,55 @@ func check_steps() -> void:
 	expect("a Nudge measures ten times the change", nudge.value_labels[0].text, "−139")
 
 
+func check_slopes_challenge() -> void:
+	await start_game(write_levels(levels_with_slopes_challenge()), new_save_path())
+	expect("the slopes challenge says what it skips", main.map.cards[0].text,
+		"Skip challenge: Slopes and steps\nOptional: skips 2.1 and 2.2")
+	expect("every card is as tall as its neighbors", main.map.cards.map(
+		func(shown: LevelCard) -> float: return shown.size.y
+	), [LevelCard.EXTENT.y, LevelCard.EXTENT.y, LevelCard.EXTENT.y, LevelCard.EXTENT.y])
+	await picture("slopes-challenge-map")
+	await choose_level(0)
+	expect("the challenge gives the errors and no slope", card(0).text,
+		"Case 1\nsetting\u00a05, error\u00a066, nudged error\u00a067.61\nbottom −3\nafter 10 steps –")
+	var plot := level.curve.plot
+	expect("the marker starts at the challenge's case 1", plot.marker, Vector2(5, 66))
+	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var several := add_with_mouse(titles.find("Several dials"))
+	for slot in 3:
+		drag_wire(input_view(slot), several.input_ports[slot])
+	drag_wire(several, output_view(0).input_ports[0])
+	type_dials(several, ["1", "0.3", "-0.3"])
+	player.click(player.center(level.run_button))
+	expect("a change that was never turned into a slope crawls", level.message.text.contains(
+		"too small to get there"), true)
+	type_dials(several, ["1", "3", "-3"])
+	expect("the board turns two errors into the next setting", output_view(0).value_labels[0].text, "0.17")
+	expect("the challenge shows ten steps on the curve", plot.steps.size(), 11)
+	player.click(player.center(level.run_button))
+	expect("the slopes challenge gives both parts", level.message.text.ends_with(
+		"Nudge is now in your toolbox. Step is now in your toolbox."), true)
+	await picture("slopes-challenge-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the slopes challenge fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("the challenge's whole curve is in view", main.get_global_rect().encloses(
+		level.curve.get_global_rect()), true)
+	expect("the challenge's text keeps some room", level.brief.size.y > 200, true)
+	await picture("slopes-challenge-small")
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("the slopes challenge leads to 2.3", level.title.text, "2.3 Pass it on")
+	expect("2.3 offers the skipped parts", board.part_buttons.get_children().map(
+		func(button: Button) -> String: return button.text
+	), ["Nudge", "Step"])
+	player.click(player.center(level.map_button))
+	await process_frame
+	await process_frame
+	expect("2.1 and 2.2 stay playable", main.map.cards.map(
+		func(shown: LevelCard) -> String: return shown.text.get_slice("\n", 1)
+	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Ready to play"])
+
+
 func check_backward_parts() -> void:
 	await start_game(write_levels(levels_with_blame()), new_save_path())
 	await choose_level(0)
@@ -1923,6 +1972,18 @@ func levels_with_curves() -> Dictionary[String, String]:
 		texts["1-0%d.toml" % (texts.size() + 1)] = text.replace(
 			"parts = []", 'parts = ["dial", "multiply", "add"]'
 		)
+	return texts
+
+
+func levels_with_slopes_challenge() -> Dictionary[String, String]:
+	var texts: Dictionary[String, String] = {}
+	for file_name: String in ["2-01.toml", "2-02.toml", "2-03.toml"]:
+		texts[file_name] = FileAccess.get_file_as_string("res://levels/" + file_name)
+	var challenge := "skip-2-01-and-2-02.toml"
+	texts[challenge] = FileAccess.get_file_as_string("res://levels/" + challenge).replace(
+		"parts = []",
+		'parts = ["dial", "multiply", "add", "error", "average_error", "several_dials", "total", "dot", "neuron"]'
+	)
 	return texts
 
 

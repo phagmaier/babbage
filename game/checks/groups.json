@@ -3,6 +3,7 @@
   "parts": ["check_building_error", "check_reusing_error", "check_several_dials", "check_bundles", "check_unseen_case"],
   "tuning": ["check_skip_challenge", "check_tuning", "check_ending", "check_solving"],
   "learning": ["check_slope", "check_steps"],
+  "slopes": ["check_slopes_challenge"],
   "blame": ["check_backward_parts"],
   "chain": ["check_chain", "check_reusing_chain"],
   "roads": ["check_two_roads", "check_reusing_split"],
