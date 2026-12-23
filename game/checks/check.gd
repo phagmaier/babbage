@@ -1255,6 +1255,16 @@ func check_training_by_keyboard() -> void:
 	expect("the way to train again is focused", root.gui_get_focus_owner(), level.run_button)
 	expect("the button offers to train again", level.run_button.text, "Train")
 
+	player.press(KEY_ENTER)
+	await wait_for_round(3)
+	player.press(KEY_ENTER)
+	expect("the progress says it is paused", level.training_panel.progress.text.ends_with(", paused"), true)
+	player.press(KEY_TAB)
+	player.press(KEY_ENTER)
+	expect("a paused training that is stopped is no longer paused", [
+		level.training_panel.is_training(), level.training_panel.progress.text.ends_with(" of 500")
+	], [false, true])
+
 
 func open_training() -> void:
 	Engine.time_scale = 1.0

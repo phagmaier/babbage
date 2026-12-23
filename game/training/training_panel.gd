@@ -70,7 +70,7 @@ func begin(new_training: Training) -> void:
 
 func toggle_pause() -> void:
 	set_process(is_paused())
-	show_progress()
+	show_progress(", paused" if is_paused() else "")
 	if is_paused():
 		save_due.emit()
 
@@ -110,7 +110,5 @@ func show_errors(rounds_across: int) -> void:
 	show_progress()
 
 
-func show_progress() -> void:
-	progress.text = "Round %d of %d%s" % [
-		training.rounds_done(), training.rounds(), ", paused" if is_paused() else ""
-	]
+func show_progress(note := "") -> void:
+	progress.text = "Round %d of %d%s" % [training.rounds_done(), training.rounds(), note]
