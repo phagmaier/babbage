@@ -105,8 +105,41 @@ impl Campaign {
 
     #[func]
     fn places(&self, index: u32) -> PackedVector2Array {
-        let (_, places) = self.contents.board(index as usize);
-        places.iter().map(|(x, y)| Vector2::new(*x, *y)).collect()
+        vectors(&self.contents.board(index as usize).1)
+    }
+
+    #[func]
+    fn look_inside(&self, board: Gd<Board>, part: u32) -> Gd<Inside> {
+        let board = board.bind();
+        let attempt = self
+            .contents
+            .look_inside(&board.wiring, &board.values, NodeId(part));
+        Gd::from_object(match attempt {
+            Ok(inside) => {
+                let mut shown = Board {
+                    wiring: inside.board,
+                    inputs: inside.inputs,
+                    values: BTreeMap::new(),
+                };
+                shown.settle();
+                Inside {
+                    refusal: GString::new(),
+                    caption: inside.caption.as_str().into(),
+                    level: Some(Gd::from_object(Level {
+                        contents: inside.level,
+                    })),
+                    board: Some(Gd::from_object(shown)),
+                    places: vectors(&inside.places),
+                }
+            }
+            Err(refusal) => Inside {
+                refusal: refusal.as_str().into(),
+                caption: GString::new(),
+                level: None,
+                board: None,
+                places: PackedVector2Array::new(),
+            },
+        })
     }
 
     #[func]
@@ -204,9 +237,12 @@ impl Level {
         self.contents
             .comparison(wiring, case as usize)
             .map_or_else(GString::new, |comparison| {
-                let guess = value_text(comparison.guess);
-                let answer = number_text(comparison.answer);
-                format!("answer {answer}\nguess {guess}").as_str().into()
+                let wanted = number_text(comparison.wanted);
+                let actual = value_text(comparison.actual);
+                let (wanted_name, output) = (comparison.wanted_name, comparison.output);
+                format!("{wanted_name} {wanted}\n{output} {actual}")
+                    .as_str()
+                    .into()
             })
     }
 
@@ -216,6 +252,21 @@ impl Level {
         board.inputs = self.contents.values_on(&board.wiring, case as usize);
         board.settle();
     }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct Inside {
+    #[var(no_set)]
+    refusal: GString,
+    #[var(no_set)]
+    caption: GString,
+    #[var(no_set)]
+    level: Option<Gd<Level>>,
+    #[var(no_set)]
+    board: Option<Gd<Board>>,
+    #[var(no_set)]
+    places: PackedVector2Array,
 }
 
 #[derive(GodotClass)]
@@ -267,10 +318,18 @@ impl Board {
 
     #[func]
     fn title_of(&self, part: u32) -> GString {
-        self.wiring
-            .parts()
-            .find(|(node, _)| node.0 == part)
-            .map_or_else(GString::new, |(_, kind)| kind.title().into())
+        self.kind(part)
+            .map_or_else(GString::new, |kind| kind.title().into())
+    }
+
+    #[func]
+    fn is_built_by_player(&self, part: u32) -> bool {
+        self.kind(part).is_some_and(PartKind::is_built_by_player)
+    }
+
+    #[func]
+    fn input_names(&self, part: u32) -> PackedStringArray {
+        texts(self.kind(part).map_or(&[][..], PartKind::input_names))
     }
 
     #[func]
@@ -279,23 +338,29 @@ impl Board {
     }
 
     #[func]
-    fn is_dial(&self, part: u32) -> bool {
-        self.dial_setting(part).is_some()
+    fn dial_count(&self, part: u32) -> u32 {
+        self.wiring.dial_settings(NodeId(part)).len() as u32
     }
 
     #[func]
-    fn setting_of(&self, dial: u32) -> f64 {
-        self.dial_setting(dial).unwrap_or_default()
+    fn setting_of(&self, part: u32, dial: u32) -> f64 {
+        let settings = self.wiring.dial_settings(NodeId(part));
+        settings.get(dial as usize).copied().unwrap_or_default()
     }
 
     #[func]
-    fn turn_dial(&mut self, dial: u32, towards: f64) {
-        self.wiring.turn_dial(NodeId(dial), towards);
+    fn setting_text(&self, part: u32, dial: u32) -> GString {
+        number_text(self.setting_of(part, dial)).as_str().into()
+    }
+
+    #[func]
+    fn turn_dial(&mut self, part: u32, dial: u32, towards: f64) {
+        self.wiring.turn_dial(NodeId(part), dial as usize, towards);
         self.settle();
     }
 
     #[func]
-    fn type_dial(&mut self, dial: u32, text: GString) -> GString {
+    fn type_dial(&mut self, part: u32, dial: u32, text: GString) -> GString {
         let Some(setting) = typed_number(&text.to_string()) else {
             return "A dial needs a number, such as 2.5.".into();
         };
@@ -305,7 +370,7 @@ impl Board {
                 .as_str()
                 .into();
         }
-        self.turn_dial(dial, setting);
+        self.turn_dial(part, dial, setting);
         GString::new()
     }
 
@@ -360,8 +425,8 @@ impl Board {
             .into()
     }
 
-    fn dial_setting(&self, part: u32) -> Option<f64> {
-        self.wiring.dial_setting(NodeId(part))
+    fn kind(&self, part: u32) -> Option<PartKind> {
+        self.wiring.kind(NodeId(part))
     }
 
     fn settle(&mut self) {
@@ -394,6 +459,10 @@ fn strings(lines: &PackedStringArray) -> Vec<String> {
 fn pairs(places: &PackedVector2Array) -> Vec<Place> {
     let places = places.as_slice().iter();
     places.map(|place| (place.x, place.y)).collect()
+}
+
+fn vectors(places: &[Place]) -> PackedVector2Array {
+    places.iter().map(|(x, y)| Vector2::new(*x, *y)).collect()
 }
 
 fn part_kind(name: &GString) -> Option<PartKind> {

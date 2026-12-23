@@ -10,6 +10,7 @@ const TITLE := &"TitleLabel"
 const GOAL := &"GoalLabel"
 const HEADING := &"HeadingLabel"
 const PRIMARY_BUTTON := &"PrimaryButton"
+const SMALL_BUTTON := &"SmallButton"
 const CASE_CARD := &"CaseCard"
 const PASSED_CASE := &"PassedCase"
 const MISSED_CASE := &"MissedCase"
@@ -32,6 +33,7 @@ static func build() -> Theme:
 	add_dial_field(theme)
 	add_buttons(theme)
 	add_primary_button(theme)
+	add_small_button(theme)
 	add_case_card(theme, CASE_CARD, Palette.TEXT, Palette.LINE)
 	add_case_card(theme, PASSED_CASE, Palette.PASS, Palette.PASS)
 	add_case_card(theme, MISSED_CASE, Palette.FAIL, Palette.FAIL)
@@ -83,6 +85,16 @@ static func add_primary_button(theme: Theme) -> void:
 	theme.set_stylebox(&"normal", PRIMARY_BUTTON, button_box(Palette.TEXT, Palette.TEXT, 1))
 	theme.set_stylebox(&"hover", PRIMARY_BUTTON, button_box(Color.WHITE, Color.WHITE, 1))
 	theme.set_stylebox(&"pressed", PRIMARY_BUTTON, button_box(Palette.MUTED, Palette.MUTED, 1))
+
+
+static func add_small_button(theme: Theme) -> void:
+	theme.set_type_variation(SMALL_BUTTON, &"Button")
+	theme.set_font_size(&"font_size", SMALL_BUTTON, 14)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed"]:
+		var style: StyleBoxFlat = theme.get_stylebox(state, &"Button").duplicate()
+		style.set_content_margin_all(2)
+		theme.set_stylebox(state, SMALL_BUTTON, style)
+	theme.set_stylebox(&"focus", SMALL_BUTTON, box(Color.TRANSPARENT, Palette.TEXT, 2))
 
 
 static func add_case_card(theme: Theme, variation: StringName, text: Color, edge: Color) -> void:

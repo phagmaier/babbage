@@ -4,6 +4,7 @@ extends HBoxContainer
 signal left
 signal level_requested(index: int)
 
+const BOARD_SCENE := preload("res://board/board.tscn")
 const NO_CASE := -1
 const FIRST_HINT := "Show a hint"
 const NEXT_HINT := "Show the next hint"
@@ -14,6 +15,8 @@ var index: int
 var level: Level
 var extra_card: CaseCard
 var case_group := ButtonGroup.new()
+var opened_part: BuiltView
+var opened_board: BoardView
 
 @onready var brief: Brief = %Brief
 @onready var map_button: Button = %MapButton
@@ -29,6 +32,9 @@ var case_group := ButtonGroup.new()
 @onready var message: Label = %Message
 @onready var run_button: Button = %RunButton
 @onready var next_button: Button = %NextButton
+@onready var inside: VBoxContainer = %Inside
+@onready var inside_caption: Label = %InsideCaption
+@onready var close_button: Button = %CloseInside
 @onready var problem: Label = %Problem
 
 
@@ -43,6 +49,8 @@ func _ready() -> void:
 	board_view.changed.connect(forget_results)
 	board_view.changed.connect(compare_guesses)
 	board_view.settled.connect(keep_board)
+	board_view.opening_requested.connect(look_inside)
+	close_button.pressed.connect(close_inside)
 
 
 func open(for_campaign: Campaign, at_index: int) -> void:
@@ -81,6 +89,8 @@ func start() -> void:
 func start_over() -> void:
 	campaign.reset_level(index)
 	if campaign.save_problem():
+		if opened_board:
+			close_inside()
 		board_view.say(campaign.save_problem())
 	else:
 		level_requested.emit(index)
@@ -89,6 +99,39 @@ func start_over() -> void:
 func keep_board() -> void:
 	campaign.keep_board(index, board_view.board, board_view.places())
 	board_view.say(campaign.save_problem())
+
+
+func look_inside(part: BuiltView) -> void:
+	board_view.drop_wire()
+	var contents := campaign.look_inside(board_view.board, part.node_id)
+	if contents.refusal:
+		board_view.say(contents.refusal)
+		return
+	var hide_focus := not part.open_button.has_focus(true)
+	opened_part = part
+	opened_board = BOARD_SCENE.instantiate()
+	opened_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inside.add_child(opened_board)
+	opened_board.open_for_looking(contents.level, contents.board, contents.places)
+	inside_caption.text = contents.caption
+	work.hide()
+	inside.show()
+	close_button.grab_focus(hide_focus)
+
+
+func close_inside() -> void:
+	var hide_focus := not close_button.has_focus(true)
+	inside.hide()
+	opened_board.queue_free()
+	opened_board = null
+	work.show()
+	opened_part.open_button.grab_focus(hide_focus)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if opened_board and event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		close_inside()
 
 
 func offer_next_level() -> void:

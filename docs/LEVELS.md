@@ -13,7 +13,7 @@ Babbage is silent. Ends with a machine tuned by hand, slowly enough that the pla
 | 1.1 One dial | Turn a dial until input × dial matches the examples | Weight | Dial, Multiply |
 | 1.2 A head start | Match examples that don't start at zero | Bias | Add |
 | 1.3 How wrong? | Build a part that turns a guess and an answer into one error number | Squared error, and why plain differences cancel out | Error |
-| 1.4 The whole pile | Score the machine on every example at once | Average loss over data | Average |
+| 1.4 The whole pile | Score the machine on every example at once | Average loss over data | Average error |
 | 1.5 More clues | Predict from three inputs, each with its own dial | Weighted sum | Several dials |
 | 1.6 Bundles | Do the same with wires that carry lists | Vectors, dot product | Dot, Neuron |
 | 1.7 Tune it by hand | Get the error of a many-dial machine below a limit | Why hand tuning doesn't scale | Chapter machine |

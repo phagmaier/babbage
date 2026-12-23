@@ -1,0 +1,47 @@
+title = "More clues"
+story = [
+  "Most guesses need more than one clue. A gardener wants to know how many kilograms of tomatoes to expect. Babbage gets the hours of sun each day, the liters of water each day, and the number of snails.",
+  "Some clues matter more than others, so each one gets its own dial. A clue that makes the answer smaller needs a dial below 0.",
+  "Multiplying each clue by its own dial and adding up the results is called a weighted sum.",
+]
+goal = "Give each clue its own dial and add up the results. Then turn the dials until the guess matches the answer in every case."
+hints = [
+  "In case 1 there is no water and there are no snails. What does the answer there tell you about the sun’s dial?",
+  "Each clue adds clue × its dial to the guess. Case 2 has the same sun as case 1 but also 10 liters of water, so the change in the answer comes from the water alone. Case 3 does the same for the snails.",
+  "Wire each clue and a Dial of its own into a Multiply. Add the first two results, then use a second Add for the third, and wire it to “guess”. In case 1, 4 × dial = 6, so set the sun’s dial to 1.5. In case 2, 10 liters raise the answer by 7, so set the water’s dial to 0.7. In case 3, 10 snails lower it by 4, so set theirs to −0.4.",
+]
+parts = []
+fewest_parts = 8
+unlocks = ["several_dials"]
+
+cases = [
+  { sun = 4, water = 0, snails = 0 },
+  { sun = 4, water = 10, snails = 0 },
+  { sun = 4, water = 0, snails = 10 },
+  { sun = 6, water = 4, snails = 5 },
+]
+
+[pattern]
+weights = { sun = 1.5, water = 0.7, snails = -0.4 }
+start = 0
+
+[[inputs]]
+name = "sun"
+signal = "forward"
+lowest = 3
+highest = 12
+
+[[inputs]]
+name = "water"
+signal = "forward"
+lowest = 0
+highest = 15
+
+[[inputs]]
+name = "snails"
+signal = "forward"
+lowest = 0
+highest = 10
+
+[[outputs]]
+name = "guess"

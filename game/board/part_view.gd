@@ -5,6 +5,8 @@ signal grabbed(part: PartView)
 signal moved(part: PartView)
 signal settled(part: PartView)
 signal removal_requested(part: PartView)
+signal turned(part: PartView, dial: int, towards: float)
+signal typed(part: PartView, dial: int, text: String)
 
 const EXTENT := Vector2(144, 84)
 const KEYBOARD_STEP := 24.0
@@ -23,6 +25,7 @@ var remove_button := Button.new()
 var grab_offset := Vector2.ZERO
 var is_grabbed := false
 var home := Vector2.ZERO
+var dials: Array[DialControl] = []
 
 
 static func create(id: int, part_title: String, input_count: int) -> PartView:
@@ -32,9 +35,7 @@ static func create(id: int, part_title: String, input_count: int) -> PartView:
 
 
 func build(id: int, part_title: String, input_count: int) -> void:
-	prepare(id, part_title, EXTENT, GameTheme.PART_PANEL)
-	focus_mode = Control.FOCUS_ALL
-	mouse_default_cursor_shape = Control.CURSOR_MOVE
+	prepare_part(id, part_title, EXTENT)
 	title_label.position = Vector2(TITLE_LEFT, 8)
 	value_label.position = Vector2(TITLE_LEFT, 44)
 	for slot in input_count:
@@ -46,12 +47,35 @@ func build(id: int, part_title: String, input_count: int) -> void:
 	add_remove_button()
 
 
+func prepare_part(id: int, part_title: String, extent: Vector2) -> void:
+	prepare(id, part_title, extent, GameTheme.PART_PANEL)
+	focus_mode = Control.FOCUS_ALL
+	mouse_default_cursor_shape = Control.CURSOR_MOVE
+
+
+func add_dial(at: Vector2) -> void:
+	var dial := DialControl.new()
+	var index := dials.size()
+	dial.position = at
+	dial.held.connect(func() -> void: grabbed.emit(self))
+	dial.turned.connect(func(towards: float) -> void: turned.emit(self, index, towards))
+	dial.typed.connect(func(text: String) -> void: typed.emit(self, index, text))
+	dial.settled.connect(func() -> void: settled.emit(self))
+	add_child(dial)
+	move_child(dial, index)
+	dials.append(dial)
+
+
+func hide_buttons() -> void:
+	remove_button.hide()
+
+
 func add_remove_button() -> void:
 	remove_button.accessibility_name = "Remove %s" % title
 	remove_button.tooltip_text = "Remove"
 	remove_button.flat = true
 	remove_button.size = Vector2(26, 26)
-	remove_button.position = Vector2(EXTENT.x - 30, 4)
+	remove_button.position = Vector2(size.x - 30, 4)
 	remove_button.draw.connect(draw_cross)
 	remove_button.pressed.connect(func() -> void: removal_requested.emit(self))
 	add_child(remove_button)
@@ -76,7 +100,7 @@ func fit_to_board() -> void:
 
 
 func within_board(at: Vector2) -> Vector2:
-	var room: Vector2 = get_parent_control().size - EXTENT - MARGIN
+	var room: Vector2 = get_parent_control().size - size - MARGIN
 	return at.min(room).max(MARGIN)
 
 

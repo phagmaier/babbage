@@ -4,21 +4,15 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-008
-- Last done: BAB-007
+- Next: BAB-009
+- Last done: BAB-008
 
 M1 is done and M2 is detailed. Later milestones are outlined, because what M2 shows about the board and the difficulty will change them.
 
 ## M2: Chapter 1 playable from start to finish
 
-- [ ] BAB-008: Play levels 1.3 to 1.5
-  - Spec: LEVELS.md 1.3 to 1.5
-  - Note: 2.4 opens after the last level before it, so it locks again until 1.5 is solved. List what each new level gives in its `unlocks`.
-  - Files: `crates/core/`, `game/levels/`
-  - Done when: the player builds Error, Average, and a three-input weighted sum; an Error part that lets positive and negative misses cancel fails with a case that shows it; the solved Error part is reused in 1.4 and can be opened to show the player's own wiring.
-
 - [ ] BAB-009: Send lists along wires in level 1.6
-  - Spec: LEVELS.md 1.6, Reusing parts · Depends on: BAB-008
+  - Spec: LEVELS.md 1.6, Reusing parts
   - Files: `crates/core/`, `game/board/`, `game/levels/`
   - Done when: list wires look different from single-number wires and show their length; connecting mismatched lengths is refused with both lengths named; the player builds Dot and Neuron; a test shows fast equivalents match the wired versions on generated inputs.
 

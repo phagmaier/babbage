@@ -24,10 +24,20 @@ pub enum PartKind {
     Dial,
     Multiply,
     Add,
+    Error,
+    AverageError,
+    SeveralDials,
 }
 
 impl PartKind {
-    const ALL: [Self; 3] = [Self::Dial, Self::Multiply, Self::Add];
+    const ALL: [Self; 6] = [
+        Self::Dial,
+        Self::Multiply,
+        Self::Add,
+        Self::Error,
+        Self::AverageError,
+        Self::SeveralDials,
+    ];
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
@@ -38,6 +48,9 @@ impl PartKind {
             Self::Dial => "dial",
             Self::Multiply => "multiply",
             Self::Add => "add",
+            Self::Error => "error",
+            Self::AverageError => "average_error",
+            Self::SeveralDials => "several_dials",
         }
     }
 
@@ -46,23 +59,68 @@ impl PartKind {
             Self::Dial => "Dial",
             Self::Multiply => "Multiply ×",
             Self::Add => "Add +",
+            Self::Error => "Error",
+            Self::AverageError => "Average error",
+            Self::SeveralDials => "Several dials",
         }
     }
 
     pub fn input_count(self) -> usize {
         match self {
             Self::Dial => 0,
-            Self::Multiply | Self::Add => 2,
+            Self::Multiply | Self::Add | Self::Error => 2,
+            Self::SeveralDials => 3,
+            Self::AverageError => 4,
         }
     }
 
-    pub fn output(self, values: &[f64]) -> f64 {
+    pub fn input_names(self) -> &'static [&'static str] {
         match self {
-            Self::Dial => values[0],
-            Self::Multiply => values.iter().product(),
-            Self::Add => values.iter().sum(),
+            Self::Error => &["guess", "answer"],
+            Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
+            Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials => &[],
         }
     }
+
+    pub fn dial_count(self) -> usize {
+        match self {
+            Self::Dial => 1,
+            Self::SeveralDials => 3,
+            Self::Multiply | Self::Add | Self::Error | Self::AverageError => 0,
+        }
+    }
+
+    pub fn is_built_by_player(self) -> bool {
+        match self {
+            Self::Error | Self::AverageError | Self::SeveralDials => true,
+            Self::Dial | Self::Multiply | Self::Add => false,
+        }
+    }
+
+    pub fn output(self, inputs: &[f64], dials: &[f64]) -> f64 {
+        match self {
+            Self::Dial => dials[0],
+            Self::Multiply => inputs.iter().product(),
+            Self::Add => inputs.iter().sum(),
+            Self::Error => squared_error(inputs[0], inputs[1]),
+            Self::AverageError => {
+                let (examples, _) = inputs.as_chunks::<2>();
+                let errors = examples
+                    .iter()
+                    .map(|[guess, answer]| squared_error(*guess, *answer));
+                errors.sum::<f64>() / examples.len() as f64
+            }
+            Self::SeveralDials => inputs
+                .iter()
+                .zip(dials)
+                .map(|(clue, dial)| clue * dial)
+                .sum(),
+        }
+    }
+}
+
+fn squared_error(guess: f64, answer: f64) -> f64 {
+    (guess - answer).powi(2)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,7 +163,7 @@ impl Node {
 pub struct Board {
     nodes: BTreeMap<NodeId, Node>,
     wires: BTreeMap<Socket, NodeId>,
-    dial_settings: BTreeMap<NodeId, f64>,
+    dial_settings: BTreeMap<NodeId, Vec<f64>>,
     nodes_ever_added: u32,
 }
 
@@ -120,25 +178,25 @@ impl Board {
 
     pub fn add_part(&mut self, kind: PartKind) -> NodeId {
         let part = self.add(Node::Part(kind));
-        if kind == PartKind::Dial {
-            self.dial_settings.insert(part, 0.0);
-        }
+        self.dial_settings
+            .insert(part, vec![0.0; kind.dial_count()]);
         part
     }
 
-    pub fn dial_setting(&self, part: NodeId) -> Option<f64> {
-        self.dial_settings.get(&part).copied()
+    pub fn dial_settings(&self, part: NodeId) -> &[f64] {
+        self.dial_settings.get(&part).map_or(&[], Vec::as_slice)
     }
 
-    pub fn set_dial(&mut self, dial: NodeId, setting: f64) {
-        if let Some(current) = self.dial_settings.get_mut(&dial) {
+    pub fn set_dial(&mut self, part: NodeId, dial: usize, setting: f64) {
+        let settings = self.dial_settings.get_mut(&part);
+        if let Some(current) = settings.and_then(|settings| settings.get_mut(dial)) {
             *current = setting;
         }
     }
 
-    pub fn turn_dial(&mut self, dial: NodeId, towards: f64) {
+    pub fn turn_dial(&mut self, part: NodeId, dial: usize, towards: f64) {
         let step = (towards * DIAL_STEPS_PER_UNIT).round() / DIAL_STEPS_PER_UNIT;
-        self.set_dial(dial, step.clamp(-DIAL_LIMIT, DIAL_LIMIT));
+        self.set_dial(part, dial, step.clamp(-DIAL_LIMIT, DIAL_LIMIT));
     }
 
     pub fn remove_part(&mut self, part: NodeId) {
@@ -187,6 +245,13 @@ impl Board {
         })
     }
 
+    pub fn kind(&self, part: NodeId) -> Option<PartKind> {
+        match self.nodes.get(&part)? {
+            Node::Part(kind) => Some(*kind),
+            Node::Input(_) | Node::Output => None,
+        }
+    }
+
     pub fn wires(&self) -> impl Iterator<Item = (NodeId, Socket)> {
         self.wires.iter().map(|(socket, source)| (*source, *socket))
     }
@@ -229,12 +294,11 @@ impl Board {
         let arriving: Option<Vec<f64>> = self
             .sources(id, node)
             .map(|source| self.settle(source?, inputs, settled))
-            .chain(self.dial_setting(id).map(Some))
             .collect();
         let value = match node {
             Node::Input(_) => inputs.get(&id).copied(),
             Node::Output => arriving.map(|values| values[0]),
-            Node::Part(kind) => arriving.map(|values| kind.output(&values)),
+            Node::Part(kind) => arriving.map(|values| kind.output(&values, self.dial_settings(id))),
         };
         settled.insert(id, value);
         value
@@ -343,15 +407,36 @@ mod tests {
         example.wire(dial, example.blame_for_b, 0);
         assert_eq!(example.value(example.blame_for_b), Some(0.0));
         for (towards, setting) in [(2.5, 2.5), (-1.2345, -1.23), (0.1 + 0.2, 0.3), (99.0, 10.0)] {
-            example.board.turn_dial(dial, towards);
+            example.board.turn_dial(dial, 0, towards);
             assert_eq!(example.value(example.blame_for_b), Some(setting));
         }
-        example.board.turn_dial(example.a, 4.0);
-        assert_eq!(example.board.dial_setting(example.a), None);
+        example.board.turn_dial(example.a, 0, 4.0);
+        assert!(example.board.dial_settings(example.a).is_empty());
         assert_eq!(
             example.board.connect(example.a, socket(dial, 0)),
             Err(WiringError::NoSuchInput)
         );
+    }
+
+    #[test]
+    fn each_dial_in_a_part_multiplies_its_own_input() {
+        let mut example = example();
+        let part = example.board.add_part(PartKind::SeveralDials);
+        for (slot, source) in [example.a, example.blame, example.a]
+            .into_iter()
+            .enumerate()
+        {
+            example.wire(source, part, slot);
+        }
+        for (dial, setting) in [1.5, -2.0, 0.25].into_iter().enumerate() {
+            example.board.turn_dial(part, dial, setting);
+        }
+        assert_eq!(
+            example.value(part),
+            Some(3.0 * 1.5 - 2.0 * 2.0 + 3.0 * 0.25)
+        );
+        example.board.turn_dial(part, 3, 9.0);
+        assert_eq!(example.board.dial_settings(part), [1.5, -2.0, 0.25]);
     }
 
     #[test]

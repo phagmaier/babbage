@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::board::{Board, PartKind};
+use crate::board::{Board, NodeId, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::save_file::{Opened, Progress, SaveFile};
@@ -19,6 +20,14 @@ pub struct Campaign {
     pub save_problem: Option<String>,
     progress: Progress,
     save_file: SaveFile,
+}
+
+pub struct Inside {
+    pub caption: String,
+    pub level: Rc<Level>,
+    pub board: Board,
+    pub places: Vec<Place>,
+    pub inputs: BTreeMap<NodeId, f64>,
 }
 
 impl Stage {
@@ -103,6 +112,49 @@ impl Campaign {
             .unwrap_or_else(|| (level.empty_board(), Vec::new()))
     }
 
+    pub fn look_inside(
+        &self,
+        board: &Board,
+        values: &BTreeMap<NodeId, f64>,
+        part: NodeId,
+    ) -> Result<Inside, String> {
+        let nothing = || "There is no wiring to show inside this part.".to_owned();
+        let kind = board.kind(part).ok_or_else(nothing)?;
+        let builder = self.builder_of(kind).ok_or_else(nothing)?;
+        let stage = &self.stages[builder];
+        let level = stage.level.as_ref().map_err(LevelProblem::to_string)?;
+        let label = stage.label();
+        let solution = self
+            .solution(builder)
+            .ok_or_else(|| format!("Solve {label} again to see your wiring inside this part."))?;
+        let (inside, places) = solution.restore(level.empty_board()).ok_or_else(nothing)?;
+        let (inputs, caption) = if kind.dial_count() == 0 {
+            let arriving = (0..kind.input_count()).map(|slot| {
+                let source = board.source(Socket { node: part, slot })?;
+                values.get(&source).copied()
+            });
+            let inputs = inside.inputs().zip(arriving);
+            (
+                inputs
+                    .filter_map(|(input, value)| Some((input, value?)))
+                    .collect(),
+                format!("Your wiring from {label}, with the numbers reaching this part now."),
+            )
+        } else {
+            (
+                level.values_on(&inside, 0),
+                format!("Your wiring from {label}, with its case 1 and the dials you set there."),
+            )
+        };
+        Ok(Inside {
+            caption,
+            level: Rc::clone(level),
+            board: inside,
+            places,
+            inputs,
+        })
+    }
+
     pub fn keep_board(&mut self, index: usize, board: &Board, places: &[Place]) {
         let id = self.stages[index].id.clone();
         self.progress.levels.entry(id).or_default().board = Layout::of(board, places);
@@ -155,6 +207,11 @@ impl Campaign {
     fn solution(&self, index: usize) -> Option<&Layout> {
         let progress = self.progress.levels.get(&self.stages.get(index)?.id)?;
         progress.solution.as_ref()
+    }
+
+    fn builder_of(&self, kind: PartKind) -> Option<usize> {
+        let builds = |level: &Level| kind.is_built_by_player() && level.unlocks.contains(&kind);
+        (0..self.stages.len()).find(|index| self.level(*index).is_some_and(builds))
     }
 
     fn unlocked_before(&self, end: usize) -> Vec<PartKind> {
@@ -380,20 +437,127 @@ mod tests {
         let mut player = Player::new();
         let mut board = player.campaign.board(FIRST).0;
         let dial = board.add_part(PartKind::Dial);
-        board.turn_dial(dial, -2.75);
+        board.turn_dial(dial, 0, -2.75);
         player.campaign.keep_board(FIRST, &board, &[(40.0, 50.0)]);
         let sound = player.save_text();
         player.restart();
         let (board, _) = player.campaign.board(FIRST);
         let (dial, _) = board.parts().next().unwrap();
-        assert_eq!(board.dial_setting(dial), Some(-2.75));
+        assert_eq!(board.dial_settings(dial), [-2.75]);
 
-        for broken in ["setting = nan", ""] {
+        for broken in ["setting = nan", "setting = [1.0, 2.0]", ""] {
             player.overwrite_save(sound.replacen("setting = -2.75", broken, 1));
             player.restart();
             assert!(player.campaign.notice.is_some());
             assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
         }
+    }
+
+    #[test]
+    fn a_part_with_several_dials_survives_a_restart() {
+        let mut player = Player::new();
+        let mut board = player.campaign.board(FIRST).0;
+        let part = board.add_part(PartKind::SeveralDials);
+        for (dial, setting) in [1.5, 0.0, -0.4].into_iter().enumerate() {
+            board.turn_dial(part, dial, setting);
+        }
+        player.campaign.keep_board(FIRST, &board, &[(40.0, 50.0)]);
+        player.restart();
+        assert_eq!(player.campaign.notice, None);
+        let (board, _) = player.campaign.board(FIRST);
+        let (part, _) = board.parts().next().unwrap();
+        assert_eq!(board.dial_settings(part), [1.5, 0.0, -0.4]);
+    }
+
+    struct Reuse {
+        _folder: TempDir,
+        campaign: Campaign,
+    }
+
+    const HOW_WRONG: usize = 0;
+    const PILE: usize = 1;
+
+    impl Reuse {
+        fn new() -> Self {
+            let folder = TempDir::new().unwrap();
+            let files = [
+                ("1-03.toml", include_str!("../../../game/levels/1-03.toml")),
+                ("1-04.toml", include_str!("../../../game/levels/1-04.toml")),
+                ("1-05.toml", include_str!("../../../game/levels/1-05.toml")),
+            ];
+            let campaign = Campaign::open(folder.path().join("progress.toml"), files);
+            Self {
+                _folder: folder,
+                campaign,
+            }
+        }
+
+        fn solve_error(&mut self) -> Board {
+            let mut board = self.campaign.board(HOW_WRONG).0;
+            let inputs: Vec<NodeId> = board.inputs().collect();
+            let output = board.outputs().next().unwrap();
+            let dial = board.add_part(PartKind::Dial);
+            board.turn_dial(dial, 0, -1.0);
+            let [opposite, square] = [(); 2].map(|()| board.add_part(PartKind::Multiply));
+            let gap = board.add_part(PartKind::Add);
+            for (source, node, slot) in [
+                (inputs[1], opposite, 0),
+                (dial, opposite, 1),
+                (inputs[0], gap, 0),
+                (opposite, gap, 1),
+                (gap, square, 0),
+                (gap, square, 1),
+                (square, output, 0),
+            ] {
+                board.connect(source, Socket { node, slot }).unwrap();
+            }
+            let report = self.campaign.test(HOW_WRONG, &board, &[]).unwrap();
+            assert!(report.message.ends_with("Error is now in your toolbox."));
+            board
+        }
+
+        fn look_inside(&self, kind: PartKind, numbers: &[f64]) -> Result<Inside, String> {
+            let mut board = self.campaign.board(PILE).0;
+            let part = board.add_part(kind);
+            let inputs: BTreeMap<NodeId, f64> = board.inputs().zip(numbers.to_vec()).collect();
+            for (slot, source) in inputs.keys().enumerate() {
+                board.connect(*source, Socket { node: part, slot }).unwrap();
+            }
+            let values = board.evaluate(&inputs);
+            self.campaign.look_inside(&board, &values, part)
+        }
+    }
+
+    #[test]
+    fn a_reused_part_opens_to_the_players_last_passing_wiring_with_live_numbers() {
+        let mut reuse = Reuse::new();
+        let solved = reuse.solve_error();
+        assert_eq!(reuse.campaign.parts_for(PILE), [PartKind::Error]);
+        let empty = reuse.campaign.level(HOW_WRONG).unwrap().empty_board();
+        reuse.campaign.keep_board(HOW_WRONG, &empty, &[]);
+
+        let inside = reuse.look_inside(PartKind::Error, &[2.0, 7.0]).unwrap();
+        assert!(inside.caption.starts_with("Your wiring from 1.3,"));
+        let kinds = |board: &Board| board.parts().map(|(_, kind)| kind).collect::<Vec<_>>();
+        assert_eq!(kinds(&inside.board), kinds(&solved));
+        let output = inside.board.outputs().next().unwrap();
+        let values = inside.board.evaluate(&inside.inputs);
+        assert_eq!(values.get(&output), Some(&25.0));
+
+        let half_wired = reuse.look_inside(PartKind::Error, &[2.0]).unwrap();
+        let values = half_wired.board.evaluate(&half_wired.inputs);
+        assert_eq!(values.get(&output), None);
+    }
+
+    #[test]
+    fn a_part_without_a_solution_says_which_level_to_solve() {
+        let mut reuse = Reuse::new();
+        reuse.solve_error();
+        reuse.campaign.reset_level(HOW_WRONG);
+        let refusal = |kind| reuse.look_inside(kind, &[]).err().unwrap();
+        assert!(refusal(PartKind::Error).starts_with("Solve 1.3 again"));
+        assert!(refusal(PartKind::SeveralDials).starts_with("Solve 1.5 again"));
+        assert!(refusal(PartKind::Add).contains("no wiring"));
     }
 
     #[test]

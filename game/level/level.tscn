@@ -111,6 +111,31 @@ size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Next level"
 
+[node name="Inside" type="VBoxContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Header" type="HBoxContainer" parent="Inside"]
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="InsideCaption" type="Label" parent="Inside/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+autowrap_mode = 3
+accessibility_live = 1
+
+[node name="CloseInside" type="Button" parent="Inside/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+text = "Back to your board"
+
 [node name="Problem" type="Label" parent="."]
 unique_name_in_owner = true
 visible = false

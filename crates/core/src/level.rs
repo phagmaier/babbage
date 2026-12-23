@@ -31,6 +31,7 @@ pub struct Level {
 
 #[derive(Debug)]
 enum Task {
+    Build(PartKind),
     BackwardSide {
         part: PartKind,
         blamed_inputs: Vec<usize>,
@@ -65,9 +66,11 @@ pub struct Output {
 }
 
 #[derive(Debug, PartialEq)]
-pub struct Comparison {
-    pub answer: f64,
-    pub guess: Option<f64>,
+pub struct Comparison<'a> {
+    pub wanted_name: &'static str,
+    pub wanted: f64,
+    pub output: &'a str,
+    pub actual: Option<f64>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -106,16 +109,29 @@ impl fmt::Display for LevelProblem {
 impl std::error::Error for LevelProblem {}
 
 struct Miss<'a> {
-    blamed_input: Option<&'a str>,
+    fault: Fault<'a>,
     output: &'a str,
     expected: f64,
     actual: Option<f64>,
 }
 
+enum Fault<'a> {
+    WrongBlame {
+        input: &'a str,
+    },
+    WrongGuess,
+    WrongResult,
+    Cancelling {
+        distance: f64,
+        when_low: f64,
+        when_high: f64,
+    },
+}
+
 impl Miss<'_> {
     fn explanation(&self, case: usize) -> String {
         let Self {
-            blamed_input,
+            fault,
             output,
             expected,
             actual,
@@ -125,16 +141,27 @@ impl Miss<'_> {
         };
         let case = case + 1;
         let (expected_text, actual_text) = (number_text(*expected), number_text(actual));
-        let (comparison, meaning) = match blamed_input {
-            Some(input) => (
+        let wrong_result =
+            format!("the {output} should be {expected_text}, but yours is {actual_text}.");
+        let (comparison, meaning) = match fault {
+            Fault::WrongBlame { input } => (
                 format!(
                     "raising {input} by 1 changes the error by {expected_text}, but your board says {actual_text}."
                 ),
                 blame_meaning(input, *expected, actual),
             ),
-            None => (
+            Fault::WrongGuess => (
                 format!("the answer is {expected_text}, but your {output} is {actual_text}."),
                 distance_meaning(*expected, actual),
+            ),
+            Fault::WrongResult => (wrong_result, distance_meaning(*expected, actual)),
+            Fault::Cancelling {
+                distance,
+                when_low,
+                when_high,
+            } => (
+                wrong_result,
+                cancelling_meaning(*distance, *when_low, *when_high),
             ),
         };
         let meaning = if actual.is_finite() {
@@ -144,6 +171,14 @@ impl Miss<'_> {
         };
         format!("Case {case}: {comparison} {meaning}")
     }
+}
+
+fn cancelling_meaning(distance: f64, when_low: f64, when_high: f64) -> String {
+    let [distance, when_low, when_high] = [distance, when_low, when_high].map(number_text);
+    format!(
+        "A guess {distance} too high gives {when_high} and one {distance} too low gives {when_low}. \
+         Added up they cancel out to 0, as if both guesses were right."
+    )
 }
 
 fn distance_meaning(expected: f64, actual: f64) -> String {
@@ -209,15 +244,18 @@ impl Level {
             .join(", ")
     }
 
-    pub fn comparison(&self, board: &Board, case: usize) -> Option<Comparison> {
-        if matches!(self.task, Task::BackwardSide { .. }) {
-            return None;
-        }
-        let values = board.evaluate(&self.values_on(board, case));
-        let guess = values.get(&board.outputs().next()?).copied();
+    pub fn comparison(&self, board: &Board, case: usize) -> Option<Comparison<'_>> {
+        let wanted_name = match self.task {
+            Task::Build(_) => "needed",
+            Task::MatchPattern(_) => "answer",
+            Task::BackwardSide { .. } => return None,
+        };
+        let case = self.cases.get(case)?;
         Some(Comparison {
-            answer: self.expected(0, self.cases.get(case)?),
-            guess,
+            wanted_name,
+            wanted: self.expected(0, case),
+            output: &self.outputs.first()?.name,
+            actual: self.results(board, case).next()?,
         })
     }
 
@@ -235,31 +273,64 @@ impl Level {
     }
 
     fn first_miss(&self, board: &Board, case: usize) -> Option<Miss<'_>> {
-        let values = board.evaluate(&self.values_on(board, case));
-        self.outputs
-            .iter()
-            .zip(board.outputs())
+        let case = &self.cases[case];
+        let (output, actual) = self
+            .results(board, case)
             .enumerate()
-            .map(|(index, (output, node))| Miss {
-                blamed_input: self.blamed_input(index),
-                output: &output.name,
-                expected: self.expected(index, &self.cases[case]),
-                actual: values.get(&node).copied(),
-            })
-            .find(|miss| {
-                !miss
-                    .actual
-                    .is_some_and(|actual| agree(miss.expected, actual))
-            })
+            .find(|(output, actual)| {
+                let expected = self.expected(*output, case);
+                !actual.is_some_and(|actual| agree(expected, actual))
+            })?;
+        Some(Miss {
+            fault: self.fault(board, output, case, actual),
+            output: &self.outputs[output].name,
+            expected: self.expected(output, case),
+            actual,
+        })
     }
 
-    fn blamed_input(&self, output: usize) -> Option<&str> {
+    fn results(&self, board: &Board, case: &[f64]) -> impl Iterator<Item = Option<f64>> {
+        let values = board.evaluate(&board.inputs().zip(case.iter().copied()).collect());
+        let outputs: Vec<NodeId> = board.outputs().collect();
+        outputs
+            .into_iter()
+            .map(move |output| values.get(&output).copied())
+    }
+
+    fn fault(&self, board: &Board, output: usize, case: &[f64], actual: Option<f64>) -> Fault<'_> {
         match &self.task {
-            Task::BackwardSide { blamed_inputs, .. } => {
-                Some(&self.inputs[blamed_inputs[output]].name)
-            }
-            Task::MatchPattern(_) => None,
+            Task::BackwardSide { blamed_inputs, .. } => Fault::WrongBlame {
+                input: &self.inputs[blamed_inputs[output]].name,
+            },
+            Task::MatchPattern(_) => Fault::WrongGuess,
+            Task::Build(PartKind::Error) => self
+                .cancelling(board, case, actual)
+                .unwrap_or(Fault::WrongResult),
+            Task::Build(_) => Fault::WrongResult,
         }
+    }
+
+    fn cancelling(&self, board: &Board, case: &[f64], actual: Option<f64>) -> Option<Fault<'_>> {
+        let &[guess, answer] = case else {
+            return None;
+        };
+        let actual = actual?;
+        let mirrored = self
+            .results(board, &[2.0 * answer - guess, answer])
+            .next()??;
+        if actual.abs() <= TOLERANCE || !agree(-actual, mirrored) {
+            return None;
+        }
+        let (when_low, when_high) = if guess > answer {
+            (mirrored, actual)
+        } else {
+            (actual, mirrored)
+        };
+        Some(Fault::Cancelling {
+            distance: (guess - answer).abs(),
+            when_low,
+            when_high,
+        })
     }
 
     fn expected(&self, output: usize, case: &[f64]) -> f64 {
@@ -269,6 +340,7 @@ impl Level {
                 blamed_inputs,
             } => self.blame_by_nudging(*part, blamed_inputs[output], case),
             Task::MatchPattern(pattern) => pattern.answer(case),
+            Task::Build(part) => part.output(case, &[]),
         }
     }
 
@@ -283,7 +355,7 @@ impl Level {
                     Signal::Blame => incoming_blame = *value,
                 }
             }
-            part.output(&forward) * incoming_blame
+            part.output(&forward, &[]) * incoming_blame
         };
         (error_after(NUDGE) - error_after(-NUDGE)) / (2.0 * NUDGE)
     }
@@ -324,6 +396,7 @@ struct LevelFile {
     parts: Vec<String>,
     unlocks: Vec<String>,
     fewest_parts: usize,
+    builds: Option<String>,
     backward_side_of: Option<String>,
     pattern: Option<PatternEntry>,
     cases: Vec<BTreeMap<String, f64>>,
@@ -376,10 +449,15 @@ impl LevelFile {
         }
         let names = inputs.iter().map(|input| &input.name);
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
-        let task = match (&self.backward_side_of, &self.pattern) {
-            (Some(part), None) => backward_side(part_named(part)?, &inputs, &outputs)?,
-            (None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, &outputs)?),
-            _ => return Err("it needs either backward_side_of or a pattern".to_owned()),
+        let task = match (&self.builds, &self.backward_side_of, &self.pattern) {
+            (Some(part), None, None) => build(part_named(part)?, &inputs, &outputs)?,
+            (None, Some(part), None) => backward_side(part_named(part)?, &inputs, &outputs)?,
+            (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, &outputs)?),
+            _ => {
+                return Err(
+                    "it needs exactly one of builds, backward_side_of, or a pattern".to_owned(),
+                );
+            }
         };
 
         let mut cases = self
@@ -456,12 +534,7 @@ impl OutputEntry {
 
 impl PatternEntry {
     fn read(&self, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Pattern, String> {
-        if !matches!(outputs, [output] if output.blame_for.is_none()) {
-            return Err("a pattern needs exactly one output, without a blame_for".to_owned());
-        }
-        if inputs.iter().any(|input| input.signal == Signal::Blame) {
-            return Err("a pattern can only use forward inputs".to_owned());
-        }
+        check_forward_only("a pattern", inputs, outputs)?;
         if !self.start.is_finite() {
             return Err("the pattern needs an ordinary number for its start".to_owned());
         }
@@ -473,6 +546,46 @@ impl PatternEntry {
     }
 }
 
+fn check_forward_only(what: &str, inputs: &[Input], outputs: &[OutputEntry]) -> Result<(), String> {
+    if !matches!(outputs, [output] if output.blame_for.is_none()) {
+        return Err(format!(
+            "{what} needs exactly one output, without a blame_for"
+        ));
+    }
+    if inputs.iter().any(|input| input.signal == Signal::Blame) {
+        return Err(format!("{what} can only use forward inputs"));
+    }
+    Ok(())
+}
+
+fn refuse_dials(kind: PartKind) -> Result<(), String> {
+    if kind.dial_count() == 0 {
+        return Ok(());
+    }
+    Err(format!(
+        "“{}” has dials, so its settings would be unknown",
+        kind.name()
+    ))
+}
+
+fn build(part: PartKind, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Task, String> {
+    refuse_dials(part)?;
+    check_forward_only("building a part", inputs, outputs)?;
+    let needed = part.input_names();
+    if !inputs
+        .iter()
+        .map(|input| input.name.as_str())
+        .eq(needed.iter().copied())
+    {
+        return Err(format!(
+            "“{}” needs these inputs in this order: {}",
+            part.name(),
+            needed.join(", ")
+        ));
+    }
+    Ok(Task::Build(part))
+}
+
 fn backward_side(
     part: PartKind,
     inputs: &[Input],
@@ -482,6 +595,7 @@ fn backward_side(
         .iter()
         .map(|output| output.blamed_input(inputs))
         .collect::<Result<_, _>>()?;
+    refuse_dials(part)?;
     check_signals(part, inputs)?;
     Ok(Task::BackwardSide {
         part,
@@ -560,6 +674,9 @@ mod tests {
     const BLAME_THE_INPUTS: &str = include_str!("../../../game/levels/2-04.toml");
     const ONE_DIAL: &str = include_str!("../../../game/levels/1-01.toml");
     const A_HEAD_START: &str = include_str!("../../../game/levels/1-02.toml");
+    const HOW_WRONG: &str = include_str!("../../../game/levels/1-03.toml");
+    const THE_WHOLE_PILE: &str = include_str!("../../../game/levels/1-04.toml");
+    const MORE_CLUES: &str = include_str!("../../../game/levels/1-05.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -687,7 +804,7 @@ mod tests {
         for (expected, actual, meaning) in explanations {
             assert!(!agree(expected, actual));
             let miss = Miss {
-                blamed_input: Some("a"),
+                fault: Fault::WrongBlame { input: "a" },
                 output: "blame for a",
                 expected,
                 actual: Some(actual),
@@ -775,10 +892,10 @@ mod tests {
                 "Case 1: the answer is 5, but your guess is 7. That is 2 too high.",
             ),
         ] {
-            board.turn_dial(dial, setting);
+            board.turn_dial(dial, 0, setting);
             assert_eq!(level.test(&board).message, meaning);
         }
-        board.turn_dial(dial, 2.5);
+        board.turn_dial(dial, 0, 2.5);
         let report = level.test(&board);
         assert_eq!(report.missed, []);
         assert!(report.message.contains("fewest parts possible: 2"));
@@ -788,7 +905,7 @@ mod tests {
     fn a_head_start_needs_a_second_dial() {
         let level = Level::parse("1-02.toml", A_HEAD_START).unwrap();
         let (mut board, speed) = one_dial_machine(&level);
-        board.turn_dial(speed, 1.5);
+        board.turn_dial(speed, 0, 1.5);
         assert_eq!(level.test(&board).missed.len(), 24);
 
         let product = board.source(Socket {
@@ -798,7 +915,7 @@ mod tests {
         let start = board.add_part(PartKind::Dial);
         let sum = combine(&mut board, PartKind::Add, [product.unwrap(), start]);
         deliver(&mut board, sum, 0);
-        board.turn_dial(start, 4.0);
+        board.turn_dial(start, 0, 4.0);
         let report = level.test(&board);
         assert_eq!(report.missed, []);
         assert!(report.message.contains("fewest parts possible: 4"));
@@ -809,11 +926,11 @@ mod tests {
         let level = Level::parse("1-01.toml", ONE_DIAL).unwrap();
         let compare = |board: &Board, case| {
             let comparison = level.comparison(board, case).unwrap();
-            (comparison.answer, comparison.guess)
+            (comparison.wanted, comparison.actual)
         };
         assert_eq!(compare(&level.empty_board(), 0), (5.0, None));
         let (mut board, dial) = one_dial_machine(&level);
-        board.turn_dial(dial, 3.0);
+        board.turn_dial(dial, 0, 3.0);
         assert_eq!(compare(&board, 0), (5.0, Some(6.0)));
         assert_eq!(compare(&board, 1), (10.0, Some(12.0)));
 
@@ -839,13 +956,166 @@ mod tests {
             (
                 "[pattern]\nweights = { seconds = 2.5 }\nstart = 0\n",
                 "",
-                "either backward_side_of or",
+                "exactly one of builds",
             ),
         ];
         for (sound, broken, problem) in breakages {
             assert!(ONE_DIAL.contains(sound), "{sound}");
             let text = ONE_DIAL.replacen(sound, broken, 1);
             let message = Level::parse("1-01.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+    }
+
+    fn scaled(board: &mut Board, source: NodeId, setting: f64) -> NodeId {
+        let dial = board.add_part(PartKind::Dial);
+        board.turn_dial(dial, 0, setting);
+        combine(board, PartKind::Multiply, [source, dial])
+    }
+
+    fn difference(board: &mut Board, high_side: usize) -> NodeId {
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let opposite = scaled(board, inputs[1 - high_side], -1.0);
+        combine(board, PartKind::Add, [inputs[high_side], opposite])
+    }
+
+    #[test]
+    fn squaring_the_difference_either_way_around_builds_error() {
+        let level = Level::parse("1-03.toml", HOW_WRONG).unwrap();
+        for high_side in [0, 1] {
+            let mut board = level.empty_board();
+            let gap = difference(&mut board, high_side);
+            let square = combine(&mut board, PartKind::Multiply, [gap, gap]);
+            deliver(&mut board, square, 0);
+            let report = level.test(&board);
+            assert_eq!(report.missed, []);
+            assert!(report.message.contains("fewest parts possible: 4"));
+        }
+    }
+
+    #[test]
+    fn an_error_that_lets_misses_cancel_fails_and_is_shown_cancelling() {
+        let level = Level::parse("1-03.toml", HOW_WRONG).unwrap();
+        let explanations = [
+            (
+                "Case 1: the error should be 9, but yours is 3. ",
+                "A guess 3 too high gives 3 and one 3 too low gives −3. ",
+            ),
+            (
+                "Case 1: the error should be 9, but yours is −3. ",
+                "A guess 3 too high gives −3 and one 3 too low gives 3. ",
+            ),
+        ];
+        for (high_side, (comparison, meaning)) in explanations.into_iter().enumerate() {
+            let mut board = level.empty_board();
+            let gap = difference(&mut board, high_side);
+            deliver(&mut board, gap, 0);
+            let report = level.test(&board);
+            assert_eq!(report.missed[..2], [0, 1]);
+            assert_eq!(
+                report.message,
+                format!(
+                    "{comparison}{meaning}Added up they cancel out to 0, as if both guesses were right."
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn an_error_that_is_wrong_without_cancelling_says_how_far_off_it_is() {
+        let level = Level::parse("1-03.toml", HOW_WRONG).unwrap();
+        let mut board = level.empty_board();
+        let guess = board.inputs().next().unwrap();
+        deliver(&mut board, guess, 0);
+        assert_eq!(
+            level.test(&board).message,
+            "Case 1: the error should be 9, but yours is 7. That is 2 too low."
+        );
+        assert_eq!(
+            level.comparison(&board, 0),
+            Some(Comparison {
+                wanted_name: "needed",
+                wanted: 9.0,
+                output: "error",
+                actual: Some(7.0),
+            })
+        );
+    }
+
+    fn total_error(board: &mut Board) -> NodeId {
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let errors = [[inputs[0], inputs[1]], [inputs[2], inputs[3]]]
+            .map(|example| combine(board, PartKind::Error, example));
+        combine(board, PartKind::Add, errors)
+    }
+
+    #[test]
+    fn two_errors_and_a_half_build_average_error() {
+        let level = Level::parse("1-04.toml", THE_WHOLE_PILE).unwrap();
+        let mut board = level.empty_board();
+        let total = total_error(&mut board);
+        deliver(&mut board, total, 0);
+        assert_eq!(
+            level.test(&board).message,
+            "Case 1: the average error should be 9, but yours is 18. That is 9 too high."
+        );
+
+        let average = scaled(&mut board, total, 0.5);
+        deliver(&mut board, average, 0);
+        let report = level.test(&board);
+        assert_eq!(report.missed, []);
+        assert!(report.message.contains("fewest parts possible: 5"));
+    }
+
+    #[test]
+    fn a_weighted_sum_of_three_clues_matches_its_fast_equivalent() {
+        let level = Level::parse("1-05.toml", MORE_CLUES).unwrap();
+        let settings = [1.5, 0.7, -0.4];
+        let mut wired = level.empty_board();
+        let clues: Vec<NodeId> = wired.inputs().collect();
+        let weighted = [0, 1, 2].map(|clue| scaled(&mut wired, clues[clue], settings[clue]));
+        let sum = combine(&mut wired, PartKind::Add, [weighted[0], weighted[1]]);
+        deliver(&mut wired, sum, 0);
+        assert!(!level.test(&wired).missed.is_empty());
+        let sum = combine(&mut wired, PartKind::Add, [sum, weighted[2]]);
+        deliver(&mut wired, sum, 0);
+        let report = level.test(&wired);
+        assert_eq!(report.missed, []);
+        assert!(report.message.contains("fewest parts possible: 8"));
+
+        let mut fast = level.empty_board();
+        let part = fast.add_part(PartKind::SeveralDials);
+        for (slot, clue) in clues.into_iter().enumerate() {
+            fast.connect(clue, Socket { node: part, slot }).unwrap();
+            fast.turn_dial(part, slot, settings[slot]);
+        }
+        deliver(&mut fast, part, 0);
+        assert_eq!(level.test(&fast).missed, []);
+    }
+
+    #[test]
+    fn a_malformed_part_to_build_is_explained() {
+        let breakages = [
+            (
+                "builds = \"error\"",
+                "builds = \"dial\"",
+                "“dial” has dials",
+            ),
+            (
+                "builds = \"error\"",
+                "builds = \"average_error\"",
+                "in this order: guess A, answer A,",
+            ),
+            (
+                "name = \"error\"",
+                "name = \"error\"\nblame_for = \"guess\"",
+                "exactly one output",
+            ),
+        ];
+        for (sound, broken, problem) in breakages {
+            assert!(HOW_WRONG.contains(sound), "{sound}");
+            let text = HOW_WRONG.replacen(sound, broken, 1);
+            let message = Level::parse("1-03.toml", &text).unwrap_err().to_string();
             assert!(message.contains(problem), "{message}");
         }
     }

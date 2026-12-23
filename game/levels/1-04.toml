@@ -1,0 +1,49 @@
+title = "The whole pile"
+story = [
+  "One good guess could be luck. To judge Babbage fairly, look at all its examples at once and still end up with one number.",
+  "Adding up the errors isn’t enough. A pile with twice as many examples would look about twice as wrong, even if the guesses were just as good. The average doesn’t have that problem.",
+  "This pile holds two examples, A and B. The Error part you built is in your toolbox. Choose Open on it to see your own wiring inside.",
+]
+goal = "Work out the average error of examples A and B."
+hints = [
+  "Each example has its own guess and its own answer. Which of your parts turns those two into an error?",
+  "The average is the total of the errors divided by how many there are. There is no part that divides, but dividing by 2 is the same as multiplying by 0.5.",
+  "Wire guess A and answer A into one Error, and guess B and answer B into another. Add the two errors, then Multiply the total by a Dial set to 0.5 and wire that to “average error”. In case 1 both errors are 9, so the total is 18 and the average is 9.",
+]
+parts = []
+fewest_parts = 5
+builds = "average_error"
+unlocks = ["average_error"]
+
+cases = [
+  { "guess A" = 7, "answer A" = 4, "guess B" = 1, "answer B" = 4 },
+  { "guess A" = 5, "answer A" = 5, "guess B" = 2, "answer B" = 8 },
+  { "guess A" = 6, "answer A" = 5, "guess B" = 3, "answer B" = 5 },
+]
+
+[[inputs]]
+name = "guess A"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[inputs]]
+name = "answer A"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[inputs]]
+name = "guess B"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[inputs]]
+name = "answer B"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[outputs]]
+name = "average error"

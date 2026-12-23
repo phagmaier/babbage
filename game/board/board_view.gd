@@ -3,6 +3,7 @@ extends VBoxContainer
 
 signal changed
 signal settled
+signal opening_requested(part: BuiltView)
 
 const END_EDGE := 16.0
 const DROP_REACH := 30.0
@@ -13,6 +14,7 @@ const PARTS_PER_COLUMN := 3
 const COLUMN_SHIFT := 28.0
 const ROW_SHIFT := 124.0
 const PLACES_TO_TRY := 24
+const PART_GAP := 24.0
 const NO_PICK_MESSAGE := "Take a wire from a filled dot first, then choose this one."
 const HELP_START := "Tab reaches every part and dot."
 const HELP_PART := "Arrow keys move this part. Delete removes it."
@@ -29,14 +31,17 @@ var views: Dictionary[int, NodeView] = {}
 var picked: Port
 var loose_end := NOWHERE
 var drag_start := NOWHERE
+var is_for_looking := false
 
-@onready var part_buttons: HBoxContainer = %PartButtons
+@onready var toolbar: HBoxContainer = %Toolbar
+@onready var part_buttons: HFlowContainer = %PartButtons
 @onready var surface: Control = %Surface
 @onready var wire_layer: WireLayer = %Wires
 @onready var empty_hint: Label = %EmptyHint
 @onready var inputs: Control = %Inputs
 @onready var parts: Control = %Parts
 @onready var outputs: Control = %Outputs
+@onready var footer: HBoxContainer = %Footer
 @onready var status: Label = %Status
 @onready var help: Label = %Help
 
@@ -63,6 +68,15 @@ func open(
 	arrange()
 
 
+func open_for_looking(level: Level, restored: Board, places: PackedVector2Array) -> void:
+	is_for_looking = true
+	toolbar.hide()
+	footer.hide()
+	mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	open(level, PackedStringArray(), restored, places)
+
+
 func add_ends(
 	nodes: PackedInt32Array, titles: PackedStringArray, create: Callable, layer: Control
 ) -> void:
@@ -82,9 +96,8 @@ func add_part(kind: String, hide_focus: bool) -> void:
 	var id := board.add_part(kind)
 	if id == Board.NOTHING:
 		return
-	var place := free_place()
 	var part := adopt_part(id)
-	part.place(place)
+	part.place(free_place(part))
 	part.grab_focus(hide_focus)
 	accept_change()
 
@@ -96,25 +109,35 @@ func adopt_part(id: int) -> PartView:
 	part.moved.connect(func(_part: PartView) -> void: refresh_wires())
 	part.settled.connect(func(_part: PartView) -> void: settled.emit())
 	part.removal_requested.connect(remove_part)
+	part.turned.connect(turn_dial)
+	part.typed.connect(type_dial)
+	if is_for_looking:
+		part.hide_buttons()
 	return part
 
 
 func create_part(id: int) -> PartView:
-	if not board.is_dial(id):
-		return PartView.create(id, board.title_of(id), board.input_count(id))
-	var dial := DialView.create_dial(id, board.title_of(id))
-	dial.turned.connect(turn_dial)
-	dial.typed.connect(type_dial)
-	return dial
+	var title := board.title_of(id)
+	var input_count := board.input_count(id)
+	var dial_count := board.dial_count(id)
+	if board.is_built_by_player(id):
+		var built := BuiltView.create_built(
+			id, title, input_count, board.input_names(id), dial_count
+		)
+		built.opening_requested.connect(opening_requested.emit)
+		return built
+	if dial_count:
+		return DialView.create_dial(id, title)
+	return PartView.create(id, title, input_count)
 
 
-func turn_dial(dial: DialView, towards: float) -> void:
-	board.turn_dial(dial.node_id, towards)
+func turn_dial(part: PartView, dial: int, towards: float) -> void:
+	board.turn_dial(part.node_id, dial, towards)
 	show_change()
 
 
-func type_dial(dial: DialView, text: String) -> void:
-	var refusal := board.type_dial(dial.node_id, text)
+func type_dial(part: PartView, dial: int, text: String) -> void:
+	var refusal := board.type_dial(part.node_id, dial, text)
 	if refusal:
 		say(refusal)
 	else:
@@ -270,8 +293,9 @@ func refresh() -> void:
 		var is_known := board.has_value(id)
 		var is_blame := board.carries_blame(id)
 		view.show_value(board.value_text(id), is_known, is_blame)
-		if view is DialView:
-			view.show_setting(board.setting_of(id), board.value_text(id))
+		if view is PartView:
+			for dial: int in view.dials.size():
+				view.dials[dial].show_setting(board.setting_of(id, dial), board.setting_text(id, dial))
 		if view.output_port:
 			view.output_port.show_state(is_known, is_blame, view.output_port == picked, false)
 		for port in view.input_ports:
@@ -342,19 +366,48 @@ func spread(layer: Control, left: float) -> void:
 		view.position = Vector2(left, surface.size.y * (index + 0.5) / count - view.size.y / 2)
 
 
-func free_place() -> Vector2:
-	var middle := surface.size.x / 2 - PartView.EXTENT.x / 2
+func free_place(part: PartView) -> Vector2:
+	var others := parts.get_children().filter(func(other: PartView) -> bool: return other != part)
+	for place in open_places(part.size):
+		var needed := Rect2(place, part.size)
+		if not others.any(
+			func(other: PartView) -> bool: return needed.intersects(other.get_rect())
+		):
+			return place
+	return stacked_place(part, others)
+
+
+func open_places(extent: Vector2) -> PackedVector2Array:
+	var room := Rect2(Vector2.ZERO, surface.size).grow_individual(
+		-END_EDGE - NodeView.END_EXTENT.x - PART_GAP,
+		-PartView.MARGIN.y,
+		-END_EDGE - NodeView.END_EXTENT.x - PART_GAP,
+		-PartView.MARGIN.y
+	)
+	var middle := surface.size.x / 2 - extent.x / 2
+	var column := extent.x + PART_GAP
+	var found := PackedVector2Array()
+	for left: float in [middle, middle + column, middle - column]:
+		for row in PARTS_PER_COLUMN:
+			var place := Vector2(left, FIRST_PART_TOP + row * ROW_SHIFT)
+			if room.encloses(Rect2(place, extent)):
+				found.append(place)
+	return found
+
+
+func stacked_place(part: PartView, others: Array[Node]) -> Vector2:
+	var middle := surface.size.x / 2 - part.size.x / 2
 	var place := Vector2.ZERO
 	for attempt in PLACES_TO_TRY:
 		@warning_ignore("integer_division")
 		var column := attempt / PARTS_PER_COLUMN
 		var row := attempt % PARTS_PER_COLUMN
 		place = Vector2(middle + column * COLUMN_SHIFT, FIRST_PART_TOP + row * ROW_SHIFT)
-		if not parts.get_children().any(func(part: PartView) -> bool: return covers(part, place)):
+		if not others.any(func(other: PartView) -> bool: return covers(other, place)):
 			break
 	return place
 
 
 func covers(part: PartView, place: Vector2) -> bool:
 	var apart := (part.position - place).abs()
-	return apart.x < COLUMN_SHIFT and apart.y < PartView.EXTENT.y
+	return apart.x < COLUMN_SHIFT and apart.y < part.size.y

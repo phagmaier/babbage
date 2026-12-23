@@ -1,0 +1,38 @@
+title = "How wrong?"
+story = [
+  "Babbage makes guesses, but it has no way to tell a good guess from a bad one. It needs one number that says how wrong a guess is. We call that number the error. The usual name for it is loss.",
+  "The plain difference, guess − answer, won’t do. If one guess is 3 too high and another is 3 too low, their differences are 3 and −3. Added up they make 0, as if nothing were wrong.",
+  "There is no part that subtracts. But multiplying a number by a dial set to −1 turns it into its opposite, and adding an opposite is the same as subtracting.",
+]
+goal = "Build a part that turns a guess and an answer into an error. It is 0 when the guess is right and above 0 when the guess is too high or too low. Each case shows the error it needs."
+hints = [
+  "Compare how far off each guess is with the error it needs. Being off by 3 needs 9, whichever way the guess missed. Being off by 5 needs 25.",
+  "The error is the difference multiplied by itself. A negative number times itself is positive, so misses in opposite directions can’t cancel out. This is called the squared error.",
+  "Wire the answer and a Dial set to −1 into a Multiply. Add its result to the guess to get the difference. One output can feed many inputs, so wire the difference into both inputs of a second Multiply, and that Multiply to “error”. In case 1 the difference is 7 − 4 = 3, and 3 × 3 = 9.",
+]
+parts = []
+fewest_parts = 4
+builds = "error"
+unlocks = ["error"]
+
+cases = [
+  { guess = 7, answer = 4 },
+  { guess = 1, answer = 4 },
+  { guess = 4, answer = 4 },
+  { guess = 2, answer = 7 },
+]
+
+[[inputs]]
+name = "guess"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[inputs]]
+name = "answer"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[outputs]]
+name = "error"

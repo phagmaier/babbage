@@ -23,6 +23,9 @@ func _initialize() -> void:
 	await check_turning_dials()
 	await check_typing_dials()
 	await check_head_start()
+	await check_building_error()
+	await check_reusing_error()
+	await check_several_dials()
 	await check_mouse()
 	await check_keyboard()
 	await check_solving()
@@ -51,32 +54,32 @@ func check_turning_dials() -> void:
 	expect("a new dial starts at zero", guesses(), ["0", "0", "0", "0"])
 
 	var place := dial.position
-	var grip := player.center(dial.knob)
+	var grip := player.center(dial.dials[0].knob)
 	player.move_mouse(grip)
 	player.set_button(grip, true)
 	player.move_mouse(grip + Vector2(0, -80), true)
 	expect("every guess follows the dial while it turns", guesses(), ["4", "8", "14", "20"])
 	expect("the turned value travels the wires", output_view(0).value_label.text, "4")
-	expect("a half-turned dial is not saved yet", main.campaign.board(0).setting_of(dial.node_id), 0.0)
+	expect("a half-turned dial is not saved yet", main.campaign.board(0).setting_of(dial.node_id, 0), 0.0)
 	player.set_button(grip + Vector2(0, -80), false)
-	expect("letting go saves the dial", main.campaign.board(0).setting_of(dial.node_id), 2.0)
+	expect("letting go saves the dial", main.campaign.board(0).setting_of(dial.node_id, 0), 2.0)
 	expect("turning a dial does not move its part", dial.position, place)
 
 	player.click(player.center(level.run_button))
 	expect("a wrong setting names the case and the distance", level.message.text,
 		"Case 1: the answer is 5, but your guess is 4. That is 1 too low.")
-	reach(dial.knob)
+	reach(dial.dials[0].knob)
 	player.press(KEY_PAGEUP)
-	expect("Page Up turns by one", dial.field.text, "3")
+	expect("Page Up turns by one", dial.dials[0].field.text, "3")
 	expect("turning a dial clears the last result", level.message.text, "")
 	player.press(KEY_DOWN)
 	player.press(KEY_LEFT)
 	player.press(KEY_UP, true)
-	expect("arrow keys turn in small steps", dial.field.text, "2.81")
+	expect("arrow keys turn in small steps", dial.dials[0].field.text, "2.81")
 	expect("arrow keys leave the part in place", dial.position, place)
-	expect("arrow keys save the dial", main.campaign.board(0).setting_of(dial.node_id), 2.81)
+	expect("arrow keys save the dial", main.campaign.board(0).setting_of(dial.node_id, 0), 2.81)
 	player.drag(grip, grip + Vector2(0, -2000))
-	expect("a dial stops at its limit", dial.field.text, "10")
+	expect("a dial stops at its limit", dial.dials[0].field.text, "10")
 
 
 func check_typing_dials() -> void:
@@ -87,7 +90,7 @@ func check_typing_dials() -> void:
 	drag_wire(dial, product.input_ports[1])
 	drag_wire(product, output_view(0).input_ports[0])
 
-	reach(dial.field)
+	reach(dial.dials[0].field)
 	player.type("-2.5")
 	player.press(KEY_ENTER)
 	expect("a typed number turns the dial", guesses(), ["−5", "−10", "−17.5", "−25"])
@@ -95,17 +98,17 @@ func check_typing_dials() -> void:
 	player.press(KEY_ENTER)
 	expect("a number out of reach is refused with a reason", board.status.text,
 		"A dial only goes from −10 to 10.")
-	expect("a refused number changes nothing", dial.field.text, "−2.5")
+	expect("a refused number changes nothing", dial.dials[0].field.text, "−2.5")
 	player.type("x")
 	player.press(KEY_ESCAPE)
-	expect("Escape restores the number", dial.field.text, "−2.5")
+	expect("Escape restores the number", dial.dials[0].field.text, "−2.5")
 	player.press(KEY_BACKSPACE)
 	player.press(KEY_ESCAPE)
 	player.press(KEY_ESCAPE)
 	player.press(KEY_BACKSPACE)
 	expect("Backspace in the number keeps the part", board.parts.get_child_count(), 2)
 
-	player.click(player.center(dial.field))
+	player.click(player.center(dial.dials[0].field))
 	for key: Key in [KEY_END, KEY_BACKSPACE, KEY_BACKSPACE, KEY_BACKSPACE, KEY_BACKSPACE]:
 		player.press(key)
 	player.type("2.5")
@@ -145,12 +148,158 @@ func check_head_start() -> void:
 	reach(level.run_button)
 	player.press(KEY_ENTER)
 	await resize_game(Main.SMALLEST_WINDOW)
-	board.type_dial(speed, "25")
-	reach(speed.knob)
+	board.type_dial(speed, 0, "25")
+	reach(speed.dials[0].knob)
 	await process_frame
 	expect("the longest help fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
 	expect("both dials together solve it", main.campaign.is_solved(1), true)
-	expect("the last chapter opens after it", main.campaign.is_open(2), true)
+	expect("the third level opens after it", main.campaign.is_open(2), true)
+
+
+func check_building_error() -> void:
+	await start_game(write_levels(levels_from_error()), new_save_path())
+	await choose_level(0)
+	expect("each case shows the error it needs", card(0).text.ends_with("needed 9\nerror –"), true)
+	var minus: DialView = add_with_mouse(0)
+	var opposite := add_with_mouse(1)
+	var gap := add_with_mouse(2)
+	drag_wire(input_view(1), opposite.input_ports[0])
+	drag_wire(minus, opposite.input_ports[1])
+	drag_wire(input_view(0), gap.input_ports[0])
+	drag_wire(opposite, gap.input_ports[1])
+	drag_wire(gap, output_view(0).input_ports[0])
+	type_setting(minus, "-1")
+	player.click(player.center(level.run_button))
+	expect("misses that cancel are shown cancelling", level.message.text,
+		"Case 1: the error should be 9, but yours is 3. A guess 3 too high gives 3 and one 3 too low"
+		+ " gives −3. Added up they cancel out to 0, as if both guesses were right.")
+	expect("the cancelling case is on the board", output_view(0).value_label.text, "3")
+	var square := add_with_mouse(1)
+	drag_wire(gap, square.input_ports[0])
+	drag_wire(gap, square.input_ports[1])
+	drag_wire(square, output_view(0).input_ports[0])
+	expect("new parts are placed side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("the player's Error joins the toolbox", level.message.text.contains(
+		"Error is now in your toolbox"), true)
+
+
+func check_reusing_error() -> void:
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("the pile opens next", level.title.text, "1.2 The whole pile")
+	expect("the player's Error is offered", board.part_buttons.get_child(3).text, "Error")
+	var errors_used: Array[BuiltView] = [add_with_mouse(3), add_with_mouse(3)]
+	for index in 4:
+		@warning_ignore("integer_division")
+		drag_wire(input_view(index), errors_used[index / 2].input_ports[index % 2])
+	expect("the reused part works", errors_used[1].value_label.text, "9")
+
+	drag_wire(input_view(3), errors_used[0].input_ports[0])
+	drag_wire(input_view(0), errors_used[0].input_ports[1])
+	player.click(player.center(errors_used[0].open_button))
+	await process_frame
+	await process_frame
+	var opened := level.opened_board
+	expect("opening a part shows where its wiring is from", level.inside_caption.text,
+		"Your wiring from 1.1, with the numbers reaching this part now.")
+	expect("opening a part shows the player's own parts", opened.parts.get_child_count(), 4)
+	expect("opening a part shows its wires", opened.wire_layer.wires.size(), 7)
+	var titles := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_label.text)
+	expect("the numbers inside are the ones arriving", titles, ["4", "7"])
+	expect("the opened wiring gives the same result", opened.outputs.get_child(0).value_label.text, "9")
+	expect("the board is out of the way", board.is_visible_in_tree(), false)
+	var shown: PartView = opened.parts.get_child(1)
+	var place := shown.position
+	player.drag(player.center(shown), player.center(shown) + Vector2(60, 60))
+	player.click(player.center(shown.input_ports[0]))
+	expect("the opened wiring can't be moved", shown.position, place)
+	expect("the opened wiring can't be rewired", opened.wire_layer.wires.size(), 7)
+	expect("the opened wiring has no buttons", shown.remove_button.visible, false)
+	player.press(KEY_TAB)
+	expect("Tab stays out of the opened wiring", opened.is_ancestor_of(root.gui_get_focus_owner()), false)
+	player.press(KEY_ESCAPE)
+	expect("Escape returns to the board", board.is_visible_in_tree(), true)
+	expect("closing returns to the part", root.gui_get_focus_owner(), errors_used[0].open_button)
+	player.press(KEY_ENTER)
+	expect("a part opens by keyboard", level.inside.visible, true)
+	expect("the way back is focused", root.gui_get_focus_owner(), level.close_button)
+	player.press(KEY_ENTER)
+	expect("the way back works by keyboard", board.is_visible_in_tree(), true)
+
+	drag_wire(input_view(0), errors_used[0].input_ports[0])
+	drag_wire(input_view(1), errors_used[0].input_ports[1])
+	var total := add_with_mouse(2)
+	var half: DialView = add_with_mouse(0)
+	var average := add_with_mouse(1)
+	for slot in 2:
+		drag_wire(errors_used[slot], total.input_ports[slot])
+	drag_wire(total, average.input_ports[0])
+	drag_wire(half, average.input_ports[1])
+	drag_wire(average, output_view(0).input_ports[0])
+	type_setting(half, "0.5")
+	player.click(player.center(level.run_button))
+	expect("reused parts solve the pile", main.campaign.is_solved(1), true)
+	player.click(player.center(errors_used[0].open_button))
+	var obstacle := main.save_path.get_basename() + ".unfinished"
+	DirAccess.make_dir_absolute(obstacle)
+	level.reset.confirmed.emit()
+	expect("a failed reset is reported where it can be seen", board.status.is_visible_in_tree()
+		and board.status.text.contains("could not be saved"), true)
+	DirAccess.remove_absolute(obstacle)
+	main.campaign.reset_level(0)
+	player.click(player.center(errors_used[0].open_button))
+	expect("a part without a solution says what to solve", board.status.text,
+		"Solve 1.1 again to see your wiring inside this part.")
+
+
+func check_several_dials() -> void:
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("more clues open next", level.title.text, "1.3 More clues")
+	var results: Array[PartView] = []
+	for clue in 3:
+		var dial: DialView = add_with_mouse(0)
+		var product := add_with_mouse(1)
+		drag_wire(input_view(clue), product.input_ports[0])
+		drag_wire(dial, product.input_ports[1])
+		type_setting(dial, ["1.5", "0.7", "-0.4"][clue])
+		results.append(product)
+	for index in 2:
+		var sum := add_with_mouse(2)
+		drag_wire(results[index] if index == 0 else results[-1], sum.input_ports[0])
+		drag_wire(results[index + 1], sum.input_ports[1])
+		results.append(sum)
+	drag_wire(results[-1], output_view(0).input_ports[0])
+	expect("eight parts fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("three clues with three dials solve it", main.campaign.is_solved(2), true)
+
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	expect("the built parts are offered", titles.slice(-2), ["Average error", "Several dials"])
+	var part: BuiltView = add_with_mouse(titles.size() - 1)
+	for clue in 3:
+		drag_wire(input_view(clue), part.input_ports[clue])
+	drag_wire(part, output_view(0).input_ports[0])
+	for dial in 3:
+		reach(part.dials[dial].field)
+		player.type(["1.5", "0.7", "-0.4"][dial])
+		player.press(KEY_ENTER)
+	expect("each dial works on its own clue", guesses(), ["6", "13", "2", "9.8"])
+	var grip := player.center(part.dials[1].knob)
+	player.drag(grip, grip + Vector2(0, -8))
+	expect("a knob inside the part turns its own dial", part.dials[1].field.text, "0.9")
+	expect("letting go saves that dial", main.campaign.board(3).setting_of(part.node_id, 1), 0.9)
+	player.click(player.center(part.open_button))
+	expect("a part with dials opens with the dials as solved", level.inside_caption.text,
+		"Your wiring from 1.3, with its case 1 and the dials you set there.")
+	expect("its case 1 is inside", level.opened_board.outputs.get_child(0).value_label.text, "6")
+	player.click(player.center(level.close_button))
+	add_with_mouse(titles.size() - 2)
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("every part button fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
 
 
 func check_mouse() -> void:
@@ -435,6 +584,26 @@ func check_damaged_save() -> void:
 	expect("the damaged save is kept", FileAccess.get_file_as_string(kept), "version = ")
 
 
+func levels_from_error() -> Dictionary[String, String]:
+	var texts: Dictionary[String, String] = {}
+	for number in [3, 4, 5, 5]:
+		var text := FileAccess.get_file_as_string("res://levels/1-0%d.toml" % number)
+		texts["1-0%d.toml" % (texts.size() + 1)] = text.replace(
+			"parts = []", 'parts = ["dial", "multiply", "add"]'
+		)
+	return texts
+
+
+func overlapping_parts() -> int:
+	var shown := board.parts.get_children()
+	var count := 0
+	for first in shown.size():
+		for second in first:
+			if shown[first].get_rect().intersects(shown[second].get_rect()):
+				count += 1
+	return count
+
+
 func open_first_levels() -> void:
 	await start_game("res://levels", new_save_path())
 	await choose_level(0)
@@ -483,6 +652,7 @@ func start_game(levels_folder: String, save_path: String) -> void:
 	main.levels_folder = levels_folder
 	main.save_path = save_path
 	root.add_child(main)
+	root.size = ROOMY_WINDOW
 	main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await process_frame
@@ -527,7 +697,7 @@ func guesses() -> Array:
 
 
 func type_setting(dial: DialView, text: String) -> void:
-	reach(dial.field)
+	reach(dial.dials[0].field)
 	player.type(text)
 	player.press(KEY_ENTER)
 

@@ -17,7 +17,31 @@ struct PlacedPart {
     kind: String,
     at: Place,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    setting: Option<f64>,
+    setting: Option<Setting>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum Setting {
+    One(f64),
+    Several(Vec<f64>),
+}
+
+impl Setting {
+    fn of(settings: &[f64]) -> Option<Self> {
+        match settings {
+            [] => None,
+            [only] => Some(Self::One(*only)),
+            several => Some(Self::Several(several.to_vec())),
+        }
+    }
+
+    fn values(&self) -> &[f64] {
+        match self {
+            Self::One(only) => std::slice::from_ref(only),
+            Self::Several(several) => several,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,7 +78,7 @@ impl Layout {
                 .map(|(index, (id, kind))| PlacedPart {
                     kind: kind.name().to_owned(),
                     at: places.get(index).copied().unwrap_or_default(),
-                    setting: board.dial_setting(id),
+                    setting: Setting::of(board.dial_settings(id)),
                 })
                 .collect(),
             wires: board
@@ -87,11 +111,14 @@ impl Layout {
             if !(x.is_finite() && y.is_finite()) {
                 return None;
             }
-            let id = board.add_part(PartKind::from_name(&part.kind)?);
-            match (board.dial_setting(id), part.setting) {
-                (Some(_), Some(setting)) if setting.is_finite() => board.set_dial(id, setting),
-                (None, None) => {}
-                _ => return None,
+            let kind = PartKind::from_name(&part.kind)?;
+            let settings = part.setting.as_ref().map_or(&[][..], Setting::values);
+            if settings.len() != kind.dial_count() || !settings.iter().all(|it| it.is_finite()) {
+                return None;
+            }
+            let id = board.add_part(kind);
+            for (dial, setting) in settings.iter().enumerate() {
+                board.set_dial(id, dial, *setting);
             }
             parts.push(id);
             places.push(part.at);
