@@ -4,6 +4,7 @@ pub mod curve;
 pub mod layout;
 pub mod letter_model;
 pub mod level;
+pub mod mix_map;
 pub mod names;
 pub mod number_text;
 pub mod random;

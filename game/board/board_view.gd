@@ -134,6 +134,8 @@ func create_part(id: int) -> PartView:
 		var built := BuiltView.create_built(board, id)
 		built.opening_requested.connect(opening_requested.emit)
 		return built
+	if board.neurons_side_by_side(id):
+		return LayerView.create_layer(board, id)
 	if board.dial_count(id):
 		return DialView.create_dial(id, board.title_of(id))
 	return PartView.create(id, board.title_of(id), board.input_count(id))

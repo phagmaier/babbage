@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use crate::board::{Board, DIAL_LIMIT, NodeId, Outlet, PartKind, Socket, squared_error};
 use crate::number_text::{number_text, told_apart, typed_number};
+use crate::random::Random;
 use crate::training_loop::LoopStep;
 use crate::value::Value;
 
@@ -13,6 +14,11 @@ const LONGEST_RUN_IN_SECONDS: f64 = 10.0;
 const LONGEST_ADVANCE: Duration = Duration::from_millis(8);
 const VISIBLE_CLIMB: f64 = 1.01;
 const NO_BLAME_LEFT: f64 = 1e-6;
+const LARGEST_SEED: u32 = 9999;
+const NO_SEED: &str = "none";
+const STARTING_REACH: f64 = 0.5;
+const HIGHEST_START: f64 = 1.0;
+const NOTICEABLE_FALL: f64 = 0.02;
 
 type Values = BTreeMap<Outlet, Value>;
 
@@ -20,6 +26,7 @@ type Values = BTreeMap<Outlet, Value>;
 pub struct Settings {
     step_size: f64,
     rounds: usize,
+    seed: Option<u32>,
 }
 
 impl Settings {
@@ -33,20 +40,50 @@ impl Settings {
         if !(1..=MOST_ROUNDS).contains(&rounds) {
             return Err(refused_rounds());
         }
-        Ok(Self { step_size, rounds })
+        Ok(Self {
+            step_size,
+            rounds,
+            seed: None,
+        })
     }
 
     pub fn type_step_size(&mut self, text: &str) -> Result<(), String> {
         let step_size =
             typed_number(text).ok_or("The step size needs a number, such as 0.05.".to_owned())?;
-        *self = Self::read(step_size, self.rounds)?;
+        self.step_size = Self::read(step_size, self.rounds)?.step_size;
         Ok(())
     }
 
     pub fn type_rounds(&mut self, text: &str) -> Result<(), String> {
         let rounds = text.trim().parse().map_err(|_| refused_rounds())?;
-        *self = Self::read(self.step_size, rounds)?;
+        self.rounds = Self::read(self.step_size, rounds)?.rounds;
         Ok(())
+    }
+
+    pub fn start_from_next_seed(&mut self, board: &mut Board) -> Result<(), String> {
+        let next = self.seed.map_or(1, |seed| seed % LARGEST_SEED + 1);
+        self.start_from(next, board)
+    }
+
+    pub fn start_from_typed_seed(&mut self, text: &str, board: &mut Board) -> Result<(), String> {
+        let seed = text.trim().parse().ok();
+        let seed = seed.filter(|seed| (1..=LARGEST_SEED).contains(seed));
+        let refusal = || format!("The seed needs a whole number from 1 to {LARGEST_SEED}.");
+        self.start_from(seed.ok_or_else(refusal)?, board)
+    }
+
+    fn start_from(&mut self, seed: u32, board: &mut Board) -> Result<(), String> {
+        if board.parts().all(|(_, kind)| kind.dial_count() == 0) {
+            return Err("There are no dials on the board yet.".to_owned());
+        }
+        pick_dials(board, &mut Random::from_seed(seed.into()));
+        self.seed = Some(seed);
+        Ok(())
+    }
+
+    pub fn seed_text(&self) -> String {
+        self.seed
+            .map_or_else(|| NO_SEED.to_owned(), |seed| seed.to_string())
     }
 
     pub fn step_size_text(&self) -> String {
@@ -55,6 +92,25 @@ impl Settings {
 
     pub fn rounds(&self) -> usize {
         self.rounds
+    }
+}
+
+fn pick_dials(board: &mut Board, random: &mut Random) {
+    let wired = board
+        .outputs()
+        .flat_map(|output| board.parts_behind(output))
+        .collect::<Vec<_>>();
+    let is_loose = |part: &(NodeId, PartKind)| !wired.contains(part);
+    let loose: Vec<_> = board.parts().filter(is_loose).collect();
+    for (part, kind) in wired.into_iter().chain(loose) {
+        for dial in 0..kind.dial_count() {
+            let setting = if kind.is_start(dial) {
+                random.between(0.0, HIGHEST_START)
+            } else {
+                random.between(-STARTING_REACH, STARTING_REACH)
+            };
+            board.turn_dial(part, dial, setting);
+        }
     }
 }
 
@@ -103,6 +159,34 @@ impl Machine {
             last_part,
             examples,
         })
+    }
+
+    fn is_straight(&self) -> bool {
+        let clues: BTreeSet<NodeId> = self.board.inputs().collect();
+        let mut follows_clues = clues;
+        for (id, kind) in &self.parts {
+            let sources = (0..kind.input_count())
+                .filter_map(|slot| self.board.source(Socket { node: *id, slot }));
+            let following = sources
+                .filter(|source| follows_clues.contains(&source.node))
+                .count();
+            let bends = match kind {
+                PartKind::Bend => following > 0,
+                PartKind::Multiply | PartKind::Dot => following > 1,
+                _ => false,
+            };
+            if bends {
+                return false;
+            }
+            if following > 0 {
+                follows_clues.insert(*id);
+            }
+        }
+        true
+    }
+
+    fn has_bend(&self) -> bool {
+        self.parts.iter().any(|(_, kind)| *kind == PartKind::Bend)
     }
 
     fn dials(&self) -> Vec<f64> {
@@ -323,7 +407,7 @@ impl Training {
         self.kept.error < target.error
     }
 
-    pub fn report(&self, target: &Target) -> String {
+    pub fn report(&self, target: &Target, when_straight: Option<&str>) -> String {
         let (first, last) = (self.errors[0], self.errors[self.rounds_done()]);
         let [kept, to_beat] = told_apart(self.kept.error, target.error);
         let [first, _] = told_apart(first, self.kept.error);
@@ -332,7 +416,9 @@ impl Training {
             several => format!("{several} rounds"),
         };
         let was_cut_short = self.is_over && self.rounds_done() < self.settings.rounds;
-        let has_climbed = !last.is_finite() || last > self.kept.error * VISIBLE_CLIMB;
+        let ends_below_target = self.beats(target) && last < target.error;
+        let has_climbed =
+            !last.is_finite() || (last > self.kept.error * VISIBLE_CLIMB && !ends_below_target);
         let verdict = if self.beats(target) {
             format!("That is below {to_beat}, {}.", target.name)
         } else {
@@ -352,11 +438,19 @@ impl Training {
             );
         }
         let fall = format!("In {rounds} the average error went from {first} to {kept}. {verdict}");
-        if was_cut_short {
+        let lesson = when_straight.filter(|_| !self.beats(target) && self.machine.is_straight());
+        if let Some(lesson) = lesson {
+            format!("{fall} {lesson}")
+        } else if was_cut_short {
             let limit = number_text(DIAL_LIMIT);
             format!("{fall} Training stopped because the next step would turn a dial past {limit}.")
         } else if self.beats(target) {
             fall
+        } else if self.machine.has_bend() && self.has_stopped_falling() {
+            format!(
+                "{fall} The error has all but stopped falling. Some starting dials lead to a dead \
+                 end like this one, so choose “New starting dials” and train again."
+            )
         } else if self.has_blame_left() {
             format!("{fall} It was still falling, so train again or try a bigger step size.")
         } else {
@@ -365,6 +459,11 @@ impl Training {
                  machine. Does every clue reach a dial?"
             )
         }
+    }
+
+    fn has_stopped_falling(&self) -> bool {
+        let earlier = self.errors[self.rounds_done() * 3 / 4];
+        self.kept.error > earlier * (1.0 - NOTICEABLE_FALL)
     }
 
     fn has_blame_left(&self) -> bool {
@@ -376,11 +475,15 @@ impl Training {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use crate::level::Level;
+    use crate::mix_map::{Mix, dividing_line};
 
     const HANDS_OFF: &str = include_str!("../../../game/levels/2-09.toml");
     const TUNE_IT_BY_HAND: &str = include_str!("../../../game/levels/1-07.toml");
+    const THE_BEND: &str = include_str!("../../../game/levels/2-10.toml");
     const TINY_NUDGE: f64 = 1e-5;
     const LOWEST_POSSIBLE_ERROR: f64 = 0.260_970_155;
     const WORKING_ORDERS: [[LoopStep; 4]; 5] = {
@@ -561,7 +664,7 @@ mod tests {
             let error = level().average_error(&kept).unwrap();
             assert!(error <= before, "{error} is worse than {before}");
             assert_eq!(error, training.errors()[training.kept_round()]);
-            let message = training.report(&limit());
+            let message = training.report(&limit(), None);
             assert!(message.starts_with("The error ran away to "), "{message}");
             assert!(message.contains("The step size is probably too big"));
         }
@@ -591,18 +694,21 @@ mod tests {
     #[test]
     fn a_report_says_what_the_error_did_and_what_to_try() {
         assert_eq!(
-            train(0.1, 500).report(&limit()),
+            train(0.1, 500).report(&limit(), None),
             "The error ran away to 7.2e4 in 2 rounds, so training stopped. The step size is \
              probably too big: each step jumps past the bottom and lands farther away than the \
              last. The dials are back where the error was lowest, at 87.0921. It has to get \
              below 1, the limit from 1.7."
         );
         assert_eq!(
-            train(0.031, 20).report(&limit()).split(" The step").next(),
+            train(0.031, 20)
+                .report(&limit(), None)
+                .split(" The step")
+                .next(),
             Some("The error climbed to 845.01 by the end of 20 rounds.")
         );
         assert_eq!(
-            train(0.02, 200).report(&limit()),
+            train(0.02, 200).report(&limit(), None),
             "In 200 rounds the average error went from 87.0921 to 1.1455. It has to get below 1, \
              the limit from 1.7. It was still falling, so train again or try a bigger step size."
         );
@@ -611,7 +717,7 @@ mod tests {
             name: "your best from 1.7".to_owned(),
         };
         assert_eq!(
-            train(0.02, 4000).report(&close),
+            train(0.02, 4000).report(&close, None),
             "In 4000 rounds the average error went from 87.0921 to 0.26097. That is below \
              0.26098, your best from 1.7."
         );
@@ -624,7 +730,7 @@ mod tests {
         let dial = board.add_part(PartKind::Dial);
         wire(&mut board, dial, guess, 0);
         let training = finish(begin(&board, 0.1, 500).unwrap());
-        let message = training.report(&limit());
+        let message = training.report(&limit(), None);
         assert!(
             message.ends_with("Does every clue reach a dial?"),
             "{message}"
@@ -652,6 +758,223 @@ mod tests {
             refusal(&board),
             "Babbage can’t send blame back through Step, so it can’t train a machine that uses it."
         );
+    }
+
+    fn bend_level() -> Level {
+        Level::parse("2-10.toml", THE_BEND).unwrap()
+    }
+
+    fn chain(level: &Level, kinds: &[PartKind]) -> Board {
+        let mut board = level.empty_board();
+        let (mut last, guess) = ends(&board);
+        for kind in kinds {
+            let part = board.add_part(*kind);
+            for slot in 0..kind.input_count() {
+                wire(&mut board, last, part, slot);
+            }
+            last = part;
+        }
+        wire(&mut board, last, guess, 0);
+        board
+    }
+
+    fn train_from_seed(kinds: &[PartKind], seed: u32, rounds: usize) -> Training {
+        let level = bend_level();
+        let mut settings = level.contest.as_ref().unwrap().settings;
+        settings.type_rounds(&rounds.to_string()).unwrap();
+        let mut board = chain(&level, kinds);
+        settings
+            .start_from_typed_seed(&seed.to_string(), &mut board)
+            .unwrap();
+        let order = WORKING_ORDERS[0].to_vec();
+        finish(Training::begin(&board, level.examples(&board), order, settings).unwrap())
+    }
+
+    fn bend_target() -> Target {
+        Target {
+            error: bend_level().error_limit().unwrap(),
+            name: "the limit".to_owned(),
+        }
+    }
+
+    const HIDDEN_LAYER: [PartKind; 3] = [PartKind::Layer, PartKind::Bend, PartKind::Neuron];
+
+    #[test]
+    fn a_hidden_layer_solves_the_bend_from_most_seeds_and_the_rest_hear_about_dead_ends() {
+        const SEEDS_PER_THREAD: u32 = 5;
+        const FIRST_SEEDS: u32 = 8;
+        let default_rounds = bend_level().contest.unwrap().settings.rounds();
+        let is_solved_from = |seed| {
+            let training = train_from_seed(&HIDDEN_LAYER, seed, default_rounds);
+            let message = training.report(&bend_target(), Some("straight"));
+            let is_solved = training.beats(&bend_target());
+            let advice = if is_solved {
+                "below 0.05, the limit."
+            } else {
+                "choose “New starting dials”"
+            };
+            assert!(message.contains(advice), "seed {seed}: {message}");
+            assert!(!message.contains("too big"), "seed {seed}: {message}");
+            assert!(is_solved || seed > FIRST_SEEDS, "seed {seed}: {message}");
+            is_solved
+        };
+        let solved: usize = thread::scope(|scope| {
+            let groups = [0, 1, 2, 3].map(|group| {
+                let seeds = group * SEEDS_PER_THREAD + 1..=(group + 1) * SEEDS_PER_THREAD;
+                scope.spawn(move || seeds.filter(|seed| is_solved_from(*seed)).count())
+            });
+            groups.map(|group| group.join().unwrap()).iter().sum()
+        });
+        assert!(solved >= 16, "{solved} of 20");
+    }
+
+    #[test]
+    fn no_machine_without_a_bend_gets_near_the_limit_and_its_line_is_straight() {
+        const LOWEST_STRAIGHT_ERROR: f64 = 0.2426;
+        let level = bend_level();
+        for kinds in [
+            &[PartKind::Neuron][..],
+            &[PartKind::Layer, PartKind::Neuron],
+            &[PartKind::Layer, PartKind::Layer, PartKind::Neuron],
+        ] {
+            let training = train_from_seed(kinds, 1, 2000);
+            assert!(training.machine.is_straight());
+            assert!(training.kept.error > LOWEST_STRAIGHT_ERROR, "{kinds:?}");
+            let message = training.report(&bend_target(), Some("Something has to bend it."));
+            assert!(message.ends_with("Something has to bend it."), "{message}");
+
+            let board = training.kept_board();
+            let line = dividing_line(&level.guesses_across_map(&board));
+            let ends = [line[0][0], line[line.len() - 1][1]];
+            for spot in line.iter().flatten() {
+                let bulge = turn(ends[0], ends[1], *spot);
+                assert!(bulge.abs() < 1e-9, "{kinds:?}: {bulge}");
+            }
+            let right = level.cases_on_the_right_side(&board).unwrap();
+            assert!(right <= 18, "{kinds:?}: {right} of 24");
+        }
+
+        let bent = train_from_seed(&HIDDEN_LAYER, 1, 2000).kept_board();
+        assert_eq!(level.cases_on_the_right_side(&bent), Some(24));
+    }
+
+    fn turn(start: Mix, end: Mix, spot: Mix) -> f64 {
+        (end[0] - start[0]) * (spot[1] - start[1]) - (end[1] - start[1]) * (spot[0] - start[0])
+    }
+
+    #[test]
+    fn multiplying_clues_by_clues_is_not_straight_but_multiplying_by_a_dial_is() {
+        let level = bend_level();
+        let read = |board: &Board| Machine::read(board, level.examples(board)).unwrap();
+        let squares = chain(&level, &[PartKind::Multiply, PartKind::Neuron]);
+        assert!(!read(&squares).is_straight());
+
+        let mut board = chain(&level, &[PartKind::Neuron]);
+        let (_, guess) = ends(&board);
+        let neuron = board.parts().next().unwrap().0;
+        let [dial, scaled] = [PartKind::Dial, PartKind::Multiply].map(|it| board.add_part(it));
+        for (source, node, slot) in [(neuron, scaled, 0), (dial, scaled, 1), (scaled, guess, 0)] {
+            wire(&mut board, source, node, slot);
+        }
+        assert!(read(&board).is_straight());
+    }
+
+    #[test]
+    fn a_hidden_layer_that_starts_at_0_is_stuck_and_says_what_to_do() {
+        let level = bend_level();
+        let board = chain(&level, &HIDDEN_LAYER);
+        let settings = Settings::read(0.1, 500).unwrap();
+        let order = WORKING_ORDERS[0].to_vec();
+        let training =
+            finish(Training::begin(&board, level.examples(&board), order, settings).unwrap());
+        let message = training.report(&bend_target(), Some("straight"));
+        assert!(message.contains("choose “New starting dials”"), "{message}");
+        let layer = training.kept_board().parts().next().unwrap().0;
+        assert_eq!(training.kept_board().dial_settings(layer), [0.0; 12]);
+    }
+
+    #[test]
+    fn blame_through_a_hidden_layer_matches_nudges_of_the_whole_machine() {
+        let level = bend_level();
+        let mut blamed = [false; 16];
+        for seed in ["1", "2", "3"] {
+            let mut board = chain(&level, &HIDDEN_LAYER);
+            let mut settings = Settings::read(0.1, 1).unwrap();
+            settings.start_from_typed_seed(seed, &mut board).unwrap();
+            let mut machine = Machine::read(&board, level.examples(&board)).unwrap();
+            let off_the_corners = machine.dials().into_iter().map(|dial| dial + 0.0031);
+            let settings: Vec<f64> = off_the_corners.collect();
+            assert_eq!(settings.len(), blamed.len());
+            machine.set_dials(&settings);
+            let blame = machine.average_blame(&machine.guess_every_example());
+            for (dial, blame) in blame.into_iter().enumerate() {
+                let [low, high] = [-TINY_NUDGE, TINY_NUDGE].map(|nudge| {
+                    let mut nudged = settings.clone();
+                    nudged[dial] += nudge;
+                    machine.set_dials(&nudged);
+                    level.average_error(&machine.board).unwrap()
+                });
+                let slope = (high - low) / (2.0 * TINY_NUDGE);
+                let gap = (blame - slope).abs();
+                assert!(gap < 1e-6, "dial {dial}: {blame} is not {slope}");
+                blamed[dial] |= blame != 0.0;
+            }
+        }
+        assert_eq!(blamed, [true; 16]);
+    }
+
+    #[test]
+    fn a_seed_always_picks_the_same_dials_however_the_parts_were_added() {
+        let level = bend_level();
+        let forward = chain(&level, &HIDDEN_LAYER);
+        let mut backward = level.empty_board();
+        let (clues, guess) = ends(&backward);
+        let [neuron, bend, layer] =
+            [PartKind::Neuron, PartKind::Bend, PartKind::Layer].map(|kind| backward.add_part(kind));
+        for (source, node) in [
+            (clues, layer),
+            (layer, bend),
+            (bend, neuron),
+            (neuron, guess),
+        ] {
+            wire(&mut backward, source, node, 0);
+        }
+        let dials = |board: &Board| {
+            let guess = board.outputs().next().unwrap();
+            let parts = board.parts_behind(guess).into_iter();
+            parts
+                .flat_map(|(part, _)| board.dial_settings(part).to_vec())
+                .collect::<Vec<_>>()
+        };
+        let mut settings = Settings::read(0.1, 1).unwrap();
+        let refusal = settings.start_from_next_seed(&mut level.empty_board());
+        assert_eq!(refusal.unwrap_err(), "There are no dials on the board yet.");
+        assert_eq!(settings.seed_text(), "none");
+
+        let mut board = forward.clone();
+        settings.start_from_next_seed(&mut board).unwrap();
+        assert_eq!(settings.seed_text(), "1");
+        let first = dials(&board);
+        assert!(first.iter().all(|dial| (-0.5..=1.0).contains(dial)));
+        assert!(first[9..12].iter().all(|start| *start >= 0.0));
+        settings.start_from_next_seed(&mut board).unwrap();
+        assert_eq!(settings.seed_text(), "2");
+        assert_ne!(dials(&board), first);
+        for mut board in [board, backward] {
+            settings.start_from_typed_seed(" 1 ", &mut board).unwrap();
+            assert_eq!(dials(&board), first);
+        }
+
+        let mut board = forward;
+        for text in ["0", "10000", "-1", "1.5", "none", ""] {
+            let refusal = settings.start_from_typed_seed(text, &mut board);
+            assert!(refusal.unwrap_err().contains("from 1 to 9999"), "{text}");
+        }
+        assert_eq!(settings.seed_text(), "1");
+        assert_eq!(dials(&board), [0.0; 16]);
+        settings.start_from_typed_seed("9999", &mut board).unwrap();
+        settings.start_from_next_seed(&mut board).unwrap();
+        assert_eq!(dials(&board), first);
     }
 
     #[test]

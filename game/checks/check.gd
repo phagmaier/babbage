@@ -3,6 +3,7 @@ extends SceneTree
 const LEVEL := "res://levels/2-04.toml"
 const ROOMY_WINDOW := Vector2(1280, 720)
 const LAPTOP_WINDOW := Vector2(1366, 700)
+const DESKTOP_WINDOW := Vector2(1920, 1010)
 const VISIBLE_AND_GENERATED_CASES := 23
 const CASE_WITH_LONG_LISTS := 15
 const ROADS_LEFT := 200.0
@@ -10,6 +11,8 @@ const GAP_BETWEEN_FONTS := 2.0
 const GROUPS := "res://checks/groups.json"
 const LOOP := 1
 const TRAINING := 2
+const LOOP_BEFORE_BEND := 0
+const BEND := 1
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
 var player: CheckPlayer
@@ -1264,6 +1267,175 @@ func check_training_by_keyboard() -> void:
 	expect("a paused training that is stopped is no longer paused", [
 		level.training_panel.is_training(), level.training_panel.progress.text.ends_with(" of 500")
 	], [false, true])
+
+
+func check_bend() -> void:
+	await open_bend()
+	var panel := level.training_panel
+	expect("the bend shows one recipe of each kind", level.cases.get_child_count(), 3)
+	expect("the score to beat is the limit", level.error_goal.text, "Get it below 0.05, the limit")
+	expect("an unwired machine has no line on the map", [level.map.line.size(), level.map.right_side], [0, ""])
+	player.click(player.center(panel.next_seed_button))
+	expect("starting dials need dials", [board.status.text, panel.seed_field.text],
+		["There are no dials on the board yet.", "none"])
+
+	var neuron := add_titled("Neuron")
+	drag_wire(input_view(0), neuron.input_ports[0])
+	drag_wire(neuron, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("a machine without a bend is told why it fails", level.message.text.ends_with(
+		"No straight line has all the liked recipes on one side."), true)
+	expect("a failed machine solves nothing", main.campaign.is_solved(BEND), false)
+	expect("its line on the map is straight", [level.map.line.size() > 2, bulge_of_line() < 0.5], [true, true])
+	await picture("bend-straight")
+
+	player.click(player.center(neuron.remove_button))
+	var parts := wire_hidden_layer()
+	expect("a hidden layer finds room on a desktop screen", overlapping_parts(), 0)
+	expect("a Layer has a number for every dial", parts[0].dials.size(), 12)
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("dials that start at 0 lead to a dead end", level.message.text.contains(
+		"choose “New starting dials” and train again"), true)
+
+	player.click(player.center(panel.next_seed_button))
+	expect("new starting dials say their seed", panel.seed_field.text, "1")
+	var first := all_settings(parts)
+	expect("every dial has moved", first.count(0.0) < 3, true)
+	player.click(player.center(panel.next_seed_button))
+	expect("each press picks other dials", [panel.seed_field.text, all_settings(parts) == first], ["2", false])
+	type_into(panel.seed_field, "1")
+	expect("a seed gives the same dials again", all_settings(parts), first)
+	expect("no text overlaps with starting dials", crowded_views(), [])
+	await picture("bend-start")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("a hidden layer solves the pattern", [main.campaign.is_solved(BEND), level.message.text.contains(
+		"That is below 0.05, the limit. You used the fewest parts possible: 3.")], [true, true])
+	expect("every recipe is on the right side", level.map.right_side, "24 of 24 right")
+	expect("its line on the map bends", bulge_of_line() > 5, true)
+	expect("no text overlaps with trained dials", crowded_views(), [])
+	expect("Layer and Bend join the toolbox", Array(main.campaign.toolbox_titles()), ["Layer", "Bend", "Trainer"])
+	await picture("bend-solved")
+
+	player.click(player.center(card(2)))
+	expect("the map follows the case", level.map.shown_case, 2)
+	type_into(panel.seed_field, "1")
+	expect("Enter on the same seed starts over", all_settings(parts), first)
+	expect("starting over keeps the level solved", main.campaign.is_solved(BEND), true)
+	await resize_window(LAPTOP_WINDOW)
+	await picture("bend-laptop")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the bend fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	for shown: Control in [panel.seed_field, panel.next_seed_button, panel.plot, panel.progress]:
+		expect("the starting dials fit beside the board",
+			main.get_global_rect().encloses(shown.get_global_rect()), true)
+	expect("a whole Layer fits on the smallest board", parts[0].size.y <= board.surface.size.y, true)
+	await picture("bend-smallest")
+
+
+func check_chapter_2_ending() -> void:
+	expect("the bend leads to the end of the chapter", level.next_button.text, "End of chapter")
+	reach(level.next_button)
+	player.press(KEY_ENTER)
+	await process_frame
+	await process_frame
+	var ending := main.ending
+	expect("the ending names chapter 2", ending.heading.text, "End of chapter 2")
+	expect("Babbage shows all 16 trained dials", ending.figure.knobs.size(), 16)
+	var room := Rect2(BabbageFigure.DIALS)
+	for knob in ending.figure.knobs:
+		var place := ending.figure.dial_rows.get_transform() * knob.get_rect()
+		expect("a trained dial fits on Babbage", room.encloses(place), true)
+	expect("nothing follows chapter 2 yet", ending.next_button.visible, false)
+	expect("the map is the way on", root.gui_get_focus_owner(), ending.map_button)
+	await picture("ending-2")
+
+
+func check_starting_dials_by_keyboard() -> void:
+	await open_bend()
+	var panel := level.training_panel
+	var parts := wire_hidden_layer()
+	reach(panel.next_seed_button)
+	player.press(KEY_ENTER)
+	var first := all_settings(parts)
+	reach(parts[0].dials[4].field)
+	player.type("0.25")
+	player.press(KEY_ENTER)
+	expect("a dial in a Layer can be typed", board.board.setting_of(parts[0].node_id, 4), 0.25)
+	type_into(panel.seed_field, "0")
+	expect("a seed of 0 is refused", [board.status.text, panel.seed_field.text],
+		["The seed needs a whole number from 1 to 9999.", "1"])
+	reach(panel.seed_field)
+	player.press(KEY_ENTER)
+	expect("Enter on the seed picks its dials again", all_settings(parts), first)
+	await restart()
+	await choose_level(BEND)
+	panel = level.training_panel
+	parts = board.parts.get_children()
+	expect("starting dials survive a restart", all_settings(parts), first)
+
+	reach(level.run_button)
+	player.press(KEY_ENTER)
+	await wait_for_round(5)
+	player.press(KEY_ENTER)
+	var paused := all_settings(parts)
+	player.click(player.center(panel.next_seed_button))
+	player.click(player.center(panel.seed_field))
+	player.type("7")
+	player.press(KEY_ENTER)
+	expect("starting dials are locked during training", [all_settings(parts), panel.seed_field.text],
+		[paused, "none"])
+	player.click(player.center(level.stop_button))
+	expect("stopping unlocks them", panel.is_training(), false)
+	player.click(player.center(panel.next_seed_button))
+	expect("they can be picked again", all_settings(parts), first)
+
+
+func open_bend() -> void:
+	Engine.time_scale = 1.0
+	await start_game(write_levels({
+		"2-08.toml": FileAccess.get_file_as_string("res://levels/2-08.toml"),
+		"2-10.toml": FileAccess.get_file_as_string("res://levels/2-10.toml").replace(
+			'parts = ["layer", "bend"]',
+			'parts = ["layer", "bend", "dial", "multiply", "add", "error", "average_error",'
+			+ ' "several_dials", "total", "dot", "neuron", "nudge", "step", "add_backward",'
+			+ ' "multiply_backward", "error_backward", "total_backward", "neuron_backward",'
+			+ ' "split_backward"]'
+		),
+	}), new_save_path())
+	main.campaign.run_loop(LOOP_BEFORE_BEND, PackedStringArray(["guess", "blame", "turn", "clear"]))
+	main.map.refresh()
+	await resize_window(DESKTOP_WINDOW)
+	await choose_level(BEND)
+	Engine.time_scale = 4.0
+
+
+func wire_hidden_layer() -> Array:
+	var parts := ["Layer", "Bend", "Neuron"].map(add_titled)
+	drag_wire(input_view(0), parts[0].input_ports[0])
+	drag_wire(parts[0], parts[1].input_ports[0])
+	drag_wire(parts[1], parts[2].input_ports[0])
+	drag_wire(parts[2], output_view(0).input_ports[0])
+	return parts
+
+
+func all_settings(parts: Array) -> Array:
+	var settings := []
+	for part: PartView in parts:
+		for dial in part.dials.size():
+			settings.append(board.board.setting_of(part.node_id, dial))
+	return settings
+
+
+func bulge_of_line() -> float:
+	var places := level.map.places_of(level.map.line)
+	var most := 0.0
+	for place in places:
+		var along := Geometry2D.get_closest_point_to_segment_uncapped(place, places[0], places[-1])
+		most = maxf(most, along.distance_to(place))
+	return most
 
 
 func open_training() -> void:

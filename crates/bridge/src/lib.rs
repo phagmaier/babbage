@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
+use babbage_core::mix_map::{self, Mix};
 use babbage_core::number_text::{number_text, told_apart, typed_number};
 use babbage_core::training;
 use babbage_core::training_loop::{self, LoopStep, StepResult};
@@ -399,6 +400,79 @@ impl Level {
     }
 
     #[func]
+    fn has_random_start(&self) -> bool {
+        let contest = self.contents.contest.as_ref();
+        contest.is_some_and(|contest| contest.has_random_start)
+    }
+
+    #[func]
+    fn has_map(&self) -> bool {
+        self.contents.map.is_some()
+    }
+
+    #[func]
+    fn map_corners(&self) -> PackedStringArray {
+        texts(self.contents.map.iter().flat_map(|map| &map.corners))
+    }
+
+    #[func]
+    fn map_kinds(&self) -> PackedStringArray {
+        texts(self.contents.map.iter().flat_map(|map| &map.kinds))
+    }
+
+    #[func]
+    fn map_spots() -> PackedVector3Array {
+        mix_map::spots().into_iter().map(vector_of_mix).collect()
+    }
+
+    #[func]
+    fn map_triangles() -> PackedInt32Array {
+        let corners = mix_map::triangles().into_iter().flatten();
+        corners.map(|spot| spot as i32).collect()
+    }
+
+    #[func]
+    fn map_guesses(&self, board: Gd<Board>) -> PackedFloat64Array {
+        self.contents
+            .guesses_across_map(&board.bind().wiring)
+            .into()
+    }
+
+    #[func]
+    fn map_line(guesses: PackedFloat64Array) -> PackedVector3Array {
+        let line = mix_map::dividing_line(guesses.as_slice());
+        line.into_iter().flatten().map(vector_of_mix).collect()
+    }
+
+    #[func]
+    fn case_count(&self) -> u32 {
+        self.contents.case_count() as u32
+    }
+
+    #[func]
+    fn mix_in_case(&self, case: u32) -> Vector3 {
+        let mix = self.contents.mix_in_case(case as usize);
+        mix.map_or(Vector3::ZERO, vector_of_mix)
+    }
+
+    #[func]
+    fn is_first_kind(&self, case: u32) -> bool {
+        self.contents.is_first_kind(case as usize)
+    }
+
+    #[func]
+    fn right_side_text(&self, board: Gd<Board>) -> GString {
+        let wiring = &board.bind().wiring;
+        let right = self.contents.cases_on_the_right_side(wiring);
+        right
+            .map_or_else(String::new, |right| {
+                format!("{right} of {} right", self.contents.case_count())
+            })
+            .as_str()
+            .into()
+    }
+
+    #[func]
     fn input_names(&self) -> PackedStringArray {
         texts(self.contents.inputs.iter().map(|input| &input.name))
     }
@@ -560,6 +634,29 @@ impl TrainingSettings {
     #[func]
     fn type_rounds(&mut self, text: GString) -> GString {
         refusal_of(self.contents.type_rounds(&text.to_string()))
+    }
+
+    #[func]
+    fn seed_text(&self) -> GString {
+        self.contents.seed_text().as_str().into()
+    }
+
+    #[func]
+    fn start_from_next_seed(&mut self, mut board: Gd<Board>) -> GString {
+        let mut board = board.bind_mut();
+        let attempt = self.contents.start_from_next_seed(&mut board.wiring);
+        board.settle();
+        refusal_of(attempt)
+    }
+
+    #[func]
+    fn start_from_typed_seed(&mut self, text: GString, mut board: Gd<Board>) -> GString {
+        let mut board = board.bind_mut();
+        let attempt = self
+            .contents
+            .start_from_typed_seed(&text.to_string(), &mut board.wiring);
+        board.settle();
+        refusal_of(attempt)
     }
 }
 
@@ -803,6 +900,14 @@ impl Board {
     }
 
     #[func]
+    fn neurons_side_by_side(&self, part: u32) -> u32 {
+        match self.kind(part) {
+            Some(PartKind::Layer) => board::LAYER_NEURONS as u32,
+            _ => 0,
+        }
+    }
+
+    #[func]
     fn input_names(&self, part: u32) -> PackedStringArray {
         texts(self.kind(part).map_or(&[][..], PartKind::input_names))
     }
@@ -981,6 +1086,11 @@ fn pairs(places: &PackedVector2Array) -> Vec<Place> {
 
 fn vectors(places: &[Place]) -> PackedVector2Array {
     places.iter().map(|(x, y)| Vector2::new(*x, *y)).collect()
+}
+
+fn vector_of_mix(mix: Mix) -> Vector3 {
+    let [left, top, right] = mix.map(|share| share as f32);
+    Vector3::new(left, top, right)
 }
 
 fn vectors_on_curve(points: impl IntoIterator<Item = (f64, f64)>) -> PackedVector2Array {

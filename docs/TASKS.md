@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-019
-- Last done: BAB-018
+- Next: BAB-020
+- Last done: BAB-019
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -18,16 +18,7 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 ## M3: Chapter 2, where Babbage learns by itself
 
-Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself.
-
-- [ ] BAB-019: Solve what no straight line can in level 2.10 and end chapter 2
-  - Spec: LEVELS.md 2.10, Chapter endings, Training a machine
-  - Files: `crates/core/`, `game/level/`, `game/levels/`, `game/ending/`
-  - Note: Neuron, backward sends out no blame for its clues, because in 2.6 they are given. Behind a hidden layer they come from other neurons, so the backward side of Layer has to send that blame out.
-  - Note: `training.rs` trains any wiring whose parts have a `blame` in `board.rs`, so Bend and Layer need one each. The test beside it nudges every such part.
-  - Note: training starts from the dials on the board, and zeros can't train a hidden layer. This level needs a seed and a way to get new starting dials.
-  - Note: use `max(0, x)` for the bend, as the letter models do. Choose a pattern and starting dials that train reliably, and record the settings in SPEC.md.
-  - Done when: a machine without a bend visibly can't solve the pattern, and the level explains why; one with a hidden layer trains to a pass from each of at least 10 seeds; blame through Bend and Layer matches nudges; Bend and Layer are unlocked; the chapter ends with a scene in which Babbage is still silent.
+All ten levels can be played. The map finds new level files by itself.
 
 - [ ] BAB-020: Skip slopes and steps with a challenge
   - Spec: Hints and skipping, Skip challenges, Error curve, Nudge, Step
@@ -36,7 +27,7 @@ Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map 
 
 ## M4: Chapter 3 (outline)
 
-Goal: Babbage speaks. Spec: Code levels, Story, LEVELS.md chapter 3. Uses the letter models, settings, and names already in `crates/core` and `data/names`.
+Goal: Babbage speaks. Spec: Code levels, Story, LEVELS.md chapter 3. Uses the letter models, settings, and names already in `crates/core` and `data/names`. Neuron and Layer only take 3 clues, and Layer has only 3 neurons, so the letter models need bigger ones.
 
 Outcomes: letter input and count tables; a choice of player code language, with proof that endless code can be stopped; code levels 3.3 and 3.12; surprise, entropy, softmax, and cross-entropy parts; the comparison between the trained model and the counts; the three-letter model; held-out names; the first-words scene; the probability and entropy skip challenges.
 
@@ -44,4 +35,4 @@ Outcomes: letter input and count tables; a choice of player code language, with 
 
 Goal: other people can download and play it. Spec: Acceptance for the first version.
 
-Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
+Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720 and the three parts of 2.10 overlap at 1366 × 768 once the whole toolbox is on screen; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.

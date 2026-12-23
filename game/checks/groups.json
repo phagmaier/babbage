@@ -9,5 +9,7 @@
   "loop": ["check_loop_by_mouse", "check_loop_by_keyboard"],
   "training": ["check_training", "check_training_lock"],
   "trained": ["check_training_restart", "check_training_by_keyboard"],
+  "bend": ["check_bend", "check_chapter_2_ending"],
+  "starting": ["check_starting_dials_by_keyboard"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

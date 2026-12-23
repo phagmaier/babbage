@@ -10,6 +10,7 @@ use crate::board::{
     Board, DIAL_LIMIT, INCOMING_BLAME, NEURON_CLUES, NUDGE, NodeId, PartKind, Signal, squared_error,
 };
 use crate::curve::{Curve, Spot};
+use crate::mix_map::{self, Mix, MixMap};
 use crate::number_text::number_text;
 use crate::random::Random;
 use crate::training::{Example, Settings};
@@ -28,6 +29,7 @@ const BOTTOM_REACH: f64 = 0.25;
 const GENERATED_BOTTOM_LIMIT: f64 = 5.0;
 const SLOPE_LINE_REACH: f64 = 2.0;
 const SPLIT: &str = "split";
+const ANSWER: &str = "answer";
 const ROADS: [&str; 2] = ["road A", "road B"];
 
 #[derive(Debug)]
@@ -43,6 +45,7 @@ pub struct Level {
     pub outputs: Vec<Output>,
     pub training_loop: Option<TrainingLoop>,
     pub contest: Option<Contest>,
+    pub map: Option<MixMap>,
     fewest_parts: usize,
     task: Task,
     cases: Vec<Vec<Value>>,
@@ -52,8 +55,10 @@ pub struct Level {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Contest {
-    pub rival: String,
+    pub rival: Option<String>,
     pub settings: Settings,
+    pub has_random_start: bool,
+    pub when_straight: Option<String>,
 }
 
 #[derive(Debug)]
@@ -612,6 +617,41 @@ impl Level {
         Some(total / misses.len() as f64)
     }
 
+    pub fn mix_in_case(&self, case: usize) -> Option<Mix> {
+        self.map.as_ref()?.share_of(self.cases.get(case)?)
+    }
+
+    pub fn is_first_kind(&self, case: usize) -> bool {
+        self.expected(0, case)
+            .single()
+            .is_some_and(mix_map::is_first_kind)
+    }
+
+    pub fn case_count(&self) -> usize {
+        self.cases.len()
+    }
+
+    pub fn guesses_across_map(&self, board: &Board) -> Vec<f64> {
+        let Some(map) = &self.map else {
+            return Vec::new();
+        };
+        mix_map::spots()
+            .into_iter()
+            .map(|share| self.first_result(board, &map.case_at(share)))
+            .collect::<Option<_>>()
+            .unwrap_or_default()
+    }
+
+    pub fn cases_on_the_right_side(&self, board: &Board) -> Option<usize> {
+        let guesses: Option<Vec<f64>> = (0..self.cases.len())
+            .map(|case| self.first_result(board, &self.cases[case]))
+            .collect();
+        let is_right = |(case, guess): &(usize, f64)| {
+            guess.is_finite() && mix_map::is_first_kind(*guess) == self.is_first_kind(*case)
+        };
+        Some(guesses?.into_iter().enumerate().filter(is_right).count())
+    }
+
     fn distances(&self, board: &Board) -> Option<Vec<f64>> {
         (0..self.cases.len())
             .map(|case| {
@@ -969,6 +1009,7 @@ impl LoopFile {
             outputs: Vec::new(),
             training_loop: Some(self.training_loop),
             contest: None,
+            map: None,
             fewest_parts: 0,
             task: Task::Build(Vec::new()),
             cases: Vec::new(),
@@ -996,6 +1037,8 @@ struct LevelFile {
     error_limit: Option<f64>,
     training: Option<TrainingEntry>,
     curve: Option<CurveEntry>,
+    map: Option<MapEntry>,
+    shown_cases: Option<usize>,
     cases: Vec<BTreeMap<String, Value>>,
     #[serde(default)]
     inputs: Vec<InputEntry>,
@@ -1038,9 +1081,19 @@ struct PatternEntry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct TrainingEntry {
-    beats: String,
+    beats: Option<String>,
     step_size: f64,
     rounds: usize,
+    #[serde(default)]
+    random_start: bool,
+    when_straight: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MapEntry {
+    corners: [String; 3],
+    kinds: [String; 2],
 }
 
 #[derive(Deserialize)]
@@ -1076,6 +1129,16 @@ impl LevelFile {
         if contest.is_some() && !matches!(puzzle.task, Task::Tune { .. }) {
             return Err("training needs a pattern and an error_limit".to_owned());
         }
+        let map = match (self.map.take(), &puzzle.task) {
+            (None, _) => None,
+            (Some(map), Task::Tune { answers, .. }) => Some(MixMap::read(
+                map.corners,
+                map.kinds,
+                &puzzle.cases,
+                answers,
+            )?),
+            (Some(_), _) => return Err("a map needs an error_limit".to_owned()),
+        };
 
         Ok(Level {
             title: self.title,
@@ -1101,6 +1164,7 @@ impl LevelFile {
                 .collect(),
             training_loop: None,
             contest,
+            map,
             fewest_parts: self.fewest_parts,
             task: puzzle.task,
             cases: puzzle.cases,
@@ -1119,6 +1183,10 @@ impl LevelFile {
         let names = inputs.iter().map(|input| &input.name);
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
         let mut task = match (&self.builds, &self.backward_side_of, &self.pattern) {
+            (None, None, None) if self.gives_answers() => return self.answered_puzzle(inputs),
+            _ if self.shown_cases.is_some() => {
+                return Err("shown_cases needs an answer in the cases".to_owned());
+            }
             (Some(parts), None, None) => build(parts_named(parts)?, &inputs, outputs)?,
             (None, Some(part), None) => backward_side(part, &inputs, outputs)?,
             (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, outputs)?),
@@ -1144,6 +1212,50 @@ impl LevelFile {
         task = with_error_limit(task, self.error_limit, noise, &cases)?;
         Ok(Puzzle {
             task,
+            inputs,
+            cases,
+            visible_cases,
+            spots: Vec::new(),
+        })
+    }
+
+    fn gives_answers(&self) -> bool {
+        self.cases.iter().any(|case| case.contains_key(ANSWER))
+    }
+
+    fn answered_puzzle(&self, inputs: Vec<Input>) -> Result<Puzzle, String> {
+        if self.outputs.len() != 1 {
+            return Err("cases with answers need exactly one output".to_owned());
+        }
+        check_forward_only("a level with answers in its cases", &inputs, &self.outputs)?;
+        let error_limit = self
+            .error_limit
+            .ok_or("answers in the cases need an error_limit")?;
+        let visible_cases = self.shown_cases.unwrap_or(self.cases.len());
+        if !(1..=self.cases.len()).contains(&visible_cases) {
+            return Err(format!(
+                "shown_cases needs to be from 1 to {}, the number of cases",
+                self.cases.len()
+            ));
+        }
+        let mut answers = Vec::new();
+        let mut cases = Vec::new();
+        for (index, case) in self.cases.iter().enumerate() {
+            let in_case = |problem: String| format!("case {} {problem}", index + 1);
+            let mut values = case.clone();
+            let answer = values.remove(ANSWER).and_then(|answer| answer.single());
+            answers.push(
+                answer
+                    .filter(|answer| answer.is_finite())
+                    .ok_or_else(|| in_case("needs an answer that is one number".to_owned()))?,
+            );
+            cases.push(input_values(&values, &inputs).map_err(in_case)?);
+        }
+        Ok(Puzzle {
+            task: Task::Tune {
+                answers,
+                error_limit: sound_error_limit(error_limit)?,
+            },
             inputs,
             cases,
             visible_cases,
@@ -1255,6 +1367,8 @@ impl TrainingEntry {
         Ok(Contest {
             rival: self.beats,
             settings: Settings::read(self.step_size, self.rounds)?,
+            has_random_start: self.random_start,
+            when_straight: self.when_straight,
         })
     }
 }
@@ -1342,20 +1456,23 @@ fn with_error_limit(
     cases: &[Vec<Value>],
 ) -> Result<Task, String> {
     match (task, error_limit) {
-        (Task::MatchPattern(pattern), Some(error_limit)) => {
-            if !(error_limit.is_finite() && error_limit > 0.0) {
-                return Err("the error_limit needs to be above 0".to_owned());
-            }
-            Ok(Task::Tune {
-                answers: noisy_answers(&pattern, noise, cases),
-                error_limit,
-            })
-        }
+        (Task::MatchPattern(pattern), Some(error_limit)) => Ok(Task::Tune {
+            answers: noisy_answers(&pattern, noise, cases),
+            error_limit: sound_error_limit(error_limit)?,
+        }),
         (_, Some(_)) => Err("an error_limit needs a pattern".to_owned()),
         (_, None) if noise > 0.0 => {
             Err("a pattern with noise can’t be matched, so it needs an error_limit".to_owned())
         }
         (task, None) => Ok(task),
+    }
+}
+
+fn sound_error_limit(error_limit: f64) -> Result<f64, String> {
+    if error_limit.is_finite() && error_limit > 0.0 {
+        Ok(error_limit)
+    } else {
+        Err("the error_limit needs to be above 0".to_owned())
     }
 }
 
@@ -2773,7 +2890,7 @@ mod tests {
                 "step size has to be above 0",
             ),
             ("rounds = 500", "rounds = 0", "whole number from 1 to 5000"),
-            ("beats = \"1-07\"\n", "", "missing field `beats`"),
+            ("rounds = 500\n", "", "missing field `rounds`"),
             ("error_limit = 1\n", "", "needs an error_limit"),
         ] {
             assert!(HANDS_OFF.contains(sound), "{sound}");
@@ -2786,6 +2903,74 @@ mod tests {
             .replace("noise = 1.2\n", "");
         let message = Level::parse("2-09.toml", &exact).unwrap_err().to_string();
         assert!(message.contains("training needs a pattern and an error_limit"));
+    }
+
+    const THE_BEND: &str = include_str!("../../../game/levels/2-10.toml");
+
+    #[test]
+    fn a_level_can_give_its_answers_and_show_only_the_first_cases() {
+        let level = Level::parse("2-10.toml", THE_BEND).unwrap();
+        assert_eq!((level.visible_cases(), level.case_count()), (3, 24));
+        let kinds = [0, 1, 2].map(|case| level.is_first_kind(case));
+        assert_eq!(kinds, [true, false, true]);
+        assert_eq!(level.mix_in_case(0), Some([0.4, 0.1, 0.5]));
+
+        let mut board = level.empty_board();
+        assert_eq!(level.guesses_across_map(&board), []);
+        assert_eq!(level.cases_on_the_right_side(&board), None);
+        let neuron = board.add_part(PartKind::Neuron);
+        let clues = board.inputs().next().unwrap();
+        let socket = Socket {
+            node: neuron,
+            slot: 0,
+        };
+        board.connect(clues, socket).unwrap();
+        deliver(&mut board, neuron, 0);
+        assert_eq!(level.average_error(&board), Some(0.5));
+        assert_eq!(level.cases_on_the_right_side(&board), Some(12));
+        board.turn_dial(neuron, 1, 0.2);
+        let guesses = level.guesses_across_map(&board);
+        assert_eq!(guesses.len(), mix_map::spots().len());
+        assert!(agree(1.0, guesses[0]) && agree(0.0, guesses[guesses.len() - 1]));
+    }
+
+    #[test]
+    fn malformed_answers_and_maps_are_explained() {
+        let first_case = "{ clues = [2, 0.5, 2.5], answer = 0 }";
+        for (sound, broken, problem) in [
+            (
+                "answer = 0 }",
+                "}",
+                "case 1 needs an answer that is one number",
+            ),
+            ("answer = 0 }", "answer = [0] }", "case 1 needs an answer"),
+            ("answer = 0 }", "answer = 2 }", "answers that are 0 or 1"),
+            (
+                first_case,
+                "{ answer = 0 }",
+                "case 1 has no value for “clues”",
+            ),
+            ("[2, 0.5, 2.5]", "[2, 0.5, 2]", "add up to the same total"),
+            ("[2, 0.5, 2.5]", "[6, 0.5, -1.5]", "never below 0"),
+            ("shown_cases = 3", "shown_cases = 25", "from 1 to 24"),
+            ("shown_cases = 3", "shown_cases = 0", "from 1 to 24"),
+            ("error_limit = 0.05\n", "", "need an error_limit"),
+            ("error_limit = 0.05", "error_limit = 0", "above 0"),
+            ("\"milk\", ", "", "line "),
+        ] {
+            assert!(THE_BEND.contains(sound), "{sound}");
+            let text = THE_BEND.replacen(sound, broken, 1);
+            let message = Level::parse("2-10.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{broken}: {message}");
+        }
+        let hidden = BUNDLES.replace("fewest_parts = 3", "fewest_parts = 3\nshown_cases = 1");
+        let message = Level::parse("1-06.toml", &hidden).unwrap_err().to_string();
+        assert!(message.contains("shown_cases needs an answer"), "{message}");
+        let map = "\n[map]\ncorners = [\"a\", \"b\", \"c\"]\nkinds = [\"d\", \"e\"]\n";
+        let message = Level::parse("1-06.toml", &(BUNDLES.to_owned() + map))
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("a map needs an error_limit"), "{message}");
     }
 
     #[test]

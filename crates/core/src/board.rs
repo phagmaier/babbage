@@ -7,6 +7,8 @@ use crate::value::{Shape, Value};
 pub const DIAL_LIMIT: f64 = 10.0;
 const DIAL_STEPS_PER_UNIT: f64 = 100.0;
 pub const NEURON_CLUES: usize = 3;
+pub const LAYER_NEURONS: usize = 3;
+const NEURON_DIALS: usize = NEURON_CLUES + 1;
 pub const NUDGE: f64 = 0.1;
 pub const INCOMING_BLAME: &str = "incoming blame";
 
@@ -54,6 +56,8 @@ pub enum PartKind {
     Total,
     Dot,
     Neuron,
+    Layer,
+    Bend,
     Nudge,
     Step,
     AddBackward,
@@ -65,7 +69,7 @@ pub enum PartKind {
 }
 
 impl PartKind {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 19] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -75,6 +79,8 @@ impl PartKind {
         Self::Total,
         Self::Dot,
         Self::Neuron,
+        Self::Layer,
+        Self::Bend,
         Self::Nudge,
         Self::Step,
         Self::AddBackward,
@@ -100,6 +106,8 @@ impl PartKind {
             Self::Total => "total",
             Self::Dot => "dot",
             Self::Neuron => "neuron",
+            Self::Layer => "layer",
+            Self::Bend => "bend",
             Self::Nudge => "nudge",
             Self::Step => "step",
             Self::AddBackward => "add_backward",
@@ -122,6 +130,8 @@ impl PartKind {
             Self::Total => "Total",
             Self::Dot => "Dot",
             Self::Neuron => "Neuron",
+            Self::Layer => "Layer",
+            Self::Bend => "Bend",
             Self::Nudge => "Nudge",
             Self::Step => "Step",
             Self::AddBackward => "Add, backward",
@@ -159,7 +169,7 @@ impl PartKind {
     fn needs(self) -> &'static [Need] {
         match self {
             Self::Dial => &[],
-            Self::AddBackward => &[Need::Anything],
+            Self::AddBackward | Self::Bend => &[Need::Anything],
             Self::Multiply | Self::Add | Self::SplitBackward => &[Need::Anything; 2],
             Self::MultiplyBackward => &[Need::Anything; 3],
             Self::Error | Self::Nudge | Self::Step | Self::ErrorBackward => &[Need::Number; 2],
@@ -167,7 +177,7 @@ impl PartKind {
             Self::AverageError => &[Need::Number; 4],
             Self::Total => &[Need::AnyList],
             Self::Dot => &[Need::AnyList; 2],
-            Self::Neuron => &[Need::ListOf(NEURON_CLUES)],
+            Self::Neuron | Self::Layer => &[Need::ListOf(NEURON_CLUES)],
             Self::TotalBackward => &[Need::Number],
             Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
         }
@@ -182,14 +192,19 @@ impl PartKind {
             Self::Error | Self::ErrorBackward => &["guess", "answer"],
             Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
             Self::Dot => &["list A", "list B"],
-            Self::Neuron => &["clues"],
+            Self::Neuron | Self::Layer => &["clues"],
             Self::Nudge => &["error", "nudged error"],
             Self::Step => &["setting", "slope"],
             Self::AddBackward | Self::TotalBackward => &[INCOMING_BLAME],
             Self::MultiplyBackward => &["a", "b", INCOMING_BLAME],
             Self::NeuronBackward => &["clues", INCOMING_BLAME],
             Self::SplitBackward => &["road A", "road B"],
-            Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
+            Self::Dial
+            | Self::Multiply
+            | Self::Add
+            | Self::SeveralDials
+            | Self::Total
+            | Self::Bend => &[],
         }
     }
 
@@ -212,13 +227,15 @@ impl PartKind {
         match self {
             Self::Dial | Self::Step => 1,
             Self::SeveralDials => 3,
-            Self::Neuron => NEURON_CLUES + 1,
+            Self::Neuron => NEURON_DIALS,
+            Self::Layer => LAYER_NEURONS * NEURON_DIALS,
             Self::Multiply
             | Self::Add
             | Self::Error
             | Self::AverageError
             | Self::Total
             | Self::Dot
+            | Self::Bend
             | Self::Nudge
             | Self::AddBackward
             | Self::MultiplyBackward
@@ -232,8 +249,30 @@ impl PartKind {
     pub fn dial_names(self) -> &'static [&'static str] {
         match self {
             Self::Neuron => &["clue 1", "clue 2", "clue 3", "start"],
+            Self::Layer => &[
+                "clue 1 in neuron 1",
+                "clue 1 in neuron 2",
+                "clue 1 in neuron 3",
+                "clue 2 in neuron 1",
+                "clue 2 in neuron 2",
+                "clue 2 in neuron 3",
+                "clue 3 in neuron 1",
+                "clue 3 in neuron 2",
+                "clue 3 in neuron 3",
+                "the start of neuron 1",
+                "the start of neuron 2",
+                "the start of neuron 3",
+            ],
             Self::Step => &["step size"],
             _ => &[],
+        }
+    }
+
+    pub fn is_start(self, dial: usize) -> bool {
+        match self {
+            Self::Neuron => dial == NEURON_CLUES,
+            Self::Layer => dial >= NEURON_CLUES * LAYER_NEURONS,
+            _ => false,
         }
     }
 
@@ -252,6 +291,8 @@ impl PartKind {
             | Self::Add
             | Self::SeveralDials
             | Self::Total
+            | Self::Layer
+            | Self::Bend
             | Self::Step
             | Self::TotalBackward
             | Self::NeuronBackward
@@ -273,7 +314,13 @@ impl PartKind {
             | Self::ErrorBackward
             | Self::NeuronBackward
             | Self::SplitBackward => true,
-            Self::Dial | Self::Multiply | Self::Add | Self::Total | Self::TotalBackward => false,
+            Self::Dial
+            | Self::Multiply
+            | Self::Add
+            | Self::Total
+            | Self::Layer
+            | Self::Bend
+            | Self::TotalBackward => false,
         }
     }
 
@@ -288,6 +335,7 @@ impl PartKind {
         Ok(match self {
             Self::Multiply
             | Self::Add
+            | Self::Bend
             | Self::AddBackward
             | Self::MultiplyBackward
             | Self::SplitBackward => {
@@ -297,6 +345,7 @@ impl PartKind {
                 self.shared_shape(arriving)?;
                 vec![Some(Shape::Number)]
             }
+            Self::Layer => vec![Some(Shape::List(LAYER_NEURONS))],
             Self::TotalBackward => vec![each_clue],
             Self::NeuronBackward => vec![each_clue, Some(Shape::Number)],
             _ => vec![Some(Shape::Number)],
@@ -324,6 +373,14 @@ impl PartKind {
             Self::Multiply => return vec![times(0, 1)],
             Self::Add | Self::SplitBackward => {
                 return vec![inputs[0].place_by_place(&inputs[1], |a, b| a + b)];
+            }
+            Self::Bend => {
+                return vec![inputs[0].place_by_place(&inputs[0], |number, _| number.max(0.0))];
+            }
+            Self::Layer => {
+                let results = neurons_in_layer(dials)
+                    .map(|dials| Self::Neuron.outputs(inputs, &dials)[0].numbers()[0]);
+                return vec![Value::List(results.collect())];
             }
             Self::AddBackward => return vec![inputs[0].clone(); 2],
             Self::MultiplyBackward => return vec![times(1, 2), times(0, 2)],
@@ -366,6 +423,8 @@ impl PartKind {
                 | Self::Total
                 | Self::Dot
                 | Self::Neuron
+                | Self::Layer
+                | Self::Bend
         )
     }
 
@@ -406,6 +465,28 @@ impl PartKind {
                     for_dials.iter().flat_map(Value::numbers).copied().collect(),
                 )
             }
+            Self::Layer => {
+                let through_neurons: Vec<Blame> = neurons_in_layer(dials)
+                    .zip(incoming.numbers())
+                    .map(|(dials, blame)| {
+                        Self::Neuron.blame(inputs, &dials, &Value::Number(*blame))
+                    })
+                    .collect();
+                let for_clues = (0..NEURON_CLUES).map(|clue| {
+                    let roads = through_neurons.iter();
+                    roads.map(|it| it.for_inputs[0].numbers()[clue]).sum()
+                });
+                let for_dials = (0..NEURON_DIALS)
+                    .flat_map(|dial| through_neurons.iter().map(move |it| it.for_dials[dial]));
+                (vec![Value::List(for_clues.collect())], for_dials.collect())
+            }
+            Self::Bend => {
+                let let_through = |number: f64, blame: f64| if number > 0.0 { blame } else { 0.0 };
+                (
+                    vec![inputs[0].place_by_place(incoming, let_through)],
+                    Vec::new(),
+                )
+            }
             _ => unreachable!("{} lets no blame through", self.title()),
         };
         Blame {
@@ -413,6 +494,17 @@ impl PartKind {
             for_dials,
         }
     }
+}
+
+fn neurons_in_layer(dials: &[f64]) -> impl Iterator<Item = Vec<f64>> {
+    (0..LAYER_NEURONS).map(|neuron| {
+        dials
+            .iter()
+            .skip(neuron)
+            .step_by(LAYER_NEURONS)
+            .copied()
+            .collect()
+    })
 }
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -1502,7 +1594,50 @@ mod tests {
                 tried += 1;
             }
         }
-        assert_eq!(tried, 14);
+        assert_eq!(tried, 18);
+    }
+
+    #[test]
+    fn a_bend_lets_through_only_what_is_above_0_and_its_blame() {
+        let numbers = [Value::List(vec![1.5, 0.0, -2.0])];
+        let bent = PartKind::Bend.outputs(&numbers, &[]);
+        assert_eq!(bent, [Value::List(vec![1.5, 0.0, 0.0])]);
+        let incoming = Value::List(vec![4.0, 5.0, 6.0]);
+        let blame = PartKind::Bend.blame(&numbers, &[], &incoming);
+        assert_eq!(blame.for_inputs, [Value::List(vec![4.0, 0.0, 0.0])]);
+        assert_eq!(
+            PartKind::Bend.outputs(&[Value::Number(-3.0)], &[]),
+            [Value::Number(0.0)]
+        );
+    }
+
+    #[test]
+    fn a_layer_is_three_neurons_that_share_their_clues() {
+        let clues = [Value::List(vec![2.0, -1.0, 3.0])];
+        let neurons = [
+            [1.0, 0.5, 0.0, 4.0],
+            [0.0, 1.0, 2.0, -1.0],
+            [-1.0, 0.0, 0.5, 0.0],
+        ];
+        let by_name: Vec<f64> = PartKind::Layer
+            .dial_names()
+            .iter()
+            .enumerate()
+            .map(|(dial, name)| {
+                let neuron: usize = name[name.len() - 1..].parse().unwrap();
+                let row = match name.strip_prefix("clue ") {
+                    Some(clue) => clue[..1].parse::<usize>().unwrap() - 1,
+                    None => NEURON_CLUES,
+                };
+                assert_eq!(PartKind::Layer.is_start(dial), row == NEURON_CLUES);
+                neurons[neuron - 1][row]
+            })
+            .collect();
+        let alone = neurons.map(|dials| PartKind::Neuron.outputs(&clues, &dials)[0].numbers()[0]);
+        assert_eq!(
+            PartKind::Layer.outputs(&clues, &by_name),
+            [Value::List(alone.to_vec())]
+        );
     }
 
     #[test]

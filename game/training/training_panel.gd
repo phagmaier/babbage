@@ -2,6 +2,8 @@ class_name TrainingPanel
 extends VBoxContainer
 
 signal refused(reason: String)
+signal seed_typed(text: String)
+signal next_seed_requested
 signal advanced
 signal save_due
 signal ended
@@ -14,9 +16,12 @@ var settings: TrainingSettings
 var training: Training
 var seconds_since_save := 0.0
 
-@onready var settings_row: HBoxContainer = %Settings
+@onready var settings_rows: VBoxContainer = %Settings
 @onready var step_size: NumberField = %StepSize
 @onready var rounds: NumberField = %Rounds
+@onready var starting_dials: HBoxContainer = %StartingDials
+@onready var seed_field: NumberField = %Seed
+@onready var next_seed_button: Button = %NextSeed
 @onready var plot: TrainingPlot = %TrainingPlot
 @onready var progress: Label = %TrainingProgress
 
@@ -25,18 +30,23 @@ func _ready() -> void:
 	set_process(false)
 	step_size.typed.connect(type_step_size)
 	rounds.typed.connect(type_rounds)
+	seed_field.takes_repeats = true
+	seed_field.typed.connect(seed_typed.emit)
+	next_seed_button.pressed.connect(next_seed_requested.emit)
 	progress.text = NOT_STARTED
 
 
 func open(level: Level, target: float) -> void:
 	settings = level.training_settings()
 	plot.target = target
+	starting_dials.visible = level.has_random_start()
 	show_settings()
 
 
 func show_settings() -> void:
 	step_size.show_text(settings.step_size_text())
 	rounds.show_text(settings.rounds_text())
+	seed_field.show_text(settings.seed_text())
 	if plot.errors.is_empty():
 		plot.rounds = int(settings.rounds_text())
 	plot.queue_redraw()
@@ -86,8 +96,8 @@ func finish() -> Training:
 
 
 func set_settings_locked(is_locked: bool) -> void:
-	InputLock.set_locked(settings_row, is_locked)
-	settings_row.modulate = LOCKED_LOOK if is_locked else Color.WHITE
+	InputLock.set_locked(settings_rows, is_locked)
+	settings_rows.modulate = LOCKED_LOOK if is_locked else Color.WHITE
 
 
 func _process(delta: float) -> void:

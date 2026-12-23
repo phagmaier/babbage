@@ -4,6 +4,7 @@ extends LineEdit
 signal typed(new_text: String)
 
 var shown_text := ""
+var takes_repeats := false
 
 
 func _init() -> void:
@@ -13,7 +14,7 @@ func _init() -> void:
 	keep_editing_on_text_submit = true
 	focus_entered.connect(start_typing)
 	focus_exited.connect(submit)
-	text_submitted.connect(func(_text: String) -> void: submit())
+	text_submitted.connect(func(_text: String) -> void: submit(takes_repeats))
 	gui_input.connect(cancel_typing)
 
 
@@ -22,9 +23,9 @@ func start_typing() -> void:
 		edit()
 
 
-func submit() -> void:
+func submit(even_if_unchanged := false) -> void:
 	var new_text := text
-	if new_text == shown_text:
+	if new_text == shown_text and not even_if_unchanged:
 		return
 	text = shown_text
 	typed.emit(new_text)

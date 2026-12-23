@@ -145,11 +145,12 @@ fn refuse_missing_rivals(stages: &mut [Stage]) {
     for stage in stages {
         let contest = stage.level.as_ref().ok().and_then(|it| it.contest.as_ref());
         if let Some(contest) = contest
-            && !ids.contains(&contest.rival)
+            && let Some(rival) = &contest.rival
+            && !ids.contains(rival)
         {
             stage.level = Err(LevelProblem::new(
                 &format!("{}.toml", stage.id),
-                format!("there is no level {} for training to beat", contest.rival),
+                format!("there is no level {rival} for training to beat"),
             ));
         }
     }
@@ -390,7 +391,12 @@ impl Campaign {
     pub fn target(&self, index: usize) -> Option<Target> {
         let level = self.level(index)?;
         let limit = level.error_limit()?;
-        let rival = &level.contest.as_ref()?.rival;
+        let Some(rival) = &level.contest.as_ref()?.rival else {
+            return Some(Target {
+                error: limit,
+                name: "the limit".to_owned(),
+            });
+        };
         let rival = self.stages.iter().position(|stage| stage.id == *rival)?;
         let label = self.stages[rival].label();
         let best = self.best_error(rival).filter(|best| *best < limit);
@@ -452,7 +458,8 @@ impl Campaign {
     ) -> Option<TrainingResult> {
         let target = self.target(index)?;
         let is_solved = training.beats(&target);
-        let mut message = training.report(&target);
+        let contest = self.level(index)?.contest.as_ref()?;
+        let mut message = training.report(&target, contest.when_straight.as_deref());
         if is_solved {
             let board = training.kept_board();
             let verdict = self.level(index)?.parts_verdict(board.part_count());
@@ -1578,6 +1585,55 @@ mod tests {
         assert!(campaign.best_error(RIVAL).unwrap() > 1.0);
         assert_eq!(campaign.target(CONTEST), Some(limit));
         assert_eq!(campaign.target(RIVAL), None);
+    }
+
+    #[test]
+    fn a_contest_without_a_rival_is_won_below_its_own_limit() {
+        const BEND: usize = 1;
+        let folder = TempDir::new().unwrap();
+        let mut campaign = Campaign::open(
+            folder.path().join("progress.toml"),
+            [
+                ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+                ("2-10.toml", include_str!("../../../game/levels/2-10.toml")),
+            ],
+        );
+        campaign.run_loop(0, &WORKING_LOOP).unwrap();
+        let target = campaign.target(BEND).unwrap();
+        assert_eq!((target.error, target.name.as_str()), (0.05, "the limit"));
+
+        let level = Rc::clone(campaign.stages[BEND].level.as_ref().unwrap());
+        let mut settings = level.contest.as_ref().unwrap().settings;
+        let mut train = |kinds: &[PartKind]| {
+            let mut board = level.empty_board();
+            let mut last = board.inputs().next().unwrap();
+            for kind in kinds {
+                let node = board.add_part(*kind);
+                board.connect(last, Socket { node, slot: 0 }).unwrap();
+                last = node;
+            }
+            let node = board.outputs().next().unwrap();
+            board.connect(last, Socket { node, slot: 0 }).unwrap();
+            settings.start_from_typed_seed("2", &mut board).unwrap();
+            let mut training = campaign.begin_training(BEND, &board, settings).unwrap();
+            while !training.is_over() {
+                training.advance(1.0);
+            }
+            let result = campaign.end_training(BEND, &training, &[]).unwrap();
+            (result, campaign.toolbox())
+        };
+        let (straight, toolbox) = train(&[PartKind::Layer, PartKind::Neuron]);
+        assert!(!straight.is_solved && toolbox.is_empty());
+        let lesson = "No straight line has all the liked recipes on one side.";
+        assert!(straight.message.ends_with(lesson), "{}", straight.message);
+        let (bent, toolbox) = train(&[PartKind::Layer, PartKind::Bend, PartKind::Neuron]);
+        assert!(bent.is_solved, "{}", bent.message);
+        assert_eq!(toolbox, [PartKind::Layer, PartKind::Bend]);
+        assert!(bent.message.ends_with(
+            "below 0.05, the limit. You used the fewest parts possible: 3. Layer is now in your \
+             toolbox. Bend is now in your toolbox."
+        ));
+        assert!(campaign.next_open_level(BEND).is_none());
     }
 
     #[test]

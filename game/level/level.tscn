@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://training/training_panel.gd" id="9"]
 [ext_resource type="Script" path="res://training/training_plot.gd" id="10"]
 [ext_resource type="Script" path="res://look/number_field.gd" id="11"]
+[ext_resource type="Script" path="res://training/mix_map_view.gd" id="12"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -120,34 +121,62 @@ layout_mode = 2
 theme_override_constants/separation = 8
 script = ExtResource("9")
 
-[node name="Settings" type="HBoxContainer" parent="Side/Training"]
+[node name="Settings" type="VBoxContainer" parent="Side/Training"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="StepSizeLabel" type="Label" parent="Side/Training/Settings"]
+[node name="Run" type="HBoxContainer" parent="Side/Training/Settings"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StepSizeLabel" type="Label" parent="Side/Training/Settings/Run"]
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
 text = "Step size"
 
-[node name="StepSize" type="LineEdit" parent="Side/Training/Settings"]
+[node name="StepSize" type="LineEdit" parent="Side/Training/Settings/Run"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(88, 32)
 layout_mode = 2
 accessibility_name = "Type a step size"
 script = ExtResource("11")
 
-[node name="RoundsLabel" type="Label" parent="Side/Training/Settings"]
+[node name="RoundsLabel" type="Label" parent="Side/Training/Settings/Run"]
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
 text = "Rounds"
 
-[node name="Rounds" type="LineEdit" parent="Side/Training/Settings"]
+[node name="Rounds" type="LineEdit" parent="Side/Training/Settings/Run"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(68, 32)
 layout_mode = 2
 accessibility_name = "Type how many rounds to train for"
 script = ExtResource("11")
+
+[node name="StartingDials" type="HBoxContainer" parent="Side/Training/Settings"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="SeedLabel" type="Label" parent="Side/Training/Settings/StartingDials"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Seed"
+
+[node name="Seed" type="LineEdit" parent="Side/Training/Settings/StartingDials"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(68, 32)
+layout_mode = 2
+accessibility_name = "Type a seed to start from its dials"
+script = ExtResource("11")
+
+[node name="NextSeed" type="Button" parent="Side/Training/Settings/StartingDials"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+text = "New starting dials"
 
 [node name="TrainingPlot" type="Control" parent="Side/Training"]
 unique_name_in_owner = true
@@ -251,62 +280,79 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"MutedLabel"
 
-[node name="Score" type="HBoxContainer" parent="Work/Content"]
+[node name="Results" type="HBoxContainer" parent="Work/Content"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Scores" type="VBoxContainer" parent="Work/Content/Results"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 12
+
+[node name="Score" type="HBoxContainer" parent="Work/Content/Results/Scores"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_override_constants/separation = 16
 
-[node name="AverageError" type="Label" parent="Work/Content/Score"]
+[node name="AverageError" type="Label" parent="Work/Content/Results/Scores/Score"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"HeadingLabel"
 
-[node name="ErrorGoal" type="Label" parent="Work/Content/Score"]
+[node name="ErrorGoal" type="Label" parent="Work/Content/Results/Scores/Score"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 4
 theme_type_variation = &"MutedLabel"
+autowrap_mode = 3
 
-[node name="Cases" type="HBoxContainer" parent="Work/Content"]
+[node name="Cases" type="HBoxContainer" parent="Work/Content/Results/Scores"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Verdict" type="HBoxContainer" parent="Work/Content"]
+[node name="Verdict" type="HBoxContainer" parent="Work/Content/Results/Scores"]
 custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Message" type="Label" parent="Work/Content/Verdict"]
+[node name="Message" type="Label" parent="Work/Content/Results/Scores/Verdict"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 autowrap_mode = 3
 accessibility_live = 1
 
-[node name="RunButton" type="Button" parent="Work/Content/Verdict"]
+[node name="RunButton" type="Button" parent="Work/Content/Results/Scores/Verdict"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Run tests"
 
-[node name="StopButton" type="Button" parent="Work/Content/Verdict"]
+[node name="StopButton" type="Button" parent="Work/Content/Results/Scores/Verdict"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 size_flags_vertical = 4
 text = "Stop"
 
-[node name="NextButton" type="Button" parent="Work/Content/Verdict"]
+[node name="NextButton" type="Button" parent="Work/Content/Results/Scores/Verdict"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Next level"
+
+[node name="MixMap" type="Control" parent="Work/Content/Results"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(232, 200)
+layout_mode = 2
+script = ExtResource("12")
 
 [node name="Inside" type="VBoxContainer" parent="."]
 unique_name_in_owner = true

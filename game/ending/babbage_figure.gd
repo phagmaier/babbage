@@ -12,7 +12,10 @@ const SPEAKER := Rect2(105, 128, 110, 44)
 const SLAT_COUNT := 4
 const DIALS := Rect2(24, 196, 272, 96)
 const DIAL_GAP := 16
-const MOST_DIALS := 10
+const MOST_LARGE_DIALS := 10
+const SMALL_DIAL_GAP := 5
+const SMALL_DIAL_SCALE := 0.75
+const MOST_DIALS := 16
 const WAKING_SECONDS := 2.4
 
 var settings := PackedFloat64Array()
@@ -26,17 +29,24 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	accessibility_name = "Babbage, a machine with two lamps, a silent speaker, and your dials"
 	dial_rows.position = DIALS.position
-	dial_rows.size = DIALS.size
 	dial_rows.alignment = FlowContainer.ALIGNMENT_CENTER
-	dial_rows.add_theme_constant_override(&"h_separation", DIAL_GAP)
-	dial_rows.add_theme_constant_override(&"v_separation", DIAL_GAP)
+	make_dials_fit(DIAL_GAP, 1)
 	dial_rows.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	dial_rows.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	add_child(dial_rows)
 
 
+func make_dials_fit(gap: int, shrink: float) -> void:
+	dial_rows.scale = Vector2(shrink, shrink)
+	dial_rows.size = DIALS.size / shrink
+	dial_rows.add_theme_constant_override(&"h_separation", gap)
+	dial_rows.add_theme_constant_override(&"v_separation", gap)
+
+
 func wake(solved_dials: PackedFloat64Array) -> void:
 	settings = solved_dials.slice(0, MOST_DIALS)
+	if settings.size() > MOST_LARGE_DIALS:
+		make_dials_fit(SMALL_DIAL_GAP, SMALL_DIAL_SCALE)
 	for setting in settings:
 		var knob := DialKnob.new()
 		dial_rows.add_child(knob)

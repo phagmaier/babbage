@@ -46,6 +46,7 @@ var shown_case := 0
 @onready var loop: LoopPanel = %Loop
 @onready var curve: CurvePanel = %Curve
 @onready var training_panel: TrainingPanel = %Training
+@onready var map: MixMapView = %MixMap
 @onready var score: HBoxContainer = %Score
 @onready var average_error: Label = %AverageError
 @onready var error_goal: Label = %ErrorGoal
@@ -73,6 +74,7 @@ func _ready() -> void:
 	board_view.changed.connect(compare_guesses)
 	board_view.changed.connect(show_score)
 	board_view.changed.connect(show_curve)
+	board_view.changed.connect(show_map)
 	board_view.settled.connect(keep_board)
 	loop.changed.connect(forget_results)
 	loop.settled.connect(keep_loop)
@@ -80,6 +82,8 @@ func _ready() -> void:
 	curve.held.connect(board_view.drop_wire)
 	curve.refused.connect(board_view.say)
 	training_panel.refused.connect(board_view.say)
+	training_panel.seed_typed.connect(start_from_typed_seed)
+	training_panel.next_seed_requested.connect(start_from_next_seed)
 	training_panel.advanced.connect(show_training)
 	training_panel.save_due.connect(keep_training)
 	training_panel.ended.connect(stop_training)
@@ -131,6 +135,8 @@ func start_loop() -> void:
 
 func start_board() -> void:
 	curve.visible = level.has_curve()
+	map.visible = level.has_map()
+	map.open(level)
 	board_view.open(level, campaign.parts_for(index), campaign.board(index), campaign.places(index))
 	for case_index in level.visible_cases():
 		add_card(case_index)
@@ -262,6 +268,7 @@ func show_case(case_index: int) -> void:
 	if level.has_curve():
 		curve.set_dial(level.setting_in(case_index))
 		show_curve()
+	show_map()
 
 
 func explore(setting: float) -> void:
@@ -275,6 +282,27 @@ func explore(setting: float) -> void:
 func show_curve() -> void:
 	if level.has_curve():
 		curve.show_curve(level, board_view.board, shown_case)
+
+
+func show_map() -> void:
+	if level.has_map():
+		map.show_machine(board_view.board, shown_case)
+
+
+func start_from_typed_seed(text: String) -> void:
+	show_starting_dials(training_panel.settings.start_from_typed_seed(text, board_view.board))
+
+
+func start_from_next_seed() -> void:
+	show_starting_dials(training_panel.settings.start_from_next_seed(board_view.board))
+
+
+func show_starting_dials(refusal: String) -> void:
+	training_panel.show_settings()
+	if refusal:
+		board_view.say(refusal)
+	else:
+		board_view.accept_change()
 
 
 func run() -> void:
@@ -314,6 +342,7 @@ func show_trained_board() -> void:
 	board_view.refresh()
 	compare_guesses()
 	show_score()
+	show_map()
 
 
 func keep_training() -> void:

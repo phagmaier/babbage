@@ -35,6 +35,12 @@ func add_field() -> void:
 	add_child(field)
 
 
+func hide_knob() -> void:
+	knob.hide()
+	field.position.x = 0
+	size.x = FIELD_EXTENT.x
+
+
 func let_go() -> void:
 	knob.let_go()
 
