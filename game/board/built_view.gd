@@ -29,24 +29,25 @@ static func create_built(
 	dial_names: PackedStringArray
 ) -> BuiltView:
 	var view := BuiltView.new()
-	var rows_height := dial_count * DIAL_ROW if dial_count else input_count * NAMED_ROW
-	var extent := Vector2(
-		DIALS_WIDTH if dial_count else NAMED_WIDTH, ROWS_TOP + rows_height + ROWS_BOTTOM
-	)
+	var names_inputs := dial_count == 0 or (input_count > 1 and not input_names.is_empty())
+	var slots_height := input_count * NAMED_ROW if names_inputs else dial_count * DIAL_ROW
+	var dials_top := ROWS_TOP + slots_height if names_inputs else ROWS_TOP
+	var dials_bottom := dials_top + dial_count * DIAL_ROW
+	var extent := Vector2(DIALS_WIDTH if dial_count else NAMED_WIDTH, dials_bottom + ROWS_BOTTOM)
 	view.prepare_part(id, part_title, extent)
 	view.title_label.position = Vector2(BUILT_TITLE_LEFT, 8)
 	for dial in dial_count:
-		var middle := ROWS_TOP + (dial + 0.5) * DIAL_ROW
+		var middle := dials_top + (dial + 0.5) * DIAL_ROW
 		view.add_dial(Vector2(DIAL_LEFT, middle - DialKnob.EXTENT / 2))
 		if dial_names:
 			view.dials[dial].field.accessibility_name = "Type a number for %s" % dial_names[dial]
 			view.add_name(dial_names[dial], DIAL_NAME_LEFT, middle)
 	for slot in input_count:
-		var middle := ROWS_TOP + (slot + 0.5) * rows_height / input_count
-		if not dial_count:
+		var middle := ROWS_TOP + (slot + 0.5) * slots_height / input_count
+		if names_inputs:
 			view.add_name(input_names[slot], TITLE_LEFT, middle)
 		view.add_slot(slot, middle, input_names)
-	var center := ROWS_TOP + rows_height / 2
+	var center := ROWS_TOP + slots_height / 2
 	view.place_value(center)
 	view.add_output_port(Vector2(extent.x - PORT_OVERHANG, center - PORT_OVERHANG))
 	view.add_open_button()

@@ -6,6 +6,7 @@ use crate::value::{Shape, Value};
 pub const DIAL_LIMIT: f64 = 10.0;
 const DIAL_STEPS_PER_UNIT: f64 = 100.0;
 const NEURON_CLUES: usize = 3;
+pub const NUDGE: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
@@ -33,10 +34,12 @@ pub enum PartKind {
     Total,
     Dot,
     Neuron,
+    Nudge,
+    Step,
 }
 
 impl PartKind {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -46,6 +49,8 @@ impl PartKind {
         Self::Total,
         Self::Dot,
         Self::Neuron,
+        Self::Nudge,
+        Self::Step,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -63,6 +68,8 @@ impl PartKind {
             Self::Total => "total",
             Self::Dot => "dot",
             Self::Neuron => "neuron",
+            Self::Nudge => "nudge",
+            Self::Step => "step",
         }
     }
 
@@ -77,6 +84,8 @@ impl PartKind {
             Self::Total => "Total",
             Self::Dot => "Dot",
             Self::Neuron => "Neuron",
+            Self::Nudge => "Nudge",
+            Self::Step => "Step",
         }
     }
 
@@ -84,7 +93,7 @@ impl PartKind {
         match self {
             Self::Dial => &[],
             Self::Multiply | Self::Add => &[Need::Anything; 2],
-            Self::Error => &[Need::Number; 2],
+            Self::Error | Self::Nudge | Self::Step => &[Need::Number; 2],
             Self::SeveralDials => &[Need::Number; 3],
             Self::AverageError => &[Need::Number; 4],
             Self::Total => &[Need::AnyList],
@@ -103,13 +112,15 @@ impl PartKind {
             Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
             Self::Dot => &["list A", "list B"],
             Self::Neuron => &["clues"],
+            Self::Nudge => &["error", "nudged error"],
+            Self::Step => &["setting", "slope"],
             Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
         }
     }
 
     pub fn dial_count(self) -> usize {
         match self {
-            Self::Dial => 1,
+            Self::Dial | Self::Step => 1,
             Self::SeveralDials => 3,
             Self::Neuron => NEURON_CLUES + 1,
             Self::Multiply
@@ -117,31 +128,42 @@ impl PartKind {
             | Self::Error
             | Self::AverageError
             | Self::Total
-            | Self::Dot => 0,
+            | Self::Dot
+            | Self::Nudge => 0,
         }
     }
 
     pub fn dial_names(self) -> &'static [&'static str] {
         match self {
             Self::Neuron => &["clue 1", "clue 2", "clue 3", "start"],
+            Self::Step => &["step size"],
             _ => &[],
         }
     }
 
     pub fn built_from(self) -> &'static [&'static str] {
         match self {
-            Self::Error | Self::AverageError => self.input_names(),
+            Self::Error | Self::AverageError | Self::Nudge => self.input_names(),
             Self::Dot => &["clues", "dials"],
             Self::Neuron => &["clues", "dials", "start"],
-            Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
+            Self::Dial
+            | Self::Multiply
+            | Self::Add
+            | Self::SeveralDials
+            | Self::Total
+            | Self::Step => &[],
         }
     }
 
     pub fn is_built_by_player(self) -> bool {
         match self {
-            Self::Error | Self::AverageError | Self::SeveralDials | Self::Dot | Self::Neuron => {
-                true
-            }
+            Self::Error
+            | Self::AverageError
+            | Self::SeveralDials
+            | Self::Dot
+            | Self::Neuron
+            | Self::Nudge
+            | Self::Step => true,
             Self::Dial | Self::Multiply | Self::Add | Self::Total => false,
         }
     }
@@ -193,6 +215,8 @@ impl PartKind {
                 let (weights, start) = dials.split_at(NEURON_CLUES);
                 dot(&numbers, weights) + start[0]
             }
+            Self::Nudge => (numbers[1] - numbers[0]) / NUDGE,
+            Self::Step => numbers[0] - dials[0] * numbers[1],
         })
     }
 }
@@ -201,7 +225,7 @@ fn dot(first: &[f64], second: &[f64]) -> f64 {
     first.iter().zip(second).map(|(a, b)| a * b).sum()
 }
 
-fn squared_error(guess: f64, answer: f64) -> f64 {
+pub(crate) fn squared_error(guess: f64, answer: f64) -> f64 {
     (guess - answer).powi(2)
 }
 
@@ -419,7 +443,7 @@ impl Board {
     }
 
     pub fn carries_blame(&self, node: NodeId) -> bool {
-        self.upstream(node)
+        self.upstream_until(node, |node| matches!(node, Node::Part(PartKind::Step)))
             .iter()
             .any(|id| matches!(self.nodes.get(id), Some(Node::Input(Signal::Blame, _))))
     }
@@ -489,11 +513,16 @@ impl Board {
     }
 
     fn upstream(&self, start: NodeId) -> BTreeSet<NodeId> {
+        self.upstream_until(start, |_| false)
+    }
+
+    fn upstream_until(&self, start: NodeId, is_end: fn(&Node) -> bool) -> BTreeSet<NodeId> {
         let mut found = BTreeSet::new();
         let mut waiting = vec![start];
         while let Some(id) = waiting.pop() {
             if let Some(node) = self.nodes.get(&id)
                 && found.insert(id)
+                && !is_end(node)
             {
                 waiting.extend(self.sources(id, *node).flatten());
             }
@@ -719,6 +748,19 @@ mod tests {
         example.wire(product, example.blame_for_b, 0);
         assert!(example.board.carries_blame(example.blame_for_b));
         assert!(!example.board.carries_blame(example.a));
+    }
+
+    #[test]
+    fn a_step_moves_against_the_slope_and_sends_out_a_setting() {
+        let mut example = example();
+        let step = example.board.add_part(PartKind::Step);
+        example.wire(example.a, step, 0);
+        example.wire(example.blame, step, 1);
+        example.board.turn_dial(step, 0, 0.25);
+        assert_eq!(example.value(step), Some(2.5));
+        assert!(!example.board.carries_blame(step));
+        let refusal = example.board.connect(step, socket(step, 0));
+        assert_eq!(refusal, Err(WiringError::Loop));
     }
 
     #[test]

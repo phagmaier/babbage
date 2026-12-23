@@ -1,0 +1,29 @@
+title = "Which way is down?"
+story = [
+  "You tuned Babbage’s dials by hand. Now Babbage will learn to turn them itself, starting with just one. It guesses how many minutes late the bus will be, and its guess is always the setting of that dial.",
+  "The curve shows the average error for every setting. Turn the dial above it, and the marker follows. The best setting is at the bottom.",
+  "Babbage can’t see the curve. With many dials, trying every setting would take forever. But it can always try a nudge: turn the dial up by 0.1 and compare the error before and after.",
+  "That is enough to find the slope: how much the error would change if the dial went up by 1 and the curve stayed as steep as it is here. Below 0, the error falls as the dial goes up. Above 0, it rises.",
+]
+goal = "Build a part that turns the error and the nudged error into the slope. Once it works, the slope tells you which way to turn the dial."
+hints = [
+  "Look at case 1. The nudge turned the dial up by only 0.1. Did the error go up or down, and by how much?",
+  "The nudged error minus the error is the change for a turn of 0.1. The slope is the change for a turn of 1, which is 10 times as far.",
+  "Wire the error and a Dial set to −1 into a Multiply. Add the nudged error to its result to get the change. Then Multiply the change by a Dial set to 10, and wire that to “slope”. In case 1 the error goes from 7.5 to 7.11. The change is −0.39, so the slope is −3.9. It is below 0, so the way down is to turn the dial up.",
+]
+parts = []
+fewest_parts = 1
+builds = ["nudge"]
+unlocks = ["nudge"]
+
+cases = [
+  { setting = 2 },
+  { setting = 7 },
+  { setting = -4 },
+]
+
+[curve]
+answers = [2, 3, 4, 7]
+
+[[outputs]]
+name = "slope"

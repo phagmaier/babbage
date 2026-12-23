@@ -323,6 +323,58 @@ impl Level {
         board.inputs = self.contents.values_on(&board.wiring, case as usize);
         board.settle();
     }
+
+    #[func]
+    fn has_curve(&self) -> bool {
+        self.contents.spot(0).is_some()
+    }
+
+    #[func]
+    fn setting_in(&self, case: u32) -> f64 {
+        let spot = self.contents.spot(case as usize);
+        spot.map_or(0.0, |spot| spot.setting)
+    }
+
+    #[func]
+    fn curve_points(&self, case: u32) -> PackedVector2Array {
+        let spot = self.contents.spot(case as usize);
+        spot.map_or_else(PackedVector2Array::new, |spot| {
+            vectors_on_curve(spot.curve.points())
+        })
+    }
+
+    #[func]
+    fn error_at(&self, case: u32, setting: f64) -> f64 {
+        let spot = self.contents.spot(case as usize);
+        spot.map_or(0.0, |spot| spot.curve.error_at(setting))
+    }
+
+    #[func]
+    fn error_text_at(&self, case: u32, setting: f64) -> GString {
+        number_text(self.error_at(case, setting)).as_str().into()
+    }
+
+    #[func]
+    fn slope_line(&self, board: Gd<Board>, case: u32, setting: f64) -> PackedVector2Array {
+        let wiring = &board.bind().wiring;
+        let line = self.contents.slope_line(wiring, case as usize, setting);
+        vectors_on_curve(line.into_iter().flatten())
+    }
+
+    #[func]
+    fn steps_from(&self, board: Gd<Board>, case: u32, setting: f64) -> PackedVector2Array {
+        let wiring = &board.bind().wiring;
+        vectors_on_curve(self.contents.steps_from(wiring, case as usize, setting))
+    }
+
+    #[func]
+    fn show_setting(&self, mut board: Gd<Board>, case: u32, setting: f64) {
+        let mut board = board.bind_mut();
+        board.inputs = self
+            .contents
+            .values_at(&board.wiring, case as usize, setting);
+        board.settle();
+    }
 }
 
 #[derive(GodotClass)]
@@ -374,6 +426,18 @@ impl Board {
     #[func]
     fn dial_limit() -> f64 {
         board::DIAL_LIMIT
+    }
+
+    #[func]
+    fn with_one_dial() -> Gd<Self> {
+        let mut wiring = board::Board::default();
+        wiring.add_part(PartKind::Dial);
+        Gd::from_object(Self {
+            wiring,
+            inputs: BTreeMap::new(),
+            values: BTreeMap::new(),
+            shapes: BTreeMap::new(),
+        })
     }
 
     #[func]
@@ -560,6 +624,14 @@ fn pairs(places: &PackedVector2Array) -> Vec<Place> {
 
 fn vectors(places: &[Place]) -> PackedVector2Array {
     places.iter().map(|(x, y)| Vector2::new(*x, *y)).collect()
+}
+
+fn vectors_on_curve(points: impl IntoIterator<Item = (f64, f64)>) -> PackedVector2Array {
+    points
+        .into_iter()
+        .take_while(|(setting, error)| setting.is_finite() && error.is_finite())
+        .map(|(setting, error)| Vector2::new(setting as f32, error as f32))
+        .collect()
 }
 
 fn part_kind(name: &GString) -> Option<PartKind> {

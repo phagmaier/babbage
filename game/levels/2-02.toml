@@ -1,0 +1,28 @@
+title = "How big a step?"
+story = [
+  "The slope says which way to turn. Below 0, the error falls as the dial goes up, so turn it up. Above 0, turn it down. Either way, the dial goes against the slope.",
+  "The slope also helps with how far. The curve is steep far from the bottom and almost flat close to it. Multiply the slope by a fixed number, the step size, and the steps get shorter as the dial gets closer. The usual name for the step size is the learning rate.",
+  "Your Nudge part measures the slope at each setting. Babbage then uses your board for ten steps in a row, and the curve shows where each one lands.",
+]
+goal = "Work out the dial’s next setting from its setting now and the slope. Then find a step size that brings it close to the bottom in ten steps, wherever it starts."
+hints = [
+  "In case 1 the slope is far below 0. Should the next setting be higher or lower than the setting now?",
+  "The next setting is setting − step size × slope. There is no part that subtracts, so multiply the slope by a dial set below 0 and add the result to the setting. If the steps creep along the curve, turn that dial further from 0. If they jump from side to side, turn it closer to 0.",
+  "Wire the slope and a Dial into a Multiply. Wire the Multiply and the setting into an Add, and the Add to “next setting”. Set the Dial to −0.3, for a step size of 0.3. In case 1 the slope is −19.9, and −19.9 × −0.3 = 5.97. Added to the setting of −6, that makes −0.03, which is a lot closer to the bottom at 4.",
+]
+parts = []
+fewest_parts = 1
+unlocks = ["step"]
+
+cases = [
+  { setting = -6 },
+  { setting = 9 },
+  { setting = 2 },
+]
+
+[curve]
+answers = [2, 3, 4, 7]
+steps = 10
+
+[[outputs]]
+name = "next setting"

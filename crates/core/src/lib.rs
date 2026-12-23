@@ -1,5 +1,6 @@
 pub mod board;
 pub mod campaign;
+pub mod curve;
 pub mod layout;
 pub mod letter_model;
 pub mod level;

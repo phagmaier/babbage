@@ -30,6 +30,8 @@ func _initialize() -> void:
 	await check_skip_challenge()
 	await check_tuning()
 	await check_ending()
+	await check_slope()
+	await check_steps()
 	await check_mouse()
 	await check_keyboard()
 	await check_solving()
@@ -480,6 +482,123 @@ func check_ending() -> void:
 	expect("the ending leads to the next chapter", level.title.text, "2.1 Blame the inputs")
 
 
+func check_slope() -> void:
+	await start_game(write_levels(levels_with_curves()), new_save_path())
+	await choose_level(0)
+	var curve := level.curve
+	expect("the curve shows every setting", [curve.plot.curve[0].x, curve.plot.curve[-1].x], [-10.0, 10.0])
+	expect("the marker starts at case 1", curve.plot.marker, Vector2(2, 7.5))
+	expect("there is no slope line before wiring", curve.plot.slope_line.size(), 0)
+	var minus: DialView = add_with_mouse(0)
+	var opposite := add_with_mouse(1)
+	var change := add_with_mouse(2)
+	var ten: DialView = add_with_mouse(0)
+	var slope := add_with_mouse(1)
+	drag_wire(input_view(0), opposite.input_ports[0])
+	drag_wire(minus, opposite.input_ports[1])
+	drag_wire(opposite, change.input_ports[0])
+	drag_wire(input_view(1), change.input_ports[1])
+	drag_wire(change, slope.input_ports[0])
+	drag_wire(ten, slope.input_ports[1])
+	drag_wire(slope, output_view(0).input_ports[0])
+	type_setting(minus, "-1")
+	type_setting(ten, "-10")
+	player.click(player.center(level.run_button))
+	expect("a slope with the wrong sign is explained", level.message.text,
+		"Case 1: the slope should be −3.9, but yours is 3.9. Turning the dial up makes the error fall"
+		+ " here, so the slope has to be below 0. Yours says the error rises.")
+	expect("the wrong slope tilts the line up", tilt(curve.plot.slope_line) > 0, true)
+	type_setting(ten, "10")
+	expect("the right slope tilts the line down", tilt(curve.plot.slope_line) < 0, true)
+
+	var grip := player.center(curve.dial.knob)
+	player.move_mouse(grip)
+	player.set_button(grip, true)
+	player.move_mouse(grip + Vector2(0, -200), true)
+	expect("the marker follows the dial while it turns", curve.plot.marker, Vector2(7, 12.5))
+	player.set_button(grip + Vector2(0, -200), false)
+	expect("the error follows the dial", curve.error.text, "Error 12.5")
+	expect("the board follows the dial", output_view(0).value_label.text, "6.1")
+	expect("a setting of the player's own is no case", card(0).button_pressed, false)
+	reach(curve.dial.knob)
+	player.press(KEY_PAGEDOWN)
+	expect("the marker follows the keyboard", curve.plot.marker, Vector2(6, 7.5))
+	reach(curve.dial.field)
+	player.type("99")
+	player.press(KEY_ENTER)
+	expect("a setting out of reach is refused", board.status.text, "A dial only goes from −10 to 10.")
+	player.type("-4")
+	player.press(KEY_ENTER)
+	expect("a typed setting moves the marker", curve.plot.marker, Vector2(-4, 67.5))
+	player.click(player.center(card(1)))
+	expect("choosing a case moves the marker", curve.plot.marker, Vector2(7, 12.5))
+	expect("choosing a case turns the dial", curve.dial.field.text, "7")
+	player.click(player.center(level.run_button))
+	expect("the slope unlocks the Nudge tool", level.message.text.contains("Nudge is now in your toolbox"), true)
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the curve fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("the whole curve is in view", main.get_global_rect().encloses(curve.get_global_rect()), true)
+	expect("the level text keeps some room", level.brief.size.y > 200, true)
+
+
+func check_steps() -> void:
+	player.click(player.center(level.next_button))
+	await enter_level()
+	await resize_game(ROOMY_WINDOW)
+	expect("the step level opens next", level.title.text, "1.2 How big a step?")
+	expect("the bottom is no secret", card(0).text.ends_with("bottom 4\nafter 10 steps –"), true)
+	var plot := level.curve.plot
+	expect("there are no steps before wiring", plot.steps.size(), 1)
+	var size: DialView = add_with_mouse(0)
+	var product := add_with_mouse(1)
+	var sum := add_with_mouse(2)
+	drag_wire(input_view(1), product.input_ports[0])
+	drag_wire(size, product.input_ports[1])
+	drag_wire(input_view(0), sum.input_ports[0])
+	drag_wire(product, sum.input_ports[1])
+	drag_wire(sum, output_view(0).input_ports[0])
+	type_setting(size, "-0.1")
+	expect("ten steps show on the curve", plot.steps.size(), 11)
+	player.click(player.center(level.run_button))
+	expect("steps that crawl are explained", level.message.text.contains("too small to get there"), true)
+	type_setting(size, "-1")
+	player.click(player.center(level.run_button))
+	expect("steps that overshoot are explained", level.message.text.contains(
+		"Step 1 jumped over the bottom, from −6 to 13.9."), true)
+	type_setting(size, "-0.3")
+	expect("good steps end near the bottom", absf(plot.steps[-1].x - 4) < 0.25, true)
+	level.curve.turn(9.5)
+	expect("steps start from the dial", plot.steps[0].x, 9.5)
+	player.click(player.center(level.run_button))
+	expect("a good step size unlocks Step", level.message.text.contains("Step is now in your toolbox"), true)
+
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var step: BuiltView = add_with_mouse(titles.find("Step"))
+	for slot in 2:
+		drag_wire(input_view(slot), step.input_ports[slot])
+	drag_wire(step, output_view(0).input_ports[0])
+	type_dials(step, ["0.3"])
+	expect("the player's Step matches the wiring", output_view(0).value_label.text, "−0.03")
+	expect("the dots of a Step do not touch", step.input_ports[0].get_rect().intersects(
+		step.input_ports[1].get_rect()), false)
+	player.click(player.center(step.open_button))
+	expect("a Step opens with its wiring", level.opened_board.parts.get_child_count(), 3)
+	expect("the dial can't be turned behind an opened part", level.curve.is_visible_in_tree(), false)
+	player.click(player.center(level.close_button))
+	expect("the curve returns with the board", level.curve.is_visible_in_tree(), true)
+	var nudge := add_with_mouse(titles.find("Nudge"))
+	expect("Step and Nudge fit side by side", overlapping_parts(), 0)
+	drag_wire(input_view(0), nudge.input_ports[0])
+	drag_wire(input_view(1), nudge.input_ports[1])
+	expect("a Nudge measures ten times the change", nudge.value_label.text, "−139")
+
+
+func tilt(line: PackedVector2Array) -> float:
+	return line[1].y - line[0].y
+
+
 func check_mouse() -> void:
 	await open_board()
 	var part := add_with_mouse(0)
@@ -787,6 +906,16 @@ func levels_with_challenge() -> Dictionary[String, String]:
 	texts[challenge] = FileAccess.get_file_as_string("res://levels/" + challenge).replace(
 		'parts = ["total"]', 'parts = ["multiply", "add", "total"]'
 	)
+	return texts
+
+
+func levels_with_curves() -> Dictionary[String, String]:
+	var texts: Dictionary[String, String] = {}
+	for number in [1, 2, 2]:
+		var text := FileAccess.get_file_as_string("res://levels/2-0%d.toml" % number)
+		texts["1-0%d.toml" % (texts.size() + 1)] = text.replace(
+			"parts = []", 'parts = ["dial", "multiply", "add"]'
+		)
 	return texts
 
 

@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-013
-- Last done: BAB-011
+- Next: BAB-014
+- Last done: BAB-013
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -18,17 +18,12 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 ## M3: Chapter 2, where Babbage learns by itself
 
-Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself. Level 2.4 already exists, so it follows 1.7 until 2.1 to 2.3 are added.
-
-- [ ] BAB-013: Play levels 2.1 and 2.2 on a visible error curve
-  - Spec: LEVELS.md 2.1 and 2.2, Terms (Blame)
-  - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`
-  - Note: `core` works out the curve's points, so the drawing can't disagree with the error. Settle what the Nudge tool and Step take in and send out, and record it in SPEC.md.
-  - Done when: the curve shows the error for every setting of one dial, with a marker that follows the dial; in 2.1 the player finds from nudges which way to turn and how steep the curve is, and a slope with the wrong sign is explained; in 2.2 repeated steps show on the curve, and a step size that crawls and one that overshoots each fail with their own explanation; solving them unlocks the Nudge tool and Step.
+Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself. Level 2.4 already exists, so it follows 2.2 until 2.3 is added.
 
 - [ ] BAB-014: Play levels 2.3 to 2.5 and keep the backward parts
-  - Spec: LEVELS.md 2.3 to 2.5, Reusing parts, Expected blame · Depends on: BAB-013
+  - Spec: LEVELS.md 2.3 to 2.5, Reusing parts, Slope before blame, Expected blame
   - Files: `crates/core/src/board.rs`, `crates/core/src/layout.rs`, `crates/bridge/`, `game/board/`, `game/levels/`
+  - Note: 2.3 has to introduce the word "blame" and its orange marks, since 2.1 and 2.2 only speak of a slope.
   - Note: the riskiest change here. The backward sides of Add and Multiply each send out two results, but a wire can only name the part it comes from, not which output. Existing saves must still load, so a wire saved without an output means the first one. `unlocks` in 2.4 is empty and gains its part here.
   - Done when: a part can have several outputs, each wired by mouse and keyboard; a save written before this change opens with nothing cleared; the player builds the backward sides of Add, Multiply, and Error, and each unlocks a part that can be placed and opened; a test compares each fast equivalent with nudges on generated inputs.
 
@@ -62,7 +57,7 @@ Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map 
   - Done when: a machine without a bend visibly can't solve the pattern, and the level explains why; one with a hidden layer trains to a pass from each of at least 10 seeds; blame through Bend and Layer matches nudges; Bend and Layer are unlocked; the chapter ends with a scene in which Babbage is still silent.
 
 - [ ] BAB-020: Skip slopes and steps with a challenge
-  - Spec: Hints and skipping, Skip challenges · Depends on: BAB-013
+  - Spec: Hints and skipping, Skip challenges, Error curve, Nudge, Step
   - Files: `game/levels/skip-2-01-and-2-02.toml`
   - Done when: passing it unlocks the Nudge tool and Step and opens 2.3, with 2.1 and 2.2 still playable; it asks for more than either level does alone.
 

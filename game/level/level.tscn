@@ -1,9 +1,11 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
 [ext_resource type="PackedScene" path="res://board/board.tscn" id="3"]
 [ext_resource type="Script" path="res://look/confirm_button.gd" id="4"]
+[ext_resource type="Script" path="res://level/curve_panel.gd" id="5"]
+[ext_resource type="Script" path="res://level/curve_plot.gd" id="6"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -18,10 +20,15 @@ anchor_bottom = 1.0
 theme_override_constants/separation = 24
 script = ExtResource("1")
 
-[node name="Brief" type="ScrollContainer" parent="."]
-unique_name_in_owner = true
+[node name="Side" type="VBoxContainer" parent="."]
 custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Brief" type="ScrollContainer" parent="Side"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
 focus_mode = 2
 follow_focus = true
 draw_focus_border = true
@@ -29,50 +36,77 @@ horizontal_scroll_mode = 0
 accessibility_name = "About this level"
 script = ExtResource("2")
 
-[node name="Text" type="VBoxContainer" parent="Brief"]
+[node name="Text" type="VBoxContainer" parent="Side/Brief"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
-[node name="MapButton" type="Button" parent="Brief/Text"]
+[node name="MapButton" type="Button" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
 text = "All levels"
 
-[node name="Title" type="Label" parent="Brief/Text"]
+[node name="Title" type="Label" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"TitleLabel"
 autowrap_mode = 3
 
-[node name="Story" type="VBoxContainer" parent="Brief/Text"]
+[node name="Story" type="VBoxContainer" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="Goal" type="Label" parent="Brief/Text"]
+[node name="Goal" type="Label" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"GoalLabel"
 autowrap_mode = 3
 
-[node name="Hints" type="VBoxContainer" parent="Brief/Text"]
+[node name="Hints" type="VBoxContainer" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="HintButton" type="Button" parent="Brief/Text"]
+[node name="HintButton" type="Button" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
 
-[node name="ResetLevel" type="VBoxContainer" parent="Brief/Text"]
+[node name="ResetLevel" type="VBoxContainer" parent="Side/Brief/Text"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("4")
 action = "Reset this level"
 warning = "This clears the board and marks the level unsolved. Any part it unlocked leaves your toolbox until you solve it again. Other levels keep their boards."
+
+[node name="Curve" type="VBoxContainer" parent="Side"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+script = ExtResource("5")
+
+[node name="Readings" type="HBoxContainer" parent="Side/Curve"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="DialPlace" type="Control" parent="Side/Curve/Readings"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(114, 40)
+layout_mode = 2
+
+[node name="CurveError" type="Label" parent="Side/Curve/Readings"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+
+[node name="Plot" type="Control" parent="Side/Curve"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 160)
+layout_mode = 2
+script = ExtResource("6")
 
 [node name="Work" type="ScrollContainer" parent="."]
 unique_name_in_owner = true

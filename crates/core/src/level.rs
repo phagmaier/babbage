@@ -3,7 +3,8 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::board::{Board, NodeId, PartKind, Signal};
+use crate::board::{Board, DIAL_LIMIT, NUDGE, NodeId, PartKind, Signal};
+use crate::curve::{Curve, Spot};
 use crate::number_text::number_text;
 use crate::random::Random;
 use crate::value::{Shape, Value};
@@ -14,8 +15,11 @@ const GENERATED_STEPS_PER_UNIT: f64 = 2.0;
 const NOISE_SEED: u64 = 2;
 const NOISY_ANSWER_STEPS_PER_UNIT: f64 = 10.0;
 const SHOWN_ERROR_STEPS_PER_UNIT: f64 = 100.0;
-const NUDGE: f64 = 1e-4;
+const TINY_NUDGE: f64 = 1e-4;
 const TOLERANCE: f64 = 1e-6;
+const BOTTOM_REACH: f64 = 0.25;
+const GENERATED_BOTTOM_LIMIT: f64 = 5.0;
+const SLOPE_LINE_REACH: f64 = 2.0;
 
 #[derive(Debug)]
 pub struct Level {
@@ -32,6 +36,7 @@ pub struct Level {
     task: Task,
     cases: Vec<Vec<Value>>,
     visible_cases: usize,
+    spots: Vec<Spot>,
 }
 
 #[derive(Debug)]
@@ -46,6 +51,21 @@ enum Task {
         answers: Vec<f64>,
         error_limit: f64,
     },
+    Descend {
+        steps: usize,
+        label: String,
+    },
+}
+
+impl Task {
+    fn readings(&self, curve: &Curve, setting: f64) -> Vec<Value> {
+        match self {
+            Self::Descend { .. } => [setting, curve.slope_at(setting)]
+                .map(Value::Number)
+                .to_vec(),
+            _ => curve.errors_around_nudge(setting).to_vec(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -140,6 +160,12 @@ enum Fault<'a> {
         when_low: f64,
         when_high: f64,
     },
+    WrongSlope,
+    OffTheBottom {
+        label: &'a str,
+        slope: f64,
+        path: Vec<f64>,
+    },
 }
 
 impl Miss<'_> {
@@ -177,6 +203,14 @@ impl Miss<'_> {
                 wrong_result,
                 cancelling_meaning(*distance, *when_low, *when_high),
             ),
+            Fault::WrongSlope => (wrong_result, slope_meaning(*expected, actual)),
+            Fault::OffTheBottom { label, slope, path } => (
+                format!(
+                    "{label} from {} the dial is at {actual_text}, but the bottom is at {expected_text}.",
+                    number_text(path[0])
+                ),
+                path_meaning(*slope, *expected, path),
+            ),
         };
         let meaning = if actual.is_finite() {
             meaning
@@ -193,6 +227,58 @@ fn cancelling_meaning(distance: f64, when_low: f64, when_high: f64) -> String {
         "A guess {distance} too high gives {when_high} and one {distance} too low gives {when_low}. \
          Added up they cancel out to 0, as if both guesses were right."
     )
+}
+
+fn slope_meaning(expected: f64, actual: f64) -> String {
+    let is_backwards = actual.abs() > TOLERANCE && actual.signum() != expected.signum();
+    if is_backwards {
+        let (change, side, claim) = if expected < 0.0 {
+            ("fall", "below", "rises")
+        } else {
+            ("rise", "above", "falls")
+        };
+        format!(
+            "Turning the dial up makes the error {change} here, so the slope has to be {side} 0. \
+             Yours says the error {claim}."
+        )
+    } else if agree(expected * NUDGE, actual) {
+        format!(
+            "That is how far the error moves in a nudge of {}. The slope is for a turn of 1.",
+            number_text(NUDGE)
+        )
+    } else {
+        distance_meaning(expected, actual)
+    }
+}
+
+fn path_meaning(slope: f64, bottom: f64, path: &[f64]) -> String {
+    let first_move = path[1] - path[0];
+    let crossing = path
+        .windows(2)
+        .position(|step| (step[0] - bottom) * (step[1] - bottom) < 0.0);
+    if first_move == 0.0 {
+        "The first step doesn’t move the dial at all.".to_owned()
+    } else if first_move.signum() == slope.signum() {
+        let (way_down, way_taken) = if slope < 0.0 {
+            ("up", "down")
+        } else {
+            ("down", "up")
+        };
+        format!(
+            "The slope there is {}, so the error falls when the dial goes {way_down}. \
+             Your first step turned it {way_taken}.",
+            number_text(slope)
+        )
+    } else if let Some(step) = crossing {
+        format!(
+            "Step {} jumped over the bottom, from {} to {}. The steps are too big to settle there.",
+            step + 1,
+            number_text(path[step]),
+            number_text(path[step + 1])
+        )
+    } else {
+        "The steps go the right way but are too small to get there in time.".to_owned()
+    }
 }
 
 fn distance_meaning(expected: f64, actual: f64) -> String {
@@ -248,6 +334,54 @@ impl Level {
         board.inputs().zip(values).collect()
     }
 
+    pub fn spot(&self, case: usize) -> Option<&Spot> {
+        self.spots.get(case)
+    }
+
+    pub fn values_at(&self, board: &Board, case: usize, setting: f64) -> BTreeMap<NodeId, Value> {
+        let readings = self
+            .spot(case)
+            .map(|spot| self.task.readings(&spot.curve, setting));
+        board.inputs().zip(readings.into_iter().flatten()).collect()
+    }
+
+    pub fn slope_line(&self, board: &Board, case: usize, setting: f64) -> Option<[(f64, f64); 2]> {
+        let curve = &self.spot(case)?.curve;
+        let Task::Build(_) = self.task else {
+            return None;
+        };
+        let readings = self.task.readings(curve, setting);
+        let slope = self.results(board, &readings).next()??;
+        let error = curve.error_at(setting);
+        Some(
+            [-SLOPE_LINE_REACH, SLOPE_LINE_REACH]
+                .map(|away| (setting + away, error + slope * away)),
+        )
+    }
+
+    pub fn steps_from(&self, board: &Board, case: usize, setting: f64) -> Vec<(f64, f64)> {
+        let Some(spot) = self.spot(case) else {
+            return Vec::new();
+        };
+        self.path(board, &spot.curve, setting)
+            .into_iter()
+            .map(|setting| (setting, spot.curve.error_at(setting)))
+            .collect()
+    }
+
+    fn path(&self, board: &Board, curve: &Curve, start: f64) -> Vec<f64> {
+        let Task::Descend { steps, .. } = self.task else {
+            return Vec::new();
+        };
+        let next = |setting: &f64| {
+            let readings = self.task.readings(curve, *setting);
+            self.results(board, &readings).next()?
+        };
+        std::iter::successors(Some(start), next)
+            .take(steps + 1)
+            .collect()
+    }
+
     pub fn values_inside(
         &self,
         part: PartKind,
@@ -279,10 +413,16 @@ impl Level {
 
     pub fn case_text(&self, case: usize) -> String {
         let values = self.cases.get(case).into_iter().flatten();
-        self.inputs
+        let names = self.inputs.iter().map(|input| input.name.as_str());
+        let setting = self
+            .spot(case)
+            .filter(|_| matches!(self.task, Task::Build(_)))
+            .map(|spot| Value::Number(spot.setting));
+        setting
             .iter()
-            .zip(values)
-            .map(|(input, value)| format!("{}\u{a0}{}", input.name, value.text()))
+            .map(|setting| ("setting", setting))
+            .chain(names.zip(values))
+            .map(|(name, value)| format!("{name}\u{a0}{}", value.text()))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -291,22 +431,46 @@ impl Level {
         let wanted_name = match self.task {
             Task::Build(_) => "needed",
             Task::MatchPattern(_) | Task::Tune { .. } => "answer",
+            Task::Descend { .. } => "bottom",
             Task::BackwardSide { .. } => return Vec::new(),
         };
-        let Some(values) = self.cases.get(case) else {
+        if case >= self.cases.len() {
             return Vec::new();
-        };
-        self.outputs
-            .iter()
-            .zip(self.results(board, values))
+        }
+        let names = self.outputs.iter().map(|output| match &self.task {
+            Task::Descend { label, .. } => label,
+            _ => &output.name,
+        });
+        names
+            .zip(self.outcomes(board, case))
             .enumerate()
             .map(|(index, (output, actual))| Comparison {
                 wanted_name,
                 wanted: self.expected(index, case),
-                output: &output.name,
+                output,
                 actual,
             })
             .collect()
+    }
+
+    fn outcomes(&self, board: &Board, case: usize) -> Vec<Option<f64>> {
+        match (&self.task, self.spot(case)) {
+            (Task::Descend { steps, .. }, Some(spot)) => {
+                vec![
+                    self.path(board, &spot.curve, spot.setting)
+                        .get(*steps)
+                        .copied(),
+                ]
+            }
+            _ => self.results(board, &self.cases[case]).collect(),
+        }
+    }
+
+    fn is_met(&self, expected: f64, actual: f64) -> bool {
+        match self.task {
+            Task::Descend { .. } => (actual - expected).abs() <= BOTTOM_REACH,
+            _ => agree(expected, actual),
+        }
     }
 
     pub fn error_limit(&self) -> Option<f64> {
@@ -385,14 +549,23 @@ impl Level {
     fn first_miss(&self, board: &Board, case: usize) -> Option<Miss<'_>> {
         let values = &self.cases[case];
         let (output, actual) =
-            self.results(board, values)
+            self.outcomes(board, case)
+                .into_iter()
                 .enumerate()
                 .find(|(output, actual)| {
                     let expected = self.expected(*output, case);
-                    !actual.is_some_and(|actual| agree(expected, actual))
+                    !actual.is_some_and(|actual| self.is_met(expected, actual))
                 })?;
+        let fault = match (&self.task, self.spot(case)) {
+            (Task::Descend { label, .. }, Some(spot)) => Fault::OffTheBottom {
+                label,
+                slope: spot.curve.slope_at(spot.setting),
+                path: self.path(board, &spot.curve, spot.setting),
+            },
+            _ => self.fault(board, output, values, actual),
+        };
         Some(Miss {
-            fault: self.fault(board, output, values, actual),
+            fault,
             output: &self.outputs[output].name,
             expected: self.expected(output, case),
             actual,
@@ -422,7 +595,8 @@ impl Level {
             Task::Build(parts) if parts[output] == PartKind::Error => self
                 .cancelling(board, case, actual)
                 .unwrap_or(Fault::WrongResult),
-            Task::Build(_) => Fault::WrongResult,
+            Task::Build(parts) if parts[output] == PartKind::Nudge => Fault::WrongSlope,
+            Task::Build(_) | Task::Descend { .. } => Fault::WrongResult,
         }
     }
 
@@ -458,6 +632,7 @@ impl Level {
             } => self.blame_by_nudging(*part, blamed_inputs[output], case),
             Task::MatchPattern(pattern) => pattern.answer(case),
             Task::Tune { answers, .. } => answers[case_index],
+            Task::Descend { .. } => self.spots[case_index].curve.bottom(),
             Task::Build(parts) => {
                 let part = parts[output];
                 let ingredients = &case[..part.built_from().len()];
@@ -484,7 +659,7 @@ impl Level {
             }
             part.output(&forward, &[]).numbers()[0] * incoming_blame
         };
-        (error_after(NUDGE) - error_after(-NUDGE)) / (2.0 * NUDGE)
+        (error_after(TINY_NUDGE) - error_after(-TINY_NUDGE)) / (2.0 * TINY_NUDGE)
     }
 
     fn praise(&self, parts_used: usize) -> String {
@@ -533,7 +708,9 @@ struct LevelFile {
     backward_side_of: Option<String>,
     pattern: Option<PatternEntry>,
     error_limit: Option<f64>,
+    curve: Option<CurveEntry>,
     cases: Vec<BTreeMap<String, Value>>,
+    #[serde(default)]
     inputs: Vec<InputEntry>,
     outputs: Vec<OutputEntry>,
 }
@@ -571,25 +748,71 @@ struct PatternEntry {
     noise: f64,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurveEntry {
+    answers: Vec<f64>,
+    steps: Option<usize>,
+}
+
+struct Puzzle {
+    task: Task,
+    inputs: Vec<Input>,
+    cases: Vec<Vec<Value>>,
+    visible_cases: usize,
+    spots: Vec<Spot>,
+}
+
 impl LevelFile {
-    fn into_level(self) -> Result<Level, String> {
+    fn into_level(mut self) -> Result<Level, String> {
         let parts = parts_named(&self.parts)?;
         let unlocks = parts_named(&self.unlocks)?;
-        let inputs = self
-            .inputs
-            .into_iter()
-            .map(InputEntry::into_input)
-            .collect::<Result<Vec<_>, _>>()?;
-        let outputs = self.outputs;
-        if outputs.is_empty() {
+        if self.outputs.is_empty() {
             return Err("there are no outputs, so there is nothing to solve".to_owned());
         }
+        if self.cases.is_empty() {
+            return Err("there are no cases to show".to_owned());
+        }
+        let puzzle = match self.curve.take() {
+            Some(curve) => self.curve_puzzle(curve)?,
+            None => self.board_puzzle()?,
+        };
+
+        Ok(Level {
+            title: self.title,
+            story: self.story,
+            goal: self.goal,
+            ending: self.ending,
+            hints: self.hints,
+            parts,
+            unlocks,
+            inputs: puzzle.inputs,
+            outputs: self
+                .outputs
+                .into_iter()
+                .map(|output| Output { name: output.name })
+                .collect(),
+            fewest_parts: self.fewest_parts,
+            task: puzzle.task,
+            cases: puzzle.cases,
+            visible_cases: puzzle.visible_cases,
+            spots: puzzle.spots,
+        })
+    }
+
+    fn board_puzzle(&self) -> Result<Puzzle, String> {
+        let inputs = self
+            .inputs
+            .iter()
+            .map(InputEntry::read)
+            .collect::<Result<Vec<_>, _>>()?;
+        let outputs = &self.outputs;
         let names = inputs.iter().map(|input| &input.name);
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
         let mut task = match (&self.builds, &self.backward_side_of, &self.pattern) {
-            (Some(parts), None, None) => build(parts_named(parts)?, &inputs, &outputs)?,
-            (None, Some(part), None) => backward_side(part_named(part)?, &inputs, &outputs)?,
-            (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, &outputs)?),
+            (Some(parts), None, None) => build(parts_named(parts)?, &inputs, outputs)?,
+            (None, Some(part), None) => backward_side(part_named(part)?, &inputs, outputs)?,
+            (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, outputs)?),
             _ => {
                 return Err(
                     "it needs exactly one of builds, backward_side_of, or a pattern".to_owned(),
@@ -606,38 +829,121 @@ impl LevelFile {
                     .map_err(|problem| format!("case {} {problem}", index + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if cases.is_empty() {
-            return Err("there are no cases to show".to_owned());
-        }
         let visible_cases = cases.len();
         cases.extend(generated_cases(&inputs));
-        let noise = self.pattern.map_or(0.0, |pattern| pattern.noise);
+        let noise = self.pattern.as_ref().map_or(0.0, |pattern| pattern.noise);
         task = with_error_limit(task, self.error_limit, noise, &cases)?;
-
-        Ok(Level {
-            title: self.title,
-            story: self.story,
-            goal: self.goal,
-            ending: self.ending,
-            hints: self.hints,
-            parts,
-            unlocks,
-            inputs,
-            outputs: outputs
-                .into_iter()
-                .map(|output| Output { name: output.name })
-                .collect(),
-            fewest_parts: self.fewest_parts,
+        Ok(Puzzle {
             task,
+            inputs,
             cases,
             visible_cases,
+            spots: Vec::new(),
+        })
+    }
+
+    fn curve_puzzle(&self, entry: CurveEntry) -> Result<Puzzle, String> {
+        if !self.inputs.is_empty() {
+            return Err("a curve works out its own inputs, so it can’t list any".to_owned());
+        }
+        if self.pattern.is_some() || self.backward_side_of.is_some() || self.error_limit.is_some() {
+            return Err(
+                "a curve can’t be combined with a pattern, backward_side_of, or error_limit"
+                    .to_owned(),
+            );
+        }
+        if self.outputs.len() != 1 {
+            return Err("a curve needs exactly one output".to_owned());
+        }
+        let curve = Curve::read(entry.answers)?;
+        let (task, inputs) = match (entry.steps, &self.builds) {
+            (Some(0), _) => return Err("the curve needs at least 1 step".to_owned()),
+            (Some(steps), None) => {
+                let inputs = PartKind::Step.input_names().iter().copied().map(any_number);
+                let inputs: Vec<Input> = inputs.collect();
+                check_forward_only("a curve", &inputs, &self.outputs)?;
+                let label = format!("after {steps} steps");
+                (Task::Descend { steps, label }, inputs)
+            }
+            (None, Some(parts)) if *parts == [PartKind::Nudge.name()] => {
+                let inputs = PartKind::Nudge
+                    .input_names()
+                    .iter()
+                    .copied()
+                    .map(any_number);
+                let inputs: Vec<Input> = inputs.collect();
+                let task = build(vec![PartKind::Nudge], &inputs, &self.outputs)?;
+                (task, inputs)
+            }
+            _ => {
+                return Err(
+                    "a curve needs either builds = [\"nudge\"] or a number of steps".to_owned(),
+                );
+            }
+        };
+        let spots = spots(&self.cases, &curve)?;
+        Ok(Puzzle {
+            cases: spots
+                .iter()
+                .map(|spot| task.readings(&spot.curve, spot.setting))
+                .collect(),
+            task,
+            inputs,
+            visible_cases: self.cases.len(),
+            spots,
         })
     }
 }
 
+fn number_between(name: &str, limit: f64) -> Input {
+    Input {
+        name: name.to_owned(),
+        signal: Signal::Forward,
+        shape: Shape::Number,
+        lowest: -limit,
+        highest: limit,
+    }
+}
+
+fn any_number(name: &str) -> Input {
+    number_between(name, f64::MAX)
+}
+
+fn spots(cases: &[BTreeMap<String, Value>], curve: &Curve) -> Result<Vec<Spot>, String> {
+    let setting = number_between("setting", DIAL_LIMIT);
+    let bottom = number_between("bottom", GENERATED_BOTTOM_LIMIT);
+    let asked = [setting];
+    let mut spots = Vec::new();
+    for (index, case) in cases.iter().enumerate() {
+        let values = input_values(case, &asked)
+            .map_err(|problem| format!("case {} {problem}", index + 1))?;
+        let setting = values[0].numbers()[0];
+        if setting.abs() > DIAL_LIMIT {
+            return Err(format!(
+                "case {} has a setting out of the dial’s reach",
+                index + 1
+            ));
+        }
+        spots.push(Spot {
+            setting,
+            curve: curve.clone(),
+        });
+    }
+    let [setting] = asked;
+    spots.extend(
+        generated_cases(&[setting, bottom])
+            .iter()
+            .map(|values| Spot {
+                setting: values[0].numbers()[0],
+                curve: curve.with_bottom(values[1].numbers()[0]),
+            }),
+    );
+    Ok(spots)
+}
+
 impl InputEntry {
-    fn into_input(self) -> Result<Input, String> {
-        let name = self.name;
+    fn read(&self) -> Result<Input, String> {
+        let name = self.name.clone();
         if !(self.lowest.is_finite() && self.highest.is_finite() && self.lowest < self.highest) {
             return Err(format!(
                 "“{name}” needs a lowest value below its highest value"
@@ -931,6 +1237,8 @@ mod tests {
     const MORE_CLUES: &str = include_str!("../../../game/levels/1-05.toml");
     const BUNDLES: &str = include_str!("../../../game/levels/1-06.toml");
     const TUNE_IT_BY_HAND: &str = include_str!("../../../game/levels/1-07.toml");
+    const WHICH_WAY_IS_DOWN: &str = include_str!("../../../game/levels/2-01.toml");
+    const HOW_BIG_A_STEP: &str = include_str!("../../../game/levels/2-02.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -1596,6 +1904,209 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("Neuron takes a list of 3"), "{message}");
+    }
+
+    fn combination_of_inputs(level: &Level, weights: [f64; 2]) -> Board {
+        let mut board = level.empty_board();
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let [first, second] = [0, 1].map(|index| scaled(&mut board, inputs[index], weights[index]));
+        let sum = combine(&mut board, PartKind::Add, [first, second]);
+        deliver(&mut board, sum, 0);
+        board
+    }
+
+    fn with_one_part(level: &Level, kind: PartKind, settings: &[f64]) -> Board {
+        let mut board = level.empty_board();
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let node = board.add_part(kind);
+        for slot in 0..kind.input_count() {
+            let source = inputs[slot.min(inputs.len() - 1)];
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        for (dial, setting) in settings.iter().enumerate() {
+            board.turn_dial(node, dial, *setting);
+        }
+        deliver(&mut board, node, 0);
+        board
+    }
+
+    #[test]
+    fn two_errors_a_nudge_apart_give_the_slope() {
+        let level = Level::parse("2-01.toml", WHICH_WAY_IS_DOWN).unwrap();
+        assert_eq!(
+            level.case_text(0),
+            "setting\u{a0}2, error\u{a0}7.5, nudged error\u{a0}7.11"
+        );
+        let wired = combination_of_inputs(&level, [-10.0, 10.0]);
+        let fast = with_one_part(&level, PartKind::Nudge, &[]);
+        let several = with_one_part(&level, PartKind::SeveralDials, &[-10.0, 10.0, 0.0]);
+        for board in [&wired, &fast, &several] {
+            assert_eq!(level.test(board).missed, []);
+        }
+        assert!(
+            level
+                .test(&several)
+                .message
+                .contains("fewest parts possible: 1")
+        );
+    }
+
+    #[test]
+    fn each_kind_of_wrong_slope_is_explained() {
+        let level = Level::parse("2-01.toml", WHICH_WAY_IS_DOWN).unwrap();
+        let explanations = [
+            (
+                [10.0, -10.0],
+                "Case 1: the slope should be −3.9, but yours is 3.9. Turning the dial up makes the \
+                 error fall here, so the slope has to be below 0. Yours says the error rises.",
+            ),
+            (
+                [-1.0, 1.0],
+                "Case 1: the slope should be −3.9, but yours is −0.39. That is how far the error \
+                 moves in a nudge of 0.1. The slope is for a turn of 1.",
+            ),
+            (
+                [0.0, 0.0],
+                "Case 1: the slope should be −3.9, but yours is 0. That is 3.9 too high.",
+            ),
+        ];
+        for (weights, message) in explanations {
+            let board = combination_of_inputs(&level, weights);
+            assert_eq!(level.test(&board).message, message);
+        }
+        assert!(slope_meaning(6.1, -6.1).contains("makes the error rise here"));
+    }
+
+    #[test]
+    fn the_slope_line_passes_through_the_marker_with_the_slope_on_the_board() {
+        let level = Level::parse("2-01.toml", WHICH_WAY_IS_DOWN).unwrap();
+        assert_eq!(level.slope_line(&level.empty_board(), 0, 2.0), None);
+        let board = with_one_part(&level, PartKind::Nudge, &[]);
+        let [left, right] = level.slope_line(&board, 0, 7.0).unwrap();
+        assert!(agree(6.1, (right.1 - left.1) / (right.0 - left.0)));
+        assert!(agree(12.5, f64::midpoint(left.1, right.1)));
+        assert!(agree(7.0, f64::midpoint(left.0, right.0)));
+    }
+
+    #[test]
+    fn a_step_size_in_the_middle_reaches_the_bottom_from_everywhere() {
+        let level = Level::parse("2-02.toml", HOW_BIG_A_STEP).unwrap();
+        for step_size in [0.2, 0.3, 0.5, 0.7] {
+            let wired = combination_of_inputs(&level, [1.0, -step_size]);
+            let fast = with_one_part(&level, PartKind::Step, &[step_size]);
+            let several = with_one_part(&level, PartKind::SeveralDials, &[1.0, -step_size, 0.0]);
+            for board in [&wired, &fast, &several] {
+                assert_eq!(level.test(board).missed, [], "{step_size}");
+            }
+        }
+    }
+
+    #[test]
+    fn each_kind_of_wrong_step_is_explained() {
+        let level = Level::parse("2-02.toml", HOW_BIG_A_STEP).unwrap();
+        let explanations = [
+            (
+                0.1,
+                "Case 1: after 10 steps from −6 the dial is at 2.88, but the bottom is at 4. \
+                 The steps go the right way but are too small to get there in time.",
+            ),
+            (
+                1.0,
+                "Case 1: after 10 steps from −6 the dial is at −6, but the bottom is at 4. \
+                 Step 1 jumped over the bottom, from −6 to 13.9. The steps are too big to settle there.",
+            ),
+            (
+                0.0,
+                "Case 1: after 10 steps from −6 the dial is at −6, but the bottom is at 4. \
+                 The first step doesn’t move the dial at all.",
+            ),
+        ];
+        for (step_size, message) in explanations {
+            let board = with_one_part(&level, PartKind::Step, &[step_size]);
+            assert_eq!(level.test(&board).message, message);
+        }
+        let uphill = with_one_part(&level, PartKind::Step, &[-0.3]);
+        assert!(level.test(&uphill).message.ends_with(
+            "The slope there is −19.9, so the error falls when the dial goes up. \
+             Your first step turned it down."
+        ));
+        let runaway = with_one_part(&level, PartKind::Step, &[10.0]);
+        assert!(level.test(&runaway).message.contains("too big to settle"));
+        assert_eq!(
+            level.test(&level.empty_board()).message,
+            "Nothing is reaching “next setting” yet."
+        );
+    }
+
+    #[test]
+    fn always_answering_with_the_visible_bottom_fails_on_another_curve() {
+        let level = Level::parse("2-02.toml", HOW_BIG_A_STEP).unwrap();
+        let mut board = level.empty_board();
+        let dial = board.add_part(PartKind::Dial);
+        board.turn_dial(dial, 0, 4.0);
+        deliver(&mut board, dial, 0);
+        assert!(level.test(&board).missed[0] >= level.visible_cases());
+    }
+
+    #[test]
+    fn steps_land_on_the_curve_and_match_the_comparison() {
+        let level = Level::parse("2-02.toml", HOW_BIG_A_STEP).unwrap();
+        assert_eq!(level.steps_from(&level.empty_board(), 0, -6.0).len(), 1);
+        let board = with_one_part(&level, PartKind::Step, &[0.3]);
+        let steps = level.steps_from(&board, 0, -6.0);
+        assert_eq!(steps.len(), 11);
+        let curve = &level.spot(0).unwrap().curve;
+        assert!(
+            steps
+                .iter()
+                .all(|(setting, error)| curve.error_at(*setting) == *error)
+        );
+        assert!(steps.windows(2).all(|pair| pair[1].1 < pair[0].1));
+        assert_eq!(
+            level.comparisons(&board, 0),
+            [Comparison {
+                wanted_name: "bottom",
+                wanted: 4.0,
+                output: "after 10 steps",
+                actual: Some(steps[10].0),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_malformed_curve_is_explained() {
+        let breakages = [
+            ("answers = [2, 3, 4, 7]", "answers = []", "ordinary numbers"),
+            (
+                "answers = [2, 3, 4, 7]",
+                "answers = [90]",
+                "out of the dial’s reach",
+            ),
+            ("steps = 10", "steps = 0", "at least 1 step"),
+            (
+                "steps = 10",
+                "",
+                "builds = [\"nudge\"] or a number of steps",
+            ),
+            ("setting = 9", "setting = 90", "case 2 has a setting out of"),
+            ("setting = 9", "dial = 9", "case 2 gives a value for “dial”"),
+            (
+                "name = \"next setting\"",
+                "name = \"next setting\"\nblame_for = \"slope\"",
+                "without a blame_for",
+            ),
+            (
+                "fewest_parts = 1",
+                "fewest_parts = 1\nerror_limit = 1",
+                "can’t be combined",
+            ),
+        ];
+        for (sound, broken, problem) in breakages {
+            assert!(HOW_BIG_A_STEP.contains(sound), "{sound}");
+            let text = HOW_BIG_A_STEP.replacen(sound, broken, 1);
+            let message = Level::parse("2-02.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
     }
 
     #[test]

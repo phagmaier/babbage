@@ -23,6 +23,7 @@ var extra_card: CaseCard
 var case_group := ButtonGroup.new()
 var opened_part: BuiltView
 var opened_board: BoardView
+var shown_case := 0
 
 @onready var brief: Brief = %Brief
 @onready var map_button: Button = %MapButton
@@ -34,6 +35,7 @@ var opened_board: BoardView
 @onready var reset: ConfirmButton = %ResetLevel
 @onready var work: ScrollContainer = %Work
 @onready var board_view: BoardView = %Board
+@onready var curve: CurvePanel = %Curve
 @onready var score: HBoxContainer = %Score
 @onready var average_error: Label = %AverageError
 @onready var error_goal: Label = %ErrorGoal
@@ -58,7 +60,11 @@ func _ready() -> void:
 	board_view.changed.connect(forget_results)
 	board_view.changed.connect(compare_guesses)
 	board_view.changed.connect(show_score)
+	board_view.changed.connect(show_curve)
 	board_view.settled.connect(keep_board)
+	curve.turned.connect(explore)
+	curve.held.connect(board_view.drop_wire)
+	curve.refused.connect(board_view.say)
 	board_view.opening_requested.connect(look_inside)
 	close_button.pressed.connect(close_inside)
 
@@ -88,6 +94,7 @@ func start() -> void:
 	goal.text = level.goal()
 	for paragraph in level.story():
 		story.add_child(paragraph_label(paragraph))
+	curve.visible = level.has_curve()
 	board_view.open(level, campaign.parts_for(index), campaign.board(index), campaign.places(index))
 	for case_index in level.visible_cases():
 		add_card(case_index)
@@ -136,6 +143,7 @@ func look_inside(part: BuiltView) -> void:
 	opened_board.open_for_looking(contents.level, contents.board, contents.places)
 	inside_caption.text = contents.caption
 	work.hide()
+	curve.hide()
 	inside.show()
 	close_button.grab_focus(hide_focus)
 
@@ -146,6 +154,7 @@ func close_inside() -> void:
 	opened_board.queue_free()
 	opened_board = null
 	work.show()
+	curve.visible = level.has_curve()
 	opened_part.open_button.grab_focus(hide_focus)
 
 
@@ -181,8 +190,25 @@ func add_card(case_index: int) -> CaseCard:
 func show_case(case_index: int) -> void:
 	for card: CaseCard in cases.get_children():
 		card.set_pressed_no_signal(card.case_index == case_index)
+	shown_case = case_index
 	level.show_case(board_view.board, case_index)
 	board_view.refresh()
+	if level.has_curve():
+		curve.set_dial(level.setting_in(case_index))
+		show_curve()
+
+
+func explore(setting: float) -> void:
+	for card: CaseCard in cases.get_children():
+		card.set_pressed_no_signal(false)
+	level.show_setting(board_view.board, shown_case, setting)
+	board_view.refresh()
+	show_curve()
+
+
+func show_curve() -> void:
+	if level.has_curve():
+		curve.show_curve(level, board_view.board, shown_case)
 
 
 func run_tests() -> void:
