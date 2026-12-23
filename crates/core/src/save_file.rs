@@ -21,6 +21,8 @@ pub struct Progress {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LevelProgress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_error: Option<f64>,
     pub board: Layout,
     pub solution: Option<Layout>,
 }
@@ -199,6 +201,7 @@ mod tests {
         board.connect(input, Socket { node, slot: 0 }).unwrap();
         let layout = Layout::of(&board, &[(1.0, 2.0)]);
         let solved = LevelProgress {
+            best_error: Some(1.25),
             board: layout.clone(),
             solution: Some(layout),
         };

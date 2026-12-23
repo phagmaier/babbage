@@ -1,0 +1,88 @@
+class_name BabbageFigure
+extends Control
+
+const EXTENT := Vector2(320, 340)
+const CABINET := Rect2(10, 30, 300, 280)
+const FOOT_EXTENT := Vector2(44, 18)
+const FOOT_INSET := 36.0
+const LAMP_RADIUS := 22.0
+const LAMP_HEIGHT := 84.0
+const LAMP_SPREAD := 56.0
+const SPEAKER := Rect2(105, 128, 110, 44)
+const SLAT_COUNT := 4
+const DIALS := Rect2(24, 196, 272, 96)
+const DIAL_GAP := 16
+const MOST_DIALS := 10
+const WAKING_SECONDS := 2.4
+
+var settings := PackedFloat64Array()
+var knobs: Array[DialKnob] = []
+var wakefulness := 0.0
+var dial_rows := HFlowContainer.new()
+
+
+func _init() -> void:
+	custom_minimum_size = EXTENT
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	accessibility_name = "Babbage, a machine with two lamps, a silent speaker, and your dials"
+	dial_rows.position = DIALS.position
+	dial_rows.size = DIALS.size
+	dial_rows.alignment = FlowContainer.ALIGNMENT_CENTER
+	dial_rows.add_theme_constant_override(&"h_separation", DIAL_GAP)
+	dial_rows.add_theme_constant_override(&"v_separation", DIAL_GAP)
+	dial_rows.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	dial_rows.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	add_child(dial_rows)
+
+
+func wake(solved_dials: PackedFloat64Array) -> void:
+	settings = solved_dials.slice(0, MOST_DIALS)
+	for setting in settings:
+		var knob := DialKnob.new()
+		dial_rows.add_child(knob)
+		knobs.append(knob)
+	var waking := create_tween()
+	waking.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	waking.tween_method(show_wakefulness, 0.0, 1.0, WAKING_SECONDS)
+
+
+func show_wakefulness(amount: float) -> void:
+	wakefulness = amount
+	for index in knobs.size():
+		knobs[index].show_setting(settings[index] * amount, "%.2f" % settings[index])
+	queue_redraw()
+
+
+func _draw() -> void:
+	draw_feet()
+	draw_style_box(GameTheme.box(Palette.PANEL, Palette.PART_EDGE, 3), CABINET)
+	draw_lamps()
+	draw_speaker()
+
+
+func draw_feet() -> void:
+	var foot := GameTheme.box(Palette.LINE, Palette.PART_EDGE, 2)
+	var top := CABINET.end.y - FOOT_EXTENT.y / 2
+	for left: float in [
+		CABINET.position.x + FOOT_INSET, CABINET.end.x - FOOT_INSET - FOOT_EXTENT.x
+	]:
+		draw_style_box(foot, Rect2(Vector2(left, top), FOOT_EXTENT))
+
+
+func draw_lamps() -> void:
+	for side: float in [-1, 1]:
+		var center := Vector2(EXTENT.x / 2 + side * LAMP_SPREAD, LAMP_HEIGHT)
+		draw_circle(center, LAMP_RADIUS, Palette.INK.lerp(Palette.TEXT, wakefulness), true, -1, true)
+		draw_circle(center, LAMP_RADIUS, Palette.PART_EDGE, false, 3, true)
+
+
+func draw_speaker() -> void:
+	draw_style_box(GameTheme.box(Palette.INK, Palette.PART_EDGE, 2), SPEAKER)
+	for slat in SLAT_COUNT:
+		var height := SPEAKER.position.y + SPEAKER.size.y * (slat + 1) / (SLAT_COUNT + 1)
+		draw_line(
+			Vector2(SPEAKER.position.x + 12, height),
+			Vector2(SPEAKER.end.x - 12, height),
+			Palette.LINE,
+			3
+		)

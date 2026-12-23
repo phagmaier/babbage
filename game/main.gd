@@ -1,13 +1,15 @@
 class_name Main
 extends MarginContainer
 
-const SMALLEST_WINDOW := Vector2i(960, 600)
+const SMALLEST_WINDOW := Vector2i(1040, 600)
 const LEVEL_SCENE := preload("res://level/level.tscn")
+const ENDING_SCENE := preload("res://ending/ending.tscn")
 
 var levels_folder := "res://levels"
 var save_path := "user://progress.toml"
 var campaign: Campaign
 var level: LevelView
+var ending: EndingView
 
 @onready var map: LevelMap = $Map
 
@@ -32,30 +34,42 @@ func open_campaign() -> Campaign:
 
 func open_level(index: int) -> void:
 	var hide_focus := is_focus_hidden()
-	close_level()
+	close_screen()
 	map.hide()
 	level = LEVEL_SCENE.instantiate()
 	add_child(level)
-	level.left.connect(show_map)
+	level.left.connect(show_map.bind(index))
 	level.level_requested.connect(open_level)
+	level.ending_requested.connect(show_ending)
 	level.open(campaign, index)
 	level.brief.grab_focus(hide_focus)
 
 
-func show_map() -> void:
+func show_ending(index: int) -> void:
 	var hide_focus := is_focus_hidden()
-	var index := level.index
-	close_level()
+	close_screen()
+	ending = ENDING_SCENE.instantiate()
+	add_child(ending)
+	ending.left.connect(show_map.bind(index))
+	ending.level_requested.connect(open_level)
+	ending.open(campaign, index, hide_focus)
+
+
+func show_map(index: int) -> void:
+	var hide_focus := is_focus_hidden()
+	close_screen()
 	map.refresh()
 	map.show()
 	map.focus_level(index, hide_focus)
 
 
-func close_level() -> void:
-	if level:
-		level.hide()
-		level.queue_free()
-		level = null
+func close_screen() -> void:
+	for screen: Control in [level, ending]:
+		if screen:
+			screen.hide()
+			screen.queue_free()
+	level = null
+	ending = null
 
 
 func is_focus_hidden() -> bool:

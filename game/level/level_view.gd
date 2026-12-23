@@ -3,12 +3,14 @@ extends HBoxContainer
 
 signal left
 signal level_requested(index: int)
+signal ending_requested(index: int)
 
 const BOARD_SCENE := preload("res://board/board.tscn")
-const NO_CASE := -1
 const FIRST_HINT := "Show a hint"
 const NEXT_HINT := "Show the next hint"
 const NO_MORE_HINTS := "No more hints"
+const NEXT_LEVEL := "Next level"
+const END_OF_CHAPTER := "End of chapter"
 
 var campaign: Campaign
 var index: int
@@ -26,8 +28,11 @@ var opened_board: BoardView
 @onready var hints: VBoxContainer = %Hints
 @onready var hint_button: Button = %HintButton
 @onready var reset: ConfirmButton = %ResetLevel
-@onready var work: VBoxContainer = %Work
+@onready var work: ScrollContainer = %Work
 @onready var board_view: BoardView = %Board
+@onready var score: HBoxContainer = %Score
+@onready var average_error: Label = %AverageError
+@onready var error_goal: Label = %ErrorGoal
 @onready var cases: HBoxContainer = %Cases
 @onready var message: Label = %Message
 @onready var run_button: Button = %RunButton
@@ -43,11 +48,12 @@ func _ready() -> void:
 	hint_button.pressed.connect(show_next_hint)
 	run_button.pressed.connect(run_tests)
 	map_button.pressed.connect(left.emit)
-	next_button.pressed.connect(func() -> void: level_requested.emit(index + 1))
+	next_button.pressed.connect(move_on)
 	reset.confirmed.connect(start_over)
 	reset.question_shown.connect(brief.ensure_control_visible)
 	board_view.changed.connect(forget_results)
 	board_view.changed.connect(compare_guesses)
+	board_view.changed.connect(show_score)
 	board_view.settled.connect(keep_board)
 	board_view.opening_requested.connect(look_inside)
 	close_button.pressed.connect(close_inside)
@@ -83,6 +89,8 @@ func start() -> void:
 	for case_index in level.visible_cases():
 		add_card(case_index)
 	show_case(0)
+	score.visible = level.is_tuned()
+	show_score()
 	offer_next_level()
 
 
@@ -99,6 +107,14 @@ func start_over() -> void:
 func keep_board() -> void:
 	campaign.keep_board(index, board_view.board, board_view.places())
 	board_view.say(campaign.save_problem())
+	show_score()
+
+
+func show_score() -> void:
+	average_error.text = "Average error %s" % level.average_error_text(board_view.board)
+	error_goal.text = "Get it below %s. Your best so far: %s" % [
+		level.error_limit_text(), campaign.best_error_text(index)
+	]
 
 
 func look_inside(part: BuiltView) -> void:
@@ -135,8 +151,17 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func offer_next_level() -> void:
-	next_button.visible = campaign.is_open(index + 1)
+	var has_ending := not level.ending().is_empty()
+	next_button.text = END_OF_CHAPTER if has_ending else NEXT_LEVEL
+	next_button.visible = campaign.is_solved(index) if has_ending else campaign.is_open(index + 1)
 	run_button.theme_type_variation = &"" if next_button.visible else GameTheme.PRIMARY_BUTTON
+
+
+func move_on() -> void:
+	if level.ending().is_empty():
+		level_requested.emit(index + 1)
+	else:
+		ending_requested.emit(index)
 
 
 func add_card(case_index: int) -> CaseCard:
@@ -158,19 +183,26 @@ func run_tests() -> void:
 	board_view.drop_wire()
 	var report := campaign.test(index, board_view.board, board_view.places())
 	board_view.say(campaign.save_problem())
-	var first_missed := NO_CASE if report.missed.is_empty() else report.missed[0]
+	var first_missed := Report.NO_CASE if report.missed.is_empty() else report.missed[0]
 	if first_missed >= level.visible_cases():
 		replace_extra_card(first_missed)
 	for card: CaseCard in cases.get_children():
-		var is_missed := report.missed.has(card.case_index)
-		card.show_verdict(CaseCard.Verdict.MISSED if is_missed else CaseCard.Verdict.PASSED)
-	if first_missed != NO_CASE:
+		card.show_verdict(verdict_on(card.case_index, report))
+	if first_missed != Report.NO_CASE:
 		show_case(first_missed)
 	message.text = report.message
 	message.add_theme_color_override(
-		&"font_color", Palette.PASS if first_missed == NO_CASE else Palette.FAIL
+		&"font_color", Palette.PASS if first_missed == Report.NO_CASE else Palette.FAIL
 	)
 	offer_next_level()
+
+
+func verdict_on(case_index: int, report: Report) -> CaseCard.Verdict:
+	if case_index == report.biggest_miss:
+		return CaseCard.Verdict.BIGGEST_MISS
+	if report.missed.has(case_index):
+		return CaseCard.Verdict.MISSED
+	return CaseCard.Verdict.UNTESTED if level.is_tuned() else CaseCard.Verdict.PASSED
 
 
 func replace_extra_card(case_index: int) -> void:

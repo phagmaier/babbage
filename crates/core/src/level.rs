@@ -11,6 +11,9 @@ use crate::value::{Shape, Value};
 const GENERATED_CASES: usize = 20;
 const GENERATED_SEED: u64 = 1;
 const GENERATED_STEPS_PER_UNIT: f64 = 2.0;
+const NOISE_SEED: u64 = 2;
+const NOISY_ANSWER_STEPS_PER_UNIT: f64 = 10.0;
+const SHOWN_ERROR_STEPS_PER_UNIT: f64 = 100.0;
 const NUDGE: f64 = 1e-4;
 const TOLERANCE: f64 = 1e-6;
 
@@ -19,6 +22,7 @@ pub struct Level {
     pub title: String,
     pub story: Vec<String>,
     pub goal: String,
+    pub ending: Vec<String>,
     pub hints: [String; 3],
     pub parts: Vec<PartKind>,
     pub unlocks: Vec<PartKind>,
@@ -38,6 +42,10 @@ enum Task {
         blamed_inputs: Vec<usize>,
     },
     MatchPattern(Pattern),
+    Tune {
+        answers: Vec<f64>,
+        error_limit: f64,
+    },
 }
 
 #[derive(Debug)]
@@ -81,6 +89,7 @@ pub struct Comparison<'a> {
 #[derive(Debug, PartialEq)]
 pub struct Report {
     pub missed: Vec<usize>,
+    pub biggest_miss: Option<usize>,
     pub message: String,
 }
 
@@ -273,13 +282,7 @@ impl Level {
         self.inputs
             .iter()
             .zip(values)
-            .map(|(input, value)| {
-                format!(
-                    "{}\u{a0}{}",
-                    input.name,
-                    value.text().replace(' ', "\u{a0}")
-                )
-            })
+            .map(|(input, value)| format!("{}\u{a0}{}", input.name, value.text()))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -287,15 +290,15 @@ impl Level {
     pub fn comparisons(&self, board: &Board, case: usize) -> Vec<Comparison<'_>> {
         let wanted_name = match self.task {
             Task::Build(_) => "needed",
-            Task::MatchPattern(_) => "answer",
+            Task::MatchPattern(_) | Task::Tune { .. } => "answer",
             Task::BackwardSide { .. } => return Vec::new(),
         };
-        let Some(case) = self.cases.get(case) else {
+        let Some(values) = self.cases.get(case) else {
             return Vec::new();
         };
         self.outputs
             .iter()
-            .zip(self.results(board, case))
+            .zip(self.results(board, values))
             .enumerate()
             .map(|(index, (output, actual))| Comparison {
                 wanted_name,
@@ -306,7 +309,66 @@ impl Level {
             .collect()
     }
 
+    pub fn error_limit(&self) -> Option<f64> {
+        match self.task {
+            Task::Tune { error_limit, .. } => Some(error_limit),
+            _ => None,
+        }
+    }
+
+    pub fn average_error(&self, board: &Board) -> Option<f64> {
+        self.error_limit()?;
+        let misses = self.distances(board)?;
+        let total: f64 = misses.iter().map(|distance| distance.powi(2)).sum();
+        Some(total / misses.len() as f64)
+    }
+
+    fn distances(&self, board: &Board) -> Option<Vec<f64>> {
+        (0..self.cases.len())
+            .map(|case| {
+                let guess = self.results(board, &self.cases[case]).next()??;
+                Some((guess - self.expected(0, case)).abs())
+            })
+            .collect()
+    }
+
     pub fn test(&self, board: &Board) -> Report {
+        self.test_tuning(board)
+            .unwrap_or_else(|| self.test_each_case(board))
+    }
+
+    fn test_tuning(&self, board: &Board) -> Option<Report> {
+        let limit = self.error_limit()?;
+        let error = self.average_error(board)?;
+        let (error_text, limit_text) = (number_text(error), number_text(limit));
+        let error_as_shown =
+            (error * SHOWN_ERROR_STEPS_PER_UNIT).round() / SHOWN_ERROR_STEPS_PER_UNIT;
+        if error_as_shown < limit {
+            return Some(Report {
+                missed: Vec::new(),
+                biggest_miss: None,
+                message: format!(
+                    "Your average error over all {} cases is {error_text}, below the limit of {limit_text}. {}",
+                    self.cases.len(),
+                    self.parts_verdict(board.part_count())
+                ),
+            });
+        }
+        let distances = self.distances(board)?;
+        let biggest = (0..distances.len())
+            .max_by(|first, second| distances[*first].total_cmp(&distances[*second]))?;
+        let miss = self.first_miss(board, biggest)?;
+        Some(Report {
+            missed: vec![biggest],
+            biggest_miss: Some(biggest),
+            message: format!(
+                "Your average error is {error_text}, but it has to be below {limit_text}. The biggest miss is on the board. {}",
+                miss.explanation(biggest)
+            ),
+        })
+    }
+
+    fn test_each_case(&self, board: &Board) -> Report {
         let misses: Vec<(usize, Miss)> = (0..self.cases.len())
             .filter_map(|case| Some((case, self.first_miss(board, case)?)))
             .collect();
@@ -316,20 +378,21 @@ impl Level {
                 |(case, miss)| miss.explanation(*case),
             ),
             missed: misses.into_iter().map(|(case, _)| case).collect(),
+            biggest_miss: None,
         }
     }
 
     fn first_miss(&self, board: &Board, case: usize) -> Option<Miss<'_>> {
-        let case = &self.cases[case];
-        let (output, actual) = self
-            .results(board, case)
-            .enumerate()
-            .find(|(output, actual)| {
-                let expected = self.expected(*output, case);
-                !actual.is_some_and(|actual| agree(expected, actual))
-            })?;
+        let values = &self.cases[case];
+        let (output, actual) =
+            self.results(board, values)
+                .enumerate()
+                .find(|(output, actual)| {
+                    let expected = self.expected(*output, case);
+                    !actual.is_some_and(|actual| agree(expected, actual))
+                })?;
         Some(Miss {
-            fault: self.fault(board, output, case, actual),
+            fault: self.fault(board, output, values, actual),
             output: &self.outputs[output].name,
             expected: self.expected(output, case),
             actual,
@@ -355,7 +418,7 @@ impl Level {
             Task::BackwardSide { blamed_inputs, .. } => Fault::WrongBlame {
                 input: &self.inputs[blamed_inputs[output]].name,
             },
-            Task::MatchPattern(_) => Fault::WrongGuess,
+            Task::MatchPattern(_) | Task::Tune { .. } => Fault::WrongGuess,
             Task::Build(parts) if parts[output] == PartKind::Error => self
                 .cancelling(board, case, actual)
                 .unwrap_or(Fault::WrongResult),
@@ -386,13 +449,15 @@ impl Level {
         })
     }
 
-    fn expected(&self, output: usize, case: &[Value]) -> f64 {
+    fn expected(&self, output: usize, case_index: usize) -> f64 {
+        let case = &self.cases[case_index];
         match &self.task {
             Task::BackwardSide {
                 part,
                 blamed_inputs,
             } => self.blame_by_nudging(*part, blamed_inputs[output], case),
             Task::MatchPattern(pattern) => pattern.answer(case),
+            Task::Tune { answers, .. } => answers[case_index],
             Task::Build(parts) => {
                 let part = parts[output];
                 let ingredients = &case[..part.built_from().len()];
@@ -427,11 +492,15 @@ impl Level {
             "All {} cases pass, including {GENERATED_CASES} you hadn’t seen.",
             self.cases.len()
         );
+        format!("{cases} {}", self.parts_verdict(parts_used))
+    }
+
+    fn parts_verdict(&self, parts_used: usize) -> String {
         let fewest = self.fewest_parts;
         if parts_used <= fewest {
-            format!("{cases} You used the fewest parts possible: {parts_used}.")
+            format!("You used the fewest parts possible: {parts_used}.")
         } else {
-            format!("{cases} You used {parts_used} parts. Optional goal: do it with {fewest}.")
+            format!("You used {parts_used} parts. Optional goal: do it with {fewest}.")
         }
     }
 }
@@ -454,6 +523,8 @@ struct LevelFile {
     title: String,
     story: Vec<String>,
     goal: String,
+    #[serde(default)]
+    ending: Vec<String>,
     hints: [String; 3],
     parts: Vec<String>,
     unlocks: Vec<String>,
@@ -461,6 +532,7 @@ struct LevelFile {
     builds: Option<Vec<String>>,
     backward_side_of: Option<String>,
     pattern: Option<PatternEntry>,
+    error_limit: Option<f64>,
     cases: Vec<BTreeMap<String, Value>>,
     inputs: Vec<InputEntry>,
     outputs: Vec<OutputEntry>,
@@ -493,8 +565,10 @@ struct OutputEntry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PatternEntry {
-    weights: BTreeMap<String, f64>,
+    weights: BTreeMap<String, Value>,
     start: f64,
+    #[serde(default)]
+    noise: f64,
 }
 
 impl LevelFile {
@@ -512,7 +586,7 @@ impl LevelFile {
         }
         let names = inputs.iter().map(|input| &input.name);
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
-        let task = match (&self.builds, &self.backward_side_of, &self.pattern) {
+        let mut task = match (&self.builds, &self.backward_side_of, &self.pattern) {
             (Some(parts), None, None) => build(parts_named(parts)?, &inputs, &outputs)?,
             (None, Some(part), None) => backward_side(part_named(part)?, &inputs, &outputs)?,
             (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, &outputs)?),
@@ -537,11 +611,14 @@ impl LevelFile {
         }
         let visible_cases = cases.len();
         cases.extend(generated_cases(&inputs));
+        let noise = self.pattern.map_or(0.0, |pattern| pattern.noise);
+        task = with_error_limit(task, self.error_limit, noise, &cases)?;
 
         Ok(Level {
             title: self.title,
             story: self.story,
             goal: self.goal,
+            ending: self.ending,
             hints: self.hints,
             parts,
             unlocks,
@@ -605,17 +682,14 @@ impl PatternEntry {
             return Err("a pattern needs exactly one output".to_owned());
         }
         check_forward_only("a pattern", inputs, outputs)?;
-        refuse_lists("a pattern", inputs)?;
         if !self.start.is_finite() {
             return Err("the pattern needs an ordinary number for its start".to_owned());
         }
-        let weights = self
-            .weights
-            .iter()
-            .map(|(name, weight)| (name.clone(), Value::Number(*weight)))
-            .collect();
+        if !(self.noise.is_finite() && self.noise >= 0.0) {
+            return Err("the pattern needs a noise of 0 or more".to_owned());
+        }
         Ok(Pattern {
-            weights: input_values(&weights, inputs)
+            weights: input_values(&self.weights, inputs)
                 .map_err(|problem| format!("the pattern {problem}"))?
                 .iter()
                 .flat_map(Value::numbers)
@@ -624,6 +698,41 @@ impl PatternEntry {
             start: self.start,
         })
     }
+}
+
+fn with_error_limit(
+    task: Task,
+    error_limit: Option<f64>,
+    noise: f64,
+    cases: &[Vec<Value>],
+) -> Result<Task, String> {
+    match (task, error_limit) {
+        (Task::MatchPattern(pattern), Some(error_limit)) => {
+            if !(error_limit.is_finite() && error_limit > 0.0) {
+                return Err("the error_limit needs to be above 0".to_owned());
+            }
+            Ok(Task::Tune {
+                answers: noisy_answers(&pattern, noise, cases),
+                error_limit,
+            })
+        }
+        (_, Some(_)) => Err("an error_limit needs a pattern".to_owned()),
+        (_, None) if noise > 0.0 => {
+            Err("a pattern with noise can’t be matched, so it needs an error_limit".to_owned())
+        }
+        (task, None) => Ok(task),
+    }
+}
+
+fn noisy_answers(pattern: &Pattern, noise: f64, cases: &[Vec<Value>]) -> Vec<f64> {
+    let mut random = Random::from_seed(NOISE_SEED);
+    cases
+        .iter()
+        .map(|case| {
+            let answer = pattern.answer(case) + random.between(-noise, noise);
+            (answer * NOISY_ANSWER_STEPS_PER_UNIT).round() / NOISY_ANSWER_STEPS_PER_UNIT
+        })
+        .collect()
 }
 
 fn check_forward_only(what: &str, inputs: &[Input], outputs: &[OutputEntry]) -> Result<(), String> {
@@ -821,6 +930,7 @@ mod tests {
     const THE_WHOLE_PILE: &str = include_str!("../../../game/levels/1-04.toml");
     const MORE_CLUES: &str = include_str!("../../../game/levels/1-05.toml");
     const BUNDLES: &str = include_str!("../../../game/levels/1-06.toml");
+    const TUNE_IT_BY_HAND: &str = include_str!("../../../game/levels/1-07.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -962,8 +1072,8 @@ mod tests {
     #[test]
     fn nudging_matches_the_product_rule_on_every_case() {
         let level = blame_the_inputs();
-        for case in &level.cases {
-            let number = |index: usize| case[index].single().unwrap();
+        for case in 0..level.cases.len() {
+            let number = |index: usize| level.cases[case][index].single().unwrap();
             assert!(agree(number(B) * number(BLAME), level.expected(0, case)));
             assert!(agree(number(A) * number(BLAME), level.expected(1, case)));
         }
@@ -1317,7 +1427,7 @@ mod tests {
         assert!(report.message.contains("fewest parts possible: 3"));
         assert_eq!(
             level.case_text(1),
-            "clues\u{a0}[0,\u{a0}1,\u{a0}0], dials\u{a0}[5,\u{a0}3,\u{a0}7], start\u{a0}0"
+            "clues\u{a0}[0, 1, 0], dials\u{a0}[5, 3, 7], start\u{a0}0"
         );
         let values = board.evaluate(&level.values_on(&board, 0));
         assert_eq!(values[&products], Value::List(vec![6.0, 7.0, -2.0]));
@@ -1352,6 +1462,103 @@ mod tests {
             for (fast, wired) in level.results(&fast, case).zip(level.results(&board, case)) {
                 assert!(agree(wired.unwrap(), fast.unwrap()));
             }
+        }
+    }
+
+    fn tuned_neuron(settings: [f64; 4]) -> (Level, Board) {
+        let level = Level::parse("1-07.toml", TUNE_IT_BY_HAND).unwrap();
+        let mut board = level.empty_board();
+        let clues = board.inputs().next().unwrap();
+        let node = board.add_part(PartKind::Neuron);
+        board.connect(clues, Socket { node, slot: 0 }).unwrap();
+        for (dial, setting) in settings.into_iter().enumerate() {
+            board.turn_dial(node, dial, setting);
+        }
+        deliver(&mut board, node, 0);
+        (level, board)
+    }
+
+    #[test]
+    fn tuning_passes_below_the_error_limit_without_matching_every_answer() {
+        let (level, board) = tuned_neuron([1.7, -0.3, -0.6, 6.2]);
+        let report = level.test(&board);
+        assert_eq!(report.missed, []);
+        assert_eq!(
+            report.message,
+            "Your average error over all 24 cases is 0.28, below the limit of 1. \
+             You used the fewest parts possible: 1."
+        );
+        assert_ne!(level.comparisons(&board, 0)[0].actual, Some(14.6));
+    }
+
+    #[test]
+    fn tuning_above_the_error_limit_shows_the_biggest_miss() {
+        let (level, board) = tuned_neuron([0.0; 4]);
+        let report = level.test(&board);
+        assert_eq!(report.missed, [3]);
+        assert_eq!(report.biggest_miss, Some(3));
+        assert!(report.message.starts_with("Your average error is "));
+        assert!(report.message.ends_with(
+            "but it has to be below 1. The biggest miss is on the board. \
+             Case 4: the answer is 15.2, but your guess is 0. That is 15.2 too low."
+        ));
+
+        let unwired = level.empty_board();
+        assert_eq!(level.average_error(&unwired), None);
+        assert_eq!(
+            level.test(&unwired).message,
+            "Nothing is reaching “guess” yet."
+        );
+    }
+
+    #[test]
+    fn the_average_error_is_the_mean_of_squared_misses() {
+        let (level, board) = tuned_neuron([0.0; 4]);
+        let answers = (0..level.cases.len()).map(|case| level.comparisons(&board, case)[0].wanted);
+        let squares: f64 = answers.map(|answer| answer * answer).sum();
+        assert!(agree(squares / 24.0, level.average_error(&board).unwrap()));
+        assert_eq!(blame_the_inputs().average_error(&board), None);
+    }
+
+    #[test]
+    fn a_malformed_error_limit_is_explained() {
+        let breakages = [
+            (
+                TUNE_IT_BY_HAND,
+                "error_limit = 1",
+                "error_limit = 0",
+                "above 0",
+            ),
+            (
+                TUNE_IT_BY_HAND,
+                "error_limit = 1",
+                "",
+                "needs an error_limit",
+            ),
+            (
+                TUNE_IT_BY_HAND,
+                "noise = 1.2",
+                "noise = -1",
+                "noise of 0 or more",
+            ),
+            (
+                TUNE_IT_BY_HAND,
+                "[1.7, -0.3, -0.6]",
+                "[1.7, -0.3]",
+                "the pattern needs a list of 3 for “clues”",
+            ),
+            (
+                BUNDLES,
+                "fewest_parts = 3",
+                "fewest_parts = 3\nerror_limit = 1",
+                "an error_limit needs a pattern",
+            ),
+        ];
+        for (text, sound, broken, problem) in breakages {
+            assert!(text.contains(sound), "{sound}");
+            let text = text.replacen(sound, broken, 1);
+            let message = Level::parse("1-07.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
         }
     }
 

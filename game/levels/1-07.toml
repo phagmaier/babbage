@@ -1,0 +1,43 @@
+title = "Tune it by hand"
+story = [
+  "An ice cream stand on the beach wants to know how many kilograms it will sell each day. The clues are three weather numbers in one bundle: hours of sun, hours of wind, and hours of rain.",
+  "People don’t follow a formula, so no setting of the dials gets every day exactly right. Instead of matching every answer, make the average error small. It’s the score from 1.4, now taken over 24 days. Four of them are shown below the board.",
+  "The average error follows your dials as you turn them.",
+]
+goal = "Build a machine that guesses the sales, then turn its dials until the average error is below 1."
+hints = [
+  "One part you built takes a bundle of three clues and has a dial for each, plus a start. Once it’s wired, turn one dial at a time and watch the average error. Which way makes it fall?",
+  "Turn one dial until the error stops falling, then move on to the next. When you’ve done all four, go around again with smaller turns. Each dial’s best setting depends on the others, so the first one will need to move again.",
+  "Wire clues into a Neuron, and the Neuron to “guess”. Sun sells ice cream, so clue 1 needs a dial above 0. Wind and rain keep people away, so clues 2 and 3 need dials below 0. On a day with no sun, wind, or rain, the guess is the start alone, and people still buy some. Try 1.5, −0.5, −0.5, and 5. The guesses are then mostly too low, so raise the start or the sun’s dial first.",
+]
+ending = [
+  "Babbage’s dials are set, and its guesses are close. Give it a day’s weather and it answers with a number. It has never said a word.",
+  "It took you many small turns to get here, for just a few dials. A machine that speaks needs thousands of them. Nobody has that much patience.",
+  "But every time, you did the same thing: turn a dial, see whether the error falls, and turn again. Could Babbage learn to do that by itself?",
+]
+parts = []
+fewest_parts = 1
+unlocks = []
+error_limit = 1
+
+cases = [
+  { clues = [5, 1, 0] },
+  { clues = [2, 5, 3] },
+  { clues = [3, 5, 1] },
+  { clues = [6, 2, 2] },
+]
+
+[pattern]
+weights = { clues = [1.7, -0.3, -0.6] }
+start = 6.2
+noise = 1.2
+
+[[inputs]]
+name = "clues"
+signal = "forward"
+length = 3
+lowest = 0
+highest = 6
+
+[[outputs]]
+name = "guess"

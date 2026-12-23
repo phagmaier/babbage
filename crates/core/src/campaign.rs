@@ -164,9 +164,39 @@ impl Campaign {
     }
 
     pub fn keep_board(&mut self, index: usize, board: &Board, places: &[Place]) {
+        let error = self
+            .level(index)
+            .and_then(|level| level.average_error(board))
+            .filter(|error| error.is_finite());
         let id = self.stages[index].id.clone();
-        self.progress.levels.entry(id).or_default().board = Layout::of(board, places);
+        let progress = self.progress.levels.entry(id).or_default();
+        progress.board = Layout::of(board, places);
+        progress.best_error = progress
+            .best_error
+            .into_iter()
+            .chain(error)
+            .reduce(f64::min);
         self.save();
+    }
+
+    pub fn best_error(&self, index: usize) -> Option<f64> {
+        let id = &self.stages.get(index)?.id;
+        self.progress.levels.get(id)?.best_error
+    }
+
+    pub fn solved_dials(&self, index: usize) -> Vec<f64> {
+        let solved = self
+            .level(index)
+            .zip(self.solution(index))
+            .and_then(|(level, solution)| solution.restore(level.empty_board()));
+        let Some((board, _)) = solved else {
+            return Vec::new();
+        };
+        board
+            .parts()
+            .flat_map(|(part, _)| board.dial_settings(part))
+            .copied()
+            .collect()
     }
 
     pub fn test(&mut self, index: usize, board: &Board, places: &[Place]) -> Option<Report> {
@@ -242,7 +272,10 @@ impl Campaign {
                 .into_iter()
                 .flatten()
                 .all(|layout| layout.restore(level.empty_board()).is_some());
-            if !fits {
+            let has_sound_error = progress
+                .best_error
+                .is_none_or(|error| error.is_finite() && error >= 0.0);
+            if !(fits && has_sound_error) {
                 self.progress.levels.remove(&stage.id);
                 cleared.push(stage.label());
             }
@@ -619,6 +652,60 @@ mod tests {
         let (caption, numbers) = results(dot);
         assert!(caption.ends_with("It ends at “dot”."));
         assert_eq!(numbers, [Some(Value::Number(35.0)), None]);
+    }
+
+    #[test]
+    fn the_best_error_reached_survives_worse_boards_and_a_restart() {
+        let folder = TempDir::new().unwrap();
+        let path = folder.path().join("progress.toml");
+        let files = [("1-07.toml", include_str!("../../../game/levels/1-07.toml"))];
+        let mut campaign = Campaign::open(path.clone(), files);
+        let mut board = campaign.board(0).0;
+        campaign.keep_board(0, &board, &[]);
+        assert_eq!(campaign.best_error(0), None);
+
+        let node = board.add_part(PartKind::Neuron);
+        let clues = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        board.connect(clues, Socket { node, slot: 0 }).unwrap();
+        let guess = Socket {
+            node: output,
+            slot: 0,
+        };
+        board.connect(node, guess).unwrap();
+        let settings = [1.7, -0.3, -0.6, 6.2];
+        for (dial, setting) in settings.into_iter().enumerate() {
+            board.turn_dial(node, dial, setting);
+        }
+        assert!(campaign.test(0, &board, &[]).unwrap().missed.is_empty());
+        let best = campaign.best_error(0).unwrap();
+        assert!(best < 1.0);
+
+        board.turn_dial(node, 3, 9.0);
+        campaign.keep_board(0, &board, &[]);
+        assert_eq!(campaign.best_error(0), Some(best));
+        assert_eq!(campaign.solved_dials(0), settings);
+
+        drop(campaign);
+        let mut campaign = Campaign::open(path.clone(), files);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(campaign.best_error(0), Some(best));
+        campaign.reset_level(0);
+        assert_eq!(campaign.best_error(0), None);
+        campaign.keep_board(0, &board, &[]);
+        drop(campaign);
+
+        let saved = fs::read_to_string(&path).unwrap();
+        let line = saved
+            .lines()
+            .find(|line| line.starts_with("best_error"))
+            .unwrap();
+        for broken in ["best_error = nan", "best_error = -1.0"] {
+            fs::write(&path, saved.replace(line, broken)).unwrap();
+            let campaign = Campaign::open(path.clone(), files);
+            assert!(campaign.notice.is_some());
+            assert_eq!(campaign.best_error(0), None);
+        }
     }
 
     #[test]

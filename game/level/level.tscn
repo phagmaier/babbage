@@ -1,9 +1,15 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
 [ext_resource type="PackedScene" path="res://board/board.tscn" id="3"]
 [ext_resource type="Script" path="res://look/confirm_button.gd" id="4"]
+
+[sub_resource type="StyleBoxEmpty" id="1"]
+content_margin_left = 6.0
+content_margin_top = 6.0
+content_margin_right = 6.0
+content_margin_bottom = 6.0
 
 [node name="Level" type="HBoxContainer"]
 anchors_preset = 15
@@ -68,42 +74,68 @@ script = ExtResource("4")
 action = "Reset this level"
 warning = "This clears the board and marks the level unsolved. Any part it unlocked leaves your toolbox until you solve it again. Other levels keep their boards."
 
-[node name="Work" type="VBoxContainer" parent="."]
+[node name="Work" type="ScrollContainer" parent="."]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_styles/panel = SubResource("1")
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="Content" type="VBoxContainer" parent="Work"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
 theme_override_constants/separation = 12
 
-[node name="Board" parent="Work" instance=ExtResource("3")]
+[node name="Board" parent="Work/Content" instance=ExtResource("3")]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="Cases" type="HBoxContainer" parent="Work"]
+[node name="Score" type="HBoxContainer" parent="Work/Content"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="AverageError" type="Label" parent="Work/Content/Score"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"HeadingLabel"
+
+[node name="ErrorGoal" type="Label" parent="Work/Content/Score"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_type_variation = &"MutedLabel"
+
+[node name="Cases" type="HBoxContainer" parent="Work/Content"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Verdict" type="HBoxContainer" parent="Work"]
+[node name="Verdict" type="HBoxContainer" parent="Work/Content"]
 custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_override_constants/separation = 24
 
-[node name="Message" type="Label" parent="Work/Verdict"]
+[node name="Message" type="Label" parent="Work/Content/Verdict"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 autowrap_mode = 3
 accessibility_live = 1
 
-[node name="RunButton" type="Button" parent="Work/Verdict"]
+[node name="RunButton" type="Button" parent="Work/Content/Verdict"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Run tests"
 
-[node name="NextButton" type="Button" parent="Work/Verdict"]
+[node name="NextButton" type="Button" parent="Work/Content/Verdict"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2

@@ -1,17 +1,19 @@
 class_name CaseCard
 extends Button
 
-enum Verdict { UNTESTED, PASSED, MISSED }
+enum Verdict { UNTESTED, PASSED, MISSED, BIGGEST_MISS }
 
 const LOOKS: Dictionary[Verdict, StringName] = {
 	Verdict.UNTESTED: GameTheme.CASE_CARD,
 	Verdict.PASSED: GameTheme.PASSED_CASE,
 	Verdict.MISSED: GameTheme.MISSED_CASE,
+	Verdict.BIGGEST_MISS: GameTheme.MISSED_CASE,
 }
 const HEADINGS: Dictionary[Verdict, String] = {
 	Verdict.UNTESTED: "Case %d",
 	Verdict.PASSED: "Case %d: passed",
 	Verdict.MISSED: "Case %d: wrong",
+	Verdict.BIGGEST_MISS: "Case %d: biggest miss",
 }
 const HEIGHT := 78.0
 const HEIGHT_WITH_COMPARISON := 102.0

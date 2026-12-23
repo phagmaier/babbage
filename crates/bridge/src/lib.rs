@@ -113,6 +113,16 @@ impl Campaign {
     }
 
     #[func]
+    fn best_error_text(&self, index: u32) -> GString {
+        optional_number_text(self.contents.best_error(index as usize))
+    }
+
+    #[func]
+    fn solved_dials(&self, index: u32) -> PackedFloat64Array {
+        self.contents.solved_dials(index as usize).into()
+    }
+
+    #[func]
     fn look_inside(&self, board: Gd<Board>, part: u32) -> Gd<Inside> {
         let board = board.bind();
         let attempt = self
@@ -173,6 +183,9 @@ impl Campaign {
             .test(index as usize, wiring, &pairs(&places))?;
         Some(Gd::from_object(Report {
             message: report.message.as_str().into(),
+            biggest_miss: report
+                .biggest_miss
+                .map_or(Report::NO_CASE, |case| case as i64),
             missed: report.missed.iter().map(|case| *case as i32).collect(),
         }))
     }
@@ -209,6 +222,26 @@ impl Level {
     #[func]
     fn goal(&self) -> GString {
         self.contents.goal.as_str().into()
+    }
+
+    #[func]
+    fn ending(&self) -> PackedStringArray {
+        texts(&self.contents.ending)
+    }
+
+    #[func]
+    fn is_tuned(&self) -> bool {
+        self.contents.error_limit().is_some()
+    }
+
+    #[func]
+    fn error_limit_text(&self) -> GString {
+        optional_number_text(self.contents.error_limit())
+    }
+
+    #[func]
+    fn average_error_text(&self, board: Gd<Board>) -> GString {
+        optional_number_text(self.contents.average_error(&board.bind().wiring))
     }
 
     #[func]
@@ -289,6 +322,14 @@ struct Report {
     message: GString,
     #[var(no_set)]
     missed: PackedInt32Array,
+    #[var(no_set)]
+    biggest_miss: i64,
+}
+
+#[godot_api]
+impl Report {
+    #[constant]
+    const NO_CASE: i64 = -1;
 }
 
 #[derive(GodotClass)]
@@ -467,6 +508,13 @@ fn socket(node: u32, slot: u32) -> Socket {
         node: NodeId(node),
         slot: slot as usize,
     }
+}
+
+fn optional_number_text(number: Option<f64>) -> GString {
+    number.map_or_else(
+        || NO_VALUE.into(),
+        |number| number_text(number).as_str().into(),
+    )
 }
 
 fn texts(lines: impl IntoIterator<Item = impl AsRef<str>>) -> PackedStringArray {

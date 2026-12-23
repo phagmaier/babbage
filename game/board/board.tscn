@@ -30,6 +30,7 @@ theme_override_constants/v_separation = 8
 
 [node name="Surface" type="Control" parent="."]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 240)
 clip_contents = true
 layout_mode = 2
 size_flags_vertical = 3

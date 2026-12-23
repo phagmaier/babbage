@@ -27,6 +27,8 @@ func _initialize() -> void:
 	await check_reusing_error()
 	await check_several_dials()
 	await check_bundles()
+	await check_tuning()
+	await check_ending()
 	await check_mouse()
 	await check_keyboard()
 	await check_solving()
@@ -284,10 +286,7 @@ func check_several_dials() -> void:
 	for clue in 3:
 		drag_wire(input_view(clue), part.input_ports[clue])
 	drag_wire(part, output_view(0).input_ports[0])
-	for dial in 3:
-		reach(part.dials[dial].field)
-		player.type(["1.5", "0.7", "-0.4"][dial])
-		player.press(KEY_ENTER)
+	type_dials(part, ["1.5", "0.7", "-0.4"])
 	expect("each dial works on its own clue", guesses(), ["6", "13", "2", "9.8"])
 	var grip := player.center(part.dials[1].knob)
 	player.drag(grip, grip + Vector2(0, -8))
@@ -343,10 +342,7 @@ func check_bundles() -> void:
 	drag_wire(dot, output_view(0).input_ports[0])
 	drag_wire(input_view(0), neuron.input_ports[0])
 	drag_wire(neuron, output_view(1).input_ports[0])
-	for dial in 4:
-		reach(neuron.dials[dial].field)
-		player.type(["1.5", "0.7", "-0.4", "2"][dial])
-		player.press(KEY_ENTER)
+	type_dials(neuron, ["1.5", "0.7", "-0.4", "2"])
 	expect("the player's Dot and Neuron match the wiring", card(0).text.ends_with(
 		"dot 11, needed 11\nneuron 13, needed 13"), true)
 	player.click(player.center(neuron.open_button))
@@ -357,6 +353,89 @@ func check_bundles() -> void:
 	player.click(player.center(level.close_button))
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("list cases fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+
+
+func check_tuning() -> void:
+	var text := FileAccess.get_file_as_string("res://levels/1-07.toml")
+	var supplied := text.replace("parts = []", 'parts = ["neuron"]')
+	await start_game(
+		write_levels({"1-01.toml": supplied, "2-01.toml": FileAccess.get_file_as_string(LEVEL)}),
+		new_save_path()
+	)
+	await choose_level(0)
+	expect("there is no error before wiring", level.average_error.text, "Average error –")
+	player.click(player.center(level.run_button))
+	expect("an unwired machine is named", level.message.text, "Nothing is reaching “guess” yet.")
+	var neuron: BuiltView = add_with_mouse(0)
+	drag_wire(input_view(0), neuron.input_ports[0])
+	drag_wire(neuron, output_view(0).input_ports[0])
+	var error_at_rest := level.average_error.text
+	expect("wiring shows an error", error_at_rest == "Average error –", false)
+	player.click(player.center(level.run_button))
+	expect("only the biggest miss is marked", level.cases.get_children().map(
+		func(shown: CaseCard) -> String: return shown.text.get_slice("\n", 0)
+	), ["Case 1", "Case 2", "Case 3", "Case 4: biggest miss"])
+	expect("the biggest miss is on the board", card(3).button_pressed, true)
+
+	var best_at_rest := main.campaign.best_error_text(0)
+	var grip := player.center(neuron.dials[0].knob)
+	player.move_mouse(grip)
+	player.set_button(grip, true)
+	player.move_mouse(grip + Vector2(0, -40), true)
+	expect("the error follows a dial while it turns", level.average_error.text == error_at_rest, false)
+	expect("a half-turned dial sets no best", main.campaign.best_error_text(0), best_at_rest)
+	player.set_button(grip + Vector2(0, -40), false)
+	expect("letting go sets a new best", level.error_goal.text,
+		"Get it below 1. Your best so far: %s" % main.campaign.best_error_text(0))
+	expect("the new best is better", main.campaign.best_error_text(0) == best_at_rest, false)
+	type_dials(neuron, ["1.7", "-0.3", "-0.6", "6.2"])
+	expect("tuned dials bring the error down", level.average_error.text, "Average error 0.28")
+	player.click(player.center(level.run_button))
+	expect("an error below the limit solves it", main.campaign.is_solved(0), true)
+	type_dials(neuron, ["0"])
+	expect("a worse setting keeps the best", main.campaign.best_error_text(0), "0.28")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("tuning fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	neuron.place(board.free_place(neuron))
+	expect("a whole Neuron fits on the smallest board", board.surface.get_global_rect().encloses(
+		neuron.get_global_rect()), true)
+	for end: NodeView in [input_view(0), output_view(0)]:
+		expect("a Neuron fits between the ends", end.get_rect().intersects(neuron.get_rect()), false)
+	reach(neuron.dials[3].field)
+	await process_frame
+	await process_frame
+	for shown: Control in [neuron.dials[0].knob, neuron.dials[3].knob, level.average_error]:
+		expect("the dials and the error are in view together", level.work.get_global_rect().encloses(
+			shown.get_global_rect()), true)
+
+
+func check_ending() -> void:
+	expect("the last level leads to the end of the chapter", level.next_button.text, "End of chapter")
+	reach(level.next_button)
+	player.press(KEY_ENTER)
+	await process_frame
+	await process_frame
+	var ending := main.ending
+	expect("the ending fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("the ending names the chapter", ending.heading.text, "End of chapter 1")
+	expect("the ending shows the best error", ending.best_error.text, "Your best average error: 0.28")
+	expect("Babbage shows the solved dials", ending.figure.settings,
+		PackedFloat64Array([1.7, -0.3, -0.6, 6.2]))
+	expect("the way on is focused", root.gui_get_focus_owner(), ending.next_button)
+	player.click(player.center(ending.map_button))
+	await process_frame
+	expect("the ending can be left for the map", main.map.is_visible_in_tree(), true)
+	expect("the ending is gone", main.ending, null)
+
+	await restart()
+	await choose_level(0)
+	expect("the best error survives a restart", level.error_goal.text.ends_with("best so far: 0.28"), true)
+	player.click(player.center(level.next_button))
+	await process_frame
+	await process_frame
+	player.press(KEY_ENTER)
+	await enter_level()
+	expect("the ending leads to the next chapter", level.title.text, "2.1 Blame the inputs")
 
 
 func check_mouse() -> void:
@@ -767,6 +846,13 @@ func type_setting(dial: DialView, text: String) -> void:
 	reach(dial.dials[0].field)
 	player.type(text)
 	player.press(KEY_ENTER)
+
+
+func type_dials(part: PartView, settings: Array[String]) -> void:
+	for dial in settings.size():
+		reach(part.dials[dial].field)
+		player.type(settings[dial])
+		player.press(KEY_ENTER)
 
 
 func add_with_mouse(button_index: int) -> PartView:
