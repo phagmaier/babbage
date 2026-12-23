@@ -2,6 +2,22 @@
 
 A desktop puzzle game where the player builds a language model piece by piece. Read [docs/SPEC.md](docs/SPEC.md) for intended behavior, [docs/LEVELS.md](docs/LEVELS.md) for the curriculum, and [docs/TASKS.md](docs/TASKS.md) for what to do next.
 
+## Commands
+
+Run these from the repository root. Nix supplies every tool.
+
+- `nix run .#play` builds the Rust library and opens the game.
+- `nix run .#check` checks formatting, lints, and Rust tests, then runs `game/checks/check.gd` without a window. It fails if Godot can't load the Rust library.
+- `nix develop` opens a shell with the same pinned tools, for anything else.
+
+## Layout
+
+- `crates/core`: the game's logic, with no Godot dependency.
+- `crates/bridge`: the thin godot-rust layer that exposes `core` to Godot.
+- `game`: the Godot project.
+
+`play` and `check` write `game/.godot/extension_list.cfg` before importing. Without it, Godot 4.7.2 crashes on the first headless import because it finds the extension partway through.
+
 ## Rules
 
 - Keep Godot out of the core Rust library. Wiring, tests, and training must be checkable without opening the game, and godot-rust can still introduce breaking changes.

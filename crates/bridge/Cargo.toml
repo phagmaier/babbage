@@ -1,0 +1,13 @@
+[package]
+name = "babbage-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+babbage-core = { path = "../core" }
+godot = { version = "=0.5.6", features = ["api-4-7"] }

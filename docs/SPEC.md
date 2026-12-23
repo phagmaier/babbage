@@ -98,6 +98,8 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Engine:** Godot 4 for the board, interface, animation, and sound. It is free, open source, strong at 2D, and packaged in Nix. Bevy would mean building more of the interface by hand.
 - **Core library:** a standalone Rust library with no Godot dependency. It owns wiring rules, evaluation, tests, training, and level loading, so all of these can be checked without opening the game.
 - **Connection:** a thin separate crate using godot-rust. That library has no 1.0 release and warns of breaking changes, so its version is pinned and little code depends on it.
+- **Versions:** Godot 4.7.2 and Rust 1.99.1 come from the nixpkgs revision in `flake.lock`, and godot-rust is fixed at 0.5.6 in `crates/bridge/Cargo.toml`. The first two change together with `nix flake update`; keep the `api-4-*` feature no newer than Godot.
+- **Renderer:** Godot's Compatibility renderer, because the game is 2D and must run without a dedicated graphics card.
 - **Levels as data:** level text, parts, cases, and hints live in data files, so most levels need no new code.
 - **Player code language:** Starlark is the first choice because its syntax follows Python and it has no file or network access by default. How to stop long-running code in its Rust version is unconfirmed. If it can't be stopped safely, choose another embedded language.
 - **Names data:** US Social Security national baby names, published as CC0.

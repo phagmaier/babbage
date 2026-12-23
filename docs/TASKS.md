@@ -4,18 +4,12 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-001
-- Last done: none
+- Next: BAB-002
+- Last done: BAB-001
 
 M1 and M2 are detailed. Later milestones are outlined, because what M1 and M2 show about the board and the difficulty will change them.
 
 ## M1: One real level, and proof the ending works
-
-- [ ] BAB-001: Open a Godot window that shows a number computed in Rust
-  - Spec: Decisions, delegated · Depends on: nothing
-  - Files: `flake.nix`, `Cargo.toml`, `crates/core/`, `crates/bridge/`, `game/`, `AGENTS.md`
-  - Start a git repository and commit the planning documents first. Pin Godot, Rust, and godot-rust versions.
-  - Done when: one documented command builds and opens the game, and the window shows the result of a `core` function; a second command checks the same result without a window and fails if the Rust library is missing; `core` has no Godot dependency. Both commands are recorded in `AGENTS.md`.
 
 - [ ] BAB-002: Train a name model in Rust and choose its size
   - Spec: Training, Acceptance (3.9 to 3.12) · Depends on: BAB-001
@@ -90,4 +84,4 @@ Outcomes: letter input and count tables; a choice of player code language, with 
 
 Goal: other people can download and play it. Spec: Acceptance for the first version.
 
-Outcomes: Linux and Windows builds, and a decision on macOS; sound and final visual polish; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
+Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, and a decision on macOS; sound and final visual polish; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
