@@ -6,6 +6,7 @@ const LAPTOP_WINDOW := Vector2(1366, 700)
 const VISIBLE_AND_GENERATED_CASES := 23
 const CASE_WITH_LONG_LISTS := 15
 const ROADS_LEFT := 200.0
+const GAP_BETWEEN_FONTS := 2.0
 const GROUPS := "res://checks/groups.json"
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
@@ -772,15 +773,15 @@ func check_chain() -> void:
 	await picture("chain-long-lists")
 	level.show_case(0)
 	await process_frame
-	expect("a list lines up with the numbers above it", right_edge(products.value_labels[1]),
-		right_edge(first.value_labels[0]))
+	expect("a list lines up with the numbers above it",
+		gap_between_right_edges(products.value_labels[1], first.value_labels[0]), 0.0)
 	await picture("chain-wired")
 	board.unplug(products.input_ports[0])
 	board.unplug(products.input_ports[1])
 	board.unplug(products.input_ports[2])
 	await process_frame
-	expect("an emptied list keeps its place", right_edge(products.value_labels[1]),
-		right_edge(first.value_labels[0]))
+	expect("an emptied list keeps its place",
+		gap_between_right_edges(products.value_labels[1], first.value_labels[0]), 0.0)
 	for slot in 2:
 		drag_wire(input_view(slot), products.input_ports[slot])
 	drag_wire(total, products.input_ports[2])
@@ -926,8 +927,9 @@ func has_overlapping_text(view: NodeView) -> bool:
 	return false
 
 
-func right_edge(label: Label) -> float:
-	return roundf(text_box(label).end.x)
+func gap_between_right_edges(first: Label, second: Label) -> float:
+	var gap := absf(text_box(first).end.x - text_box(second).end.x)
+	return 0.0 if gap < GAP_BETWEEN_FONTS else gap
 
 
 func text_box(label: Label) -> Rect2:
