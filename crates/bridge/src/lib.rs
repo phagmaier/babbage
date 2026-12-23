@@ -4,6 +4,7 @@ use std::rc::Rc;
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
 use babbage_core::number_text::{number_text, typed_number};
+use babbage_core::training_loop::{self, LoopStep, StepResult};
 use babbage_core::value::{Shape, Value};
 use babbage_core::{campaign, level};
 use godot::prelude::*;
@@ -118,7 +119,7 @@ impl Campaign {
 
     #[func]
     fn toolbox_titles(&self) -> PackedStringArray {
-        texts(self.contents.toolbox().iter().map(|kind| kind.title()))
+        texts(self.contents.toolbox_titles())
     }
 
     #[func]
@@ -221,6 +222,25 @@ impl Campaign {
     }
 
     #[func]
+    fn loop_steps(&self, index: u32) -> PackedStringArray {
+        let steps = self.contents.loop_steps(index as usize);
+        texts(steps.into_iter().map(LoopStep::name))
+    }
+
+    #[func]
+    fn keep_loop(&mut self, index: u32, steps: PackedStringArray) {
+        self.contents.keep_loop(index as usize, &loop_steps(&steps));
+    }
+
+    #[func]
+    fn run_loop(&mut self, index: u32, steps: PackedStringArray) -> Option<Gd<LoopRun>> {
+        let run = self
+            .contents
+            .run_loop(index as usize, &loop_steps(&steps))?;
+        Some(Gd::from_object(LoopRun { contents: run }))
+    }
+
+    #[func]
     fn reset_level(&mut self, index: u32) {
         self.contents.reset_level(index as usize);
     }
@@ -272,6 +292,26 @@ impl Level {
     #[func]
     fn hints(&self) -> PackedStringArray {
         texts(&self.contents.hints)
+    }
+
+    #[func]
+    fn has_loop(&self) -> bool {
+        self.contents.training_loop.is_some()
+    }
+
+    #[func]
+    fn loop_setup(&self) -> GString {
+        let lesson = self.contents.training_loop.as_ref();
+        lesson
+            .map_or_else(String::new, |lesson| lesson.setup())
+            .as_str()
+            .into()
+    }
+
+    #[func]
+    fn loop_rounds(&self) -> u32 {
+        let lesson = self.contents.training_loop.as_ref();
+        lesson.map_or(0, |lesson| lesson.rounds() as u32)
     }
 
     #[func]
@@ -408,6 +448,107 @@ struct Report {
 impl Report {
     #[constant]
     const NO_CASE: i64 = -1;
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct LoopRun {
+    contents: training_loop::LoopRun,
+}
+
+#[godot_api]
+impl LoopRun {
+    #[func]
+    fn step_names() -> PackedStringArray {
+        texts(LoopStep::ALL.map(LoopStep::name))
+    }
+
+    #[func]
+    fn step_title(step: GString) -> GString {
+        loop_step(&step).map_or_else(GString::new, |step| step.title().into())
+    }
+
+    #[func]
+    fn step_description(step: GString) -> GString {
+        loop_step(&step).map_or_else(GString::new, |step| step.description().into())
+    }
+
+    #[func]
+    fn message(&self) -> GString {
+        self.contents.message.as_str().into()
+    }
+
+    #[func]
+    fn is_solved(&self) -> bool {
+        self.contents.is_solved
+    }
+
+    #[func]
+    fn first_error_text(&self) -> GString {
+        self.error_text(Some(self.contents.first_error))
+    }
+
+    #[func]
+    fn first_error_share(&self) -> f64 {
+        self.contents.share_of_worst(self.contents.first_error)
+    }
+
+    #[func]
+    fn round_count(&self) -> u32 {
+        self.contents.rounds.len() as u32
+    }
+
+    #[func]
+    fn result_count(&self, round: u32) -> u32 {
+        self.contents.rounds[round as usize].results.len() as u32
+    }
+
+    #[func]
+    fn result_text(&self, round: u32, step: u32) -> GString {
+        self.result(round, step).text().as_str().into()
+    }
+
+    #[func]
+    fn result_note(&self, round: u32, step: u32) -> GString {
+        self.result(round, step).note().as_str().into()
+    }
+
+    #[func]
+    fn is_blame(&self, round: u32, step: u32) -> bool {
+        self.result(round, step).is_blame()
+    }
+
+    #[func]
+    fn is_stuck(&self, round: u32, step: u32) -> bool {
+        self.result(round, step) == StepResult::NoGuess
+    }
+
+    #[func]
+    fn has_error(&self, round: u32) -> bool {
+        self.contents.rounds[round as usize].error.is_some()
+    }
+
+    #[func]
+    fn round_error_text(&self, round: u32) -> GString {
+        self.error_text(self.contents.rounds[round as usize].error)
+    }
+
+    #[func]
+    fn round_error_share(&self, round: u32) -> f64 {
+        let error = self.contents.rounds[round as usize].error;
+        error.map_or(0.0, |error| self.contents.share_of_worst(error))
+    }
+
+    fn result(&self, round: u32, step: u32) -> StepResult {
+        self.contents.rounds[round as usize].results[step as usize]
+    }
+
+    fn error_text(&self, error: Option<f64>) -> GString {
+        error
+            .map_or_else(|| NO_VALUE.to_owned(), training_loop::error_text)
+            .as_str()
+            .into()
+    }
 }
 
 #[derive(GodotClass)]
@@ -661,4 +802,16 @@ fn part_kind(name: &GString) -> Option<PartKind> {
         godot_error!("There is no part called \"{name}\"");
     }
     kind
+}
+
+fn loop_step(name: &GString) -> Option<LoopStep> {
+    let step = LoopStep::from_name(&name.to_string());
+    if step.is_none() {
+        godot_error!("There is no step called \"{name}\"");
+    }
+    step
+}
+
+fn loop_steps(names: &PackedStringArray) -> Vec<LoopStep> {
+    names.as_slice().iter().filter_map(loop_step).collect()
 }

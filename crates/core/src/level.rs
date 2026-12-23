@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::slice;
 
 use serde::Deserialize;
+use serde::de::{DeserializeOwned, IgnoredAny};
 
 use crate::board::{
     Board, DIAL_LIMIT, INCOMING_BLAME, NEURON_CLUES, NUDGE, NodeId, PartKind, Signal, squared_error,
@@ -11,6 +12,7 @@ use crate::board::{
 use crate::curve::{Curve, Spot};
 use crate::number_text::number_text;
 use crate::random::Random;
+use crate::training_loop::TrainingLoop;
 use crate::value::{Shape, Value};
 
 const GENERATED_CASES: usize = 20;
@@ -38,6 +40,7 @@ pub struct Level {
     pub unlocks: Vec<PartKind>,
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
+    pub training_loop: Option<TrainingLoop>,
     fewest_parts: usize,
     task: Task,
     cases: Vec<Vec<Value>>,
@@ -400,13 +403,12 @@ fn blame_meaning(input: &str, expected: f64, actual: f64) -> String {
 
 impl Level {
     pub fn parse(file_name: &str, text: &str) -> Result<Self, LevelProblem> {
-        let file: LevelFile = toml::from_str(text).map_err(|error| LevelProblem {
-            file_name: file_name.to_owned(),
-            line: error.span().map(|span| line_at(text, span.start)),
-            problem: error.message().to_owned(),
-        })?;
-        file.into_level()
-            .map_err(|problem| LevelProblem::new(file_name, problem))
+        let level = if has_training_loop(text) {
+            read_file::<LoopFile>(file_name, text)?.into_level()
+        } else {
+            read_file::<LevelFile>(file_name, text)?.into_level()
+        };
+        level.map_err(|problem| LevelProblem::new(file_name, problem))
     }
 
     pub fn empty_board(&self) -> Board {
@@ -894,12 +896,64 @@ fn agree(expected: f64, actual: f64) -> bool {
     (actual - expected).abs() <= TOLERANCE * expected.abs().max(1.0)
 }
 
+fn read_file<File: DeserializeOwned>(file_name: &str, text: &str) -> Result<File, LevelProblem> {
+    toml::from_str(text).map_err(|error| LevelProblem {
+        file_name: file_name.to_owned(),
+        line: error.span().map(|span| line_at(text, span.start)),
+        problem: error.message().to_owned(),
+    })
+}
+
+fn has_training_loop(text: &str) -> bool {
+    toml::from_str::<LoopMark>(text).is_ok_and(|file| file.training_loop.is_some())
+}
+
 fn line_at(text: &str, position: usize) -> usize {
     text.bytes()
         .take(position)
         .filter(|byte| *byte == b'\n')
         .count()
         + 1
+}
+
+#[derive(Deserialize)]
+struct LoopMark {
+    training_loop: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoopFile {
+    title: String,
+    story: Vec<String>,
+    goal: String,
+    #[serde(default)]
+    ending: Vec<String>,
+    hints: [String; 3],
+    training_loop: TrainingLoop,
+}
+
+impl LoopFile {
+    fn into_level(self) -> Result<Level, String> {
+        self.training_loop.check()?;
+        Ok(Level {
+            title: self.title,
+            story: self.story,
+            goal: self.goal,
+            ending: self.ending,
+            hints: self.hints,
+            parts: Vec::new(),
+            unlocks: Vec::new(),
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            training_loop: Some(self.training_loop),
+            fewest_parts: 0,
+            task: Task::Build(Vec::new()),
+            cases: Vec::new(),
+            visible_cases: 0,
+            spots: Vec::new(),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -1010,6 +1064,7 @@ impl LevelFile {
                     name: output.name,
                 })
                 .collect(),
+            training_loop: None,
             fewest_parts: self.fewest_parts,
             task: puzzle.task,
             cases: puzzle.cases,

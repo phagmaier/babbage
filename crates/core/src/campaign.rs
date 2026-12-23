@@ -6,8 +6,11 @@ use std::rc::Rc;
 use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
-use crate::save_file::{Opened, Progress, SaveFile};
+use crate::save_file::{Opened, Progress, SaveFile, Work};
+use crate::training_loop::{LoopRun, LoopStep, StepOrder};
 use crate::value::Value;
+
+const TRAINER: &str = "Trainer";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Position {
@@ -159,7 +162,7 @@ impl Campaign {
     }
 
     pub fn is_solved(&self, index: usize) -> bool {
-        self.solution(index).is_some()
+        self.passing_work(index).is_some()
     }
 
     pub fn is_skipped(&self, index: usize) -> bool {
@@ -194,6 +197,15 @@ impl Campaign {
         self.unlocked_before(self.stages.len())
     }
 
+    pub fn trainer(&self) -> Option<Vec<LoopStep>> {
+        (0..self.stages.len()).find_map(|index| self.passing_work(index)?.step_order()?.restore())
+    }
+
+    pub fn toolbox_titles(&self) -> Vec<&'static str> {
+        let parts = self.toolbox().into_iter().map(PartKind::title);
+        parts.chain(self.trainer().map(|_| TRAINER)).collect()
+    }
+
     pub fn parts_for(&self, index: usize) -> Vec<PartKind> {
         let supplied = self.level(index).map_or(&[][..], |level| &level.parts);
         without_repeats(supplied.iter().copied().chain(self.unlocked_before(index)))
@@ -206,8 +218,16 @@ impl Campaign {
         self.progress
             .levels
             .get(&self.stages[index].id)
-            .and_then(|progress| progress.board.restore(level.empty_board()))
+            .and_then(|progress| progress.board.wiring()?.restore(level.empty_board()))
             .unwrap_or_else(|| (level.empty_board(), Vec::new()))
+    }
+
+    pub fn loop_steps(&self, index: usize) -> Vec<LoopStep> {
+        self.stages
+            .get(index)
+            .and_then(|stage| self.progress.levels.get(&stage.id))
+            .and_then(|progress| progress.board.step_order()?.restore())
+            .unwrap_or_default()
     }
 
     pub fn look_inside(
@@ -286,7 +306,7 @@ impl Campaign {
             .filter(|error| error.is_finite());
         let id = self.stages[index].id.clone();
         let progress = self.progress.levels.entry(id).or_default();
-        progress.board = Layout::of(board, places);
+        progress.board = Work::Wiring(Layout::of(board, places));
         progress.best_error = progress
             .best_error
             .into_iter()
@@ -316,20 +336,44 @@ impl Campaign {
     }
 
     pub fn test(&mut self, index: usize, board: &Board, places: &[Place]) -> Option<Report> {
-        let mut report = self.level(index)?.test(board);
-        if !report.missed.is_empty() {
-            return Some(report);
+        let level = self.level(index)?;
+        if level.training_loop.is_some() {
+            return None;
         }
-        let known = self.toolbox();
-        let id = self.stages[index].id.clone();
-        self.progress.levels.entry(id).or_default().solution = Some(Layout::of(board, places));
-        for part in self.toolbox() {
-            if !known.contains(&part) {
-                report.message += &format!(" {} is now in your toolbox.", part.title());
-            }
+        let mut report = level.test(board);
+        if report.missed.is_empty() {
+            let solution = Work::Wiring(Layout::of(board, places));
+            report.message += &self.accept_solution(index, solution);
+            self.keep_board(index, board, places);
         }
-        self.keep_board(index, board, places);
         Some(report)
+    }
+
+    pub fn keep_loop(&mut self, index: usize, steps: &[LoopStep]) {
+        let id = self.stages[index].id.clone();
+        self.progress.levels.entry(id).or_default().board = Work::Loop(StepOrder::of(steps));
+        self.save();
+    }
+
+    pub fn run_loop(&mut self, index: usize, steps: &[LoopStep]) -> Option<LoopRun> {
+        let mut run = self.level(index)?.training_loop.as_ref()?.run(steps);
+        if run.is_solved {
+            let solution = Work::Loop(StepOrder::of(steps));
+            run.message += &self.accept_solution(index, solution);
+            self.keep_loop(index, steps);
+        }
+        Some(run)
+    }
+
+    fn accept_solution(&mut self, index: usize, solution: Work) -> String {
+        let known = self.toolbox_titles();
+        let id = self.stages[index].id.clone();
+        self.progress.levels.entry(id).or_default().solution = Some(solution);
+        self.toolbox_titles()
+            .into_iter()
+            .filter(|title| !known.contains(title))
+            .map(|title| format!(" {title} is now in your toolbox."))
+            .collect()
     }
 
     pub fn reset_level(&mut self, index: usize) {
@@ -358,9 +402,13 @@ impl Campaign {
         self.stages.get(index)?.level.as_deref().ok()
     }
 
-    fn solution(&self, index: usize) -> Option<&Layout> {
+    fn passing_work(&self, index: usize) -> Option<&Work> {
         let progress = self.progress.levels.get(&self.stages.get(index)?.id)?;
         progress.solution.as_ref()
+    }
+
+    fn solution(&self, index: usize) -> Option<&Layout> {
+        self.passing_work(index)?.wiring()
     }
 
     fn is_passed(&self, index: usize) -> bool {
@@ -403,7 +451,7 @@ impl Campaign {
             let fits = [Some(&progress.board), progress.solution.as_ref()]
                 .into_iter()
                 .flatten()
-                .all(|layout| layout.restore(level.empty_board()).is_some());
+                .all(|work| fits(level, work));
             let has_sound_error = progress
                 .best_error
                 .is_none_or(|error| error.is_finite() && error >= 0.0);
@@ -424,6 +472,15 @@ impl Campaign {
         if self.notice.is_some() {
             self.save();
         }
+    }
+}
+
+fn fits(level: &Level, work: &Work) -> bool {
+    match work {
+        Work::Wiring(layout) => {
+            level.training_loop.is_none() && layout.restore(level.empty_board()).is_some()
+        }
+        Work::Loop(order) => level.training_loop.is_some() && order.restore().is_some(),
     }
 }
 
@@ -1246,6 +1303,77 @@ mod tests {
         assert!(!player.campaign.is_open(SECOND));
         assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
         assert_eq!(player.campaign.notice, None);
+    }
+
+    const LOOP: usize = 0;
+    const WORKING_LOOP: [LoopStep; 4] = [
+        LoopStep::Clear,
+        LoopStep::Guess,
+        LoopStep::Blame,
+        LoopStep::Turn,
+    ];
+
+    fn open_with_loop(folder: &TempDir) -> Campaign {
+        let files = [
+            ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+            ("2-09.toml", LEVEL),
+        ];
+        Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    #[test]
+    fn a_working_loop_becomes_the_trainer_and_survives_a_restart() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_loop(&folder);
+        assert_eq!(campaign.loop_steps(LOOP), []);
+        assert!(campaign.test(LOOP, &Board::default(), &[]).is_none());
+
+        let failed = campaign.run_loop(LOOP, &WORKING_LOOP[1..]).unwrap();
+        assert!(!failed.is_solved);
+        assert!(!campaign.is_open(LOOP + 1));
+        let run = campaign.run_loop(LOOP, &WORKING_LOOP).unwrap();
+        assert!(
+            run.message.ends_with(" Trainer is now in your toolbox."),
+            "{}",
+            run.message
+        );
+        let again = campaign.run_loop(LOOP, &WORKING_LOOP).unwrap();
+        assert!(!again.message.contains("toolbox"), "{}", again.message);
+        campaign.keep_loop(LOOP, &WORKING_LOOP[..2]);
+
+        drop(campaign);
+        let mut campaign = open_with_loop(&folder);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(campaign.loop_steps(LOOP), WORKING_LOOP[..2]);
+        assert_eq!(campaign.trainer(), Some(WORKING_LOOP.to_vec()));
+        assert_eq!(campaign.toolbox_titles(), ["Trainer"]);
+        assert!(campaign.is_open(LOOP + 1));
+        assert!(!campaign.parts_for(LOOP + 1).is_empty());
+
+        campaign.reset_level(LOOP);
+        assert_eq!(campaign.loop_steps(LOOP), []);
+        assert_eq!(campaign.trainer(), None);
+        assert!(!campaign.is_open(LOOP + 1));
+    }
+
+    #[test]
+    fn a_saved_loop_that_does_not_fit_its_level_is_cleared_and_kept_aside() {
+        let work = |id: &str, board: &str| {
+            format!("version = 1\n\n[levels.{id}.board]\n{board}\n# end of save\n")
+        };
+        for (id, board) in [
+            ("2-08", "steps = [\"guess\", \"guess\"]"),
+            ("2-08", "steps = [\"rest\"]"),
+            ("2-08", "parts = []\nwires = []"),
+            ("2-09", "steps = [\"guess\"]"),
+        ] {
+            let folder = TempDir::new().unwrap();
+            fs::write(folder.path().join("progress.toml"), work(id, board)).unwrap();
+            let campaign = open_with_loop(&folder);
+            let notice = campaign.notice.clone().unwrap_or_default();
+            assert!(notice.contains("no longer fits"), "{board}: {notice}");
+            assert_eq!(campaign.loop_steps(LOOP), []);
+        }
     }
 
     const VECTORS: usize = 0;

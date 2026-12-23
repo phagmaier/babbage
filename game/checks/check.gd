@@ -907,6 +907,184 @@ func check_reusing_split() -> void:
 	expect("Split, backward solves its own level", main.campaign.is_solved(1), true)
 
 
+func check_loop_by_mouse() -> void:
+	await start_game(write_levels(levels_with_loop()), new_save_path())
+	await choose_level(0)
+	var loop := level.loop
+	expect("the loop level opens", level.title.text, "1.1 The loop")
+	expect("there is no board to wire", board.is_visible_in_tree(), false)
+	player.click(player.center(level.run_button))
+	expect("an empty loop says so", level.message.text, "There are no steps in the loop yet.")
+	for step: String in ["turn", "blame", "guess"]:
+		player.click(player.center(loop.step_buttons[step]))
+	expect("steps join at the end", loop.order(), PackedStringArray(["turn", "blame", "guess"]))
+	expect("a used step can't be added twice", loop.step_buttons.turn.disabled, true)
+	player.click(player.center(level.run_button))
+	expect("blame without a guess stops the first round", loop_table(), [
+		["Start", "100"], ["Round 1", "dial 0", "no guess yet"]
+	])
+	await picture("loop-no-guess")
+
+	drag_card(loop.track.cards[0], 2)
+	expect("a dragged step lands where it is dropped", loop.order(), PackedStringArray(["blame", "guess", "turn"]))
+	expect("moving a step clears the last run", [loop.rows.get_child_count(), level.message.text], [0, ""])
+	var held: StepCard = loop.track.cards[1]
+	var grip := player.center(held)
+	player.move_mouse(grip)
+	player.set_button(grip, true)
+	player.move_mouse(grip - Vector2(150, 0), true)
+	expect("the other steps make room while one is dragged", loop.order(),
+		PackedStringArray(["guess", "blame", "turn"]))
+	expect("a step still in hand is not saved yet", main.campaign.loop_steps(0),
+		PackedStringArray(["blame", "guess", "turn"]))
+	player.set_button(grip - Vector2(150, 0), false)
+	expect("letting go saves the order", main.campaign.loop_steps(0), loop.order())
+	expect("letting go lines the steps up", loop.track.cards.map(
+		func(card: StepCard) -> float: return card.position.x
+	), range(3).map(LoopTrack.left_of))
+
+	player.click(player.center(level.run_button))
+	expect("old blame is seen piling up", loop_table().slice(0, 4), [
+		["Start", "100"],
+		["Round 1", "guess 0", "blame −40", "dial 4", "4"],
+		["Round 2", "guess 8", "blame −48", "dial 8.8", "57.76"],
+		["Round 3", "guess 17.6", "blame −17.6", "dial 10.56", "123.65"],
+	])
+	var second_round: RoundRow = loop.rows.get_child(2)
+	expect("the old and new blame are both shown", second_round.notes[1].text, "−40 − 8")
+	expect("the message names the old blame", level.message.text.contains(
+		"the new blame was −8, but −40 from round 1 was still there"), true)
+	expect("the level is not solved", main.campaign.is_solved(0), false)
+	await process_frame
+	expect("a bigger error has a longer bar", loop.rows.get_child(3).bar().size.x
+		> second_round.bar().size.x, true)
+	expect("no text overlaps in the table", crowded_rows(), [])
+	await picture("loop-piling-up")
+
+	await resize_game(Main.SMALLEST_WINDOW)
+	player.click(player.center(loop.step_buttons.clear))
+	await process_frame
+	level.work.ensure_control_visible(level.run_button)
+	await process_frame
+	player.click(player.center(level.run_button))
+	await process_frame
+	await process_frame
+	expect("the verdict is in view after a run", level.work.get_global_rect().encloses(
+		level.message.get_global_rect()), true)
+	expect("a working loop brings the error down", loop_table().map(
+		func(row: Array) -> String: return row[-1]
+	), ["100", "4", "0.16", "0.01", "0", "0", "0"])
+	expect("a working loop unlocks the Trainer", level.message.text.ends_with(
+		"Trainer is now in your toolbox."), true)
+	expect("the loop fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no text overlaps with every step", crowded_rows(), [])
+	expect("every error and its bar fit the smallest window", loop.rows.get_children().all(
+		func(row: RoundRow) -> bool: return maxf(row.bar().end.x, text_box(row.error).end.x) <= row.size.x
+	), true)
+	await picture("loop-solved-small")
+	drag_card(loop.track.cards[2], 1)
+	drag_card(loop.track.cards[3], 2)
+	expect("two drags put Blame last", loop.order(), PackedStringArray(["guess", "turn", "clear", "blame"]))
+	level.run()
+	await process_frame
+	await process_frame
+	expect("blame from an old guess is marked", loop.rows.get_child(2).notes[3].text, "from old guess")
+	expect("the longest note fits beside the error", loop.rows.get_children().filter(
+		func(row: RoundRow) -> bool:
+			return row.notes.any(func(note: Label) -> bool:
+				return note.text != "" and text_box(note).end.x > row.error_left)
+	), [])
+	await picture("loop-old-guess")
+	drag_card(loop.track.cards[3], 1)
+	await resize_game(ROOMY_WINDOW)
+	await picture("loop-solved")
+	player.click(player.center(loop.track.cards[3].remove_button))
+	expect("a removed step goes back above the loop", [loop.order().size(), loop.step_buttons.clear.disabled],
+		[3, false])
+
+	await restart()
+	expect("the Trainer is on the map", main.map.toolbox.text, "Your toolbox: Trainer")
+	await choose_level(0)
+	expect("the order survives a restart", level.loop.order(), PackedStringArray(["guess", "blame", "turn"]))
+	expect("a solved loop opens the next level", level.next_button.visible, true)
+
+
+func check_loop_by_keyboard() -> void:
+	await start_game(write_levels(levels_with_loop()), new_save_path())
+	await choose_level(0)
+	var loop := level.loop
+	for step: String in ["blame", "clear", "guess", "turn"]:
+		reach(loop.step_buttons[step])
+		expect("help says how to add a step", loop.help.text, LoopPanel.HELP_ADD)
+		player.press(KEY_ENTER)
+		expect("a new step is focused", root.gui_get_focus_owner(), loop.track.cards[-1])
+	expect("help says how to move a step", loop.help.text, LoopPanel.HELP_CARD)
+	var guess: StepCard = loop.track.cards[2]
+	reach(guess)
+	for press in 3:
+		player.press(KEY_LEFT)
+	expect("arrow keys stop at the start of the loop", loop.order(),
+		PackedStringArray(["guess", "blame", "clear", "turn"]))
+	expect("a moved step stays focused", root.gui_get_focus_owner(), guess)
+	expect("arrow keys save the order", main.campaign.loop_steps(0), loop.order())
+	reach(level.run_button)
+	player.press(KEY_ENTER)
+	expect("blame cleared too early is explained", level.message.text,
+		"Clear sets the blame back to 0 before Turn gets to use it. Turn always finds 0,"
+		+ " so the dial stays at 0 and the error stays at 100.")
+	reach(loop.track.cards[2])
+	player.press(KEY_DELETE)
+	expect("Delete takes a step out", loop.order(), PackedStringArray(["guess", "blame", "turn"]))
+	expect("the step can be added again at once", loop.step_buttons.clear.has_focus(true), true)
+	player.press(KEY_ENTER)
+	reach(level.run_button)
+	player.press(KEY_ENTER)
+	expect("a loop can be solved by keyboard", main.campaign.is_solved(0), true)
+
+	var obstacle := main.save_path.get_basename() + ".unfinished"
+	DirAccess.make_dir_absolute(obstacle)
+	level.reset.confirmed.emit()
+	expect("a failed reset is reported beside the loop", loop.status.is_visible_in_tree()
+		and loop.status.text.contains("could not be saved"), true)
+	expect("a failed reset keeps the loop", loop.order().size(), 4)
+	DirAccess.remove_absolute(obstacle)
+	reach(level.reset.ask_button)
+	player.press(KEY_ENTER)
+	expect("the warning is about the loop", level.reset.warning_label.text, LevelView.LOOP_RESET_WARNING)
+	reach(level.reset.confirm_button)
+	player.press(KEY_ENTER)
+	await enter_level()
+	expect("resetting empties the loop", level.loop.order().size(), 0)
+	expect("resetting takes the Trainer back", main.campaign.toolbox_titles().size(), 0)
+
+
+func drag_card(card: StepCard, to_place: int) -> void:
+	var from := player.center(card)
+	player.drag(from, from + Vector2(LoopTrack.left_of(to_place) - card.position.x, 0))
+
+
+func loop_table() -> Array:
+	return level.loop.rows.get_children().map(func(row: RoundRow) -> Array:
+		var labels: Array[Label] = [row.heading]
+		labels.append_array(row.results)
+		if row.error:
+			labels.append(row.error)
+		return labels.map(func(label: Label) -> String: return label.text)
+	)
+
+
+func crowded_rows() -> Array:
+	return level.loop.rows.get_children().filter(func(row: RoundRow) -> bool:
+		var labels := row.get_children().filter(func(child: Node) -> bool: return child.text != "")
+		var boxes := labels.map(text_box)
+		for index in boxes.size():
+			for other in index:
+				if boxes[index].intersects(boxes[other]):
+					return true
+		return false
+	).map(func(row: RoundRow) -> String: return row.heading.text)
+
+
 func crowded_views() -> Array:
 	return board.views.values().filter(has_overlapping_text).map(
 		func(view: NodeView) -> String: return view.title
@@ -1328,6 +1506,13 @@ func levels_with_roads() -> Dictionary[String, String]:
 		+ ' "total_backward", "neuron_backward"]'
 	)
 	return {"1-01.toml": roads, "1-02.toml": roads}
+
+
+func levels_with_loop() -> Dictionary[String, String]:
+	return {
+		"1-01.toml": FileAccess.get_file_as_string("res://levels/2-08.toml"),
+		"1-02.toml": FileAccess.get_file_as_string(LEVEL),
+	}
 
 
 func list_lengths() -> Array:

@@ -11,6 +11,11 @@ const NEXT_HINT := "Show the next hint"
 const NO_MORE_HINTS := "No more hints"
 const NEXT_LEVEL := "Next level"
 const END_OF_CHAPTER := "End of chapter"
+const RUN_LOOP := "Run the loop"
+const LOOP_RESET_WARNING := (
+	"This empties the loop and marks the level unsolved. The Trainer leaves your toolbox until you"
+	+ " solve it again. Other levels keep their boards."
+)
 const SKIPPED_RESET_WARNING := (
 	"This clears the board and marks the level unsolved. Its parts stay in your toolbox,"
 	+ " because you passed its skip challenge. Other levels keep their boards."
@@ -35,6 +40,7 @@ var shown_case := 0
 @onready var reset: ConfirmButton = %ResetLevel
 @onready var work: ScrollContainer = %Work
 @onready var board_view: BoardView = %Board
+@onready var loop: LoopPanel = %Loop
 @onready var curve: CurvePanel = %Curve
 @onready var score: HBoxContainer = %Score
 @onready var average_error: Label = %AverageError
@@ -52,7 +58,7 @@ var shown_case := 0
 func _ready() -> void:
 	hint_button.text = FIRST_HINT
 	hint_button.pressed.connect(show_next_hint)
-	run_button.pressed.connect(run_tests)
+	run_button.pressed.connect(run)
 	map_button.pressed.connect(left.emit)
 	next_button.pressed.connect(move_on)
 	reset.confirmed.connect(start_over)
@@ -62,6 +68,8 @@ func _ready() -> void:
 	board_view.changed.connect(show_score)
 	board_view.changed.connect(show_curve)
 	board_view.settled.connect(keep_board)
+	loop.changed.connect(forget_results)
+	loop.settled.connect(keep_loop)
 	curve.turned.connect(explore)
 	curve.held.connect(board_view.drop_wire)
 	curve.refused.connect(board_view.say)
@@ -94,6 +102,24 @@ func start() -> void:
 	goal.text = level.goal()
 	for paragraph in level.story():
 		story.add_child(paragraph_label(paragraph))
+	if level.has_loop():
+		start_loop()
+	else:
+		start_board()
+	if campaign.is_skipped(index):
+		reset.warning_label.text = SKIPPED_RESET_WARNING
+	offer_next_level()
+
+
+func start_loop() -> void:
+	board_view.hide()
+	loop.open(level, campaign.loop_steps(index))
+	loop.show()
+	run_button.text = RUN_LOOP
+	reset.warning_label.text = LOOP_RESET_WARNING
+
+
+func start_board() -> void:
 	curve.visible = level.has_curve()
 	board_view.open(level, campaign.parts_for(index), campaign.board(index), campaign.places(index))
 	for case_index in level.visible_cases():
@@ -101,9 +127,6 @@ func start() -> void:
 	show_case(0)
 	score.visible = level.is_tuned()
 	show_score()
-	if campaign.is_skipped(index):
-		reset.warning_label.text = SKIPPED_RESET_WARNING
-	offer_next_level()
 
 
 func start_over() -> void:
@@ -111,7 +134,7 @@ func start_over() -> void:
 	if campaign.save_problem():
 		if opened_board:
 			close_inside()
-		board_view.say(campaign.save_problem())
+		say(campaign.save_problem())
 	else:
 		level_requested.emit(index)
 
@@ -120,6 +143,18 @@ func keep_board() -> void:
 	campaign.keep_board(index, board_view.board, board_view.places())
 	board_view.say(campaign.save_problem())
 	show_score()
+
+
+func keep_loop() -> void:
+	campaign.keep_loop(index, loop.order())
+	loop.say(campaign.save_problem())
+
+
+func say(text: String) -> void:
+	if level.has_loop():
+		loop.say(text)
+	else:
+		board_view.say(text)
 
 
 func show_score() -> void:
@@ -211,6 +246,23 @@ func show_curve() -> void:
 		curve.show_curve(level, board_view.board, shown_case)
 
 
+func run() -> void:
+	if level.has_loop():
+		run_loop()
+	else:
+		run_tests()
+
+
+func run_loop() -> void:
+	var result := campaign.run_loop(index, loop.order())
+	loop.say(campaign.save_problem())
+	loop.show_run(result)
+	show_message(result.message(), result.is_solved())
+	offer_next_level()
+	await get_tree().process_frame
+	work.ensure_control_visible(message)
+
+
 func run_tests() -> void:
 	board_view.drop_wire()
 	var report := campaign.test(index, board_view.board, board_view.places())
@@ -222,11 +274,13 @@ func run_tests() -> void:
 		card.show_verdict(verdict_on(card.case_index, report))
 	if first_missed != Report.NO_CASE:
 		show_case(first_missed)
-	message.text = report.message
-	message.add_theme_color_override(
-		&"font_color", Palette.PASS if first_missed == Report.NO_CASE else Palette.FAIL
-	)
+	show_message(report.message, first_missed == Report.NO_CASE)
 	offer_next_level()
+
+
+func show_message(text: String, is_good: bool) -> void:
+	message.text = text
+	message.add_theme_color_override(&"font_color", Palette.PASS if is_good else Palette.FAIL)
 
 
 func verdict_on(case_index: int, report: Report) -> CaseCard.Verdict:

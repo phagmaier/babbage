@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::layout::Layout;
+use crate::training_loop::StepOrder;
 
 const VERSION: u32 = 1;
 const END_MARK: &str = "# end of save";
@@ -23,8 +24,37 @@ pub struct Progress {
 pub struct LevelProgress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_error: Option<f64>,
-    pub board: Layout,
-    pub solution: Option<Layout>,
+    pub board: Work,
+    pub solution: Option<Work>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Work {
+    Wiring(Layout),
+    Loop(StepOrder),
+}
+
+impl Default for Work {
+    fn default() -> Self {
+        Self::Wiring(Layout::default())
+    }
+}
+
+impl Work {
+    pub fn wiring(&self) -> Option<&Layout> {
+        match self {
+            Self::Wiring(layout) => Some(layout),
+            Self::Loop(_) => None,
+        }
+    }
+
+    pub fn step_order(&self) -> Option<&StepOrder> {
+        match self {
+            Self::Loop(order) => Some(order),
+            Self::Wiring(_) => None,
+        }
+    }
 }
 
 impl Default for Progress {
@@ -191,6 +221,7 @@ fn replace(path: &Path, progress: &Progress) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::board::{Board, PartKind, Signal, Socket};
+    use crate::training_loop::LoopStep;
     use crate::value::Shape;
 
     #[test]
@@ -199,7 +230,13 @@ mod tests {
         let input = board.add_input(Signal::Forward, Shape::Number);
         let node = board.add_part(PartKind::Add);
         board.connect(input, Socket { node, slot: 0 }).unwrap();
-        let layout = Layout::of(&board, &[(1.0, 2.0)]);
+        let layout = Work::Wiring(Layout::of(&board, &[(1.0, 2.0)]));
+        let order = Work::Loop(StepOrder::of(&LoopStep::ALL));
+        let ordered = LevelProgress {
+            best_error: None,
+            board: order.clone(),
+            solution: Some(order),
+        };
         let solved = LevelProgress {
             best_error: Some(1.25),
             board: layout.clone(),
@@ -208,6 +245,7 @@ mod tests {
         let mut progress = Progress::default();
         progress.levels.insert("1-01".to_owned(), solved.clone());
         progress.levels.insert("1-02".to_owned(), solved);
+        progress.levels.insert("2-08".to_owned(), ordered);
 
         let text = progress.text().unwrap();
         assert_eq!(Progress::parse(text.as_bytes()), Some(progress));

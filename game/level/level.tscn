@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://look/confirm_button.gd" id="4"]
 [ext_resource type="Script" path="res://level/curve_panel.gd" id="5"]
 [ext_resource type="Script" path="res://level/curve_plot.gd" id="6"]
+[ext_resource type="Script" path="res://loop/loop_panel.gd" id="7"]
+[ext_resource type="Script" path="res://loop/loop_track.gd" id="8"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -126,6 +128,77 @@ theme_override_constants/separation = 12
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
+
+[node name="Loop" type="VBoxContainer" parent="Work/Content"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+script = ExtResource("7")
+
+[node name="LoopSetup" type="Label" parent="Work/Content/Loop"]
+unique_name_in_owner = true
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Toolbar" type="HBoxContainer" parent="Work/Content/Loop"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Label" type="Label" parent="Work/Content/Loop/Toolbar"]
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Add a step"
+
+[node name="StepButtons" type="HBoxContainer" parent="Work/Content/Loop/Toolbar"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="LoopTrack" type="Control" parent="Work/Content/Loop"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("8")
+
+[node name="ErrorHeading" type="Label" parent="Work/Content/Loop/LoopTrack"]
+unique_name_in_owner = true
+layout_mode = 0
+offset_top = 86.0
+offset_right = 80.0
+offset_bottom = 108.0
+theme_type_variation = &"MutedLabel"
+text = "Error"
+
+[node name="LoopEmptyHint" type="Label" parent="Work/Content/Loop"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+autowrap_mode = 3
+
+[node name="RoundRows" type="VBoxContainer" parent="Work/Content/Loop"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 0
+
+[node name="Footer" type="HBoxContainer" parent="Work/Content/Loop"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="LoopStatus" type="Label" parent="Work/Content/Loop/Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.541176, 0.501961, 1)
+autowrap_mode = 3
+accessibility_live = 1
+
+[node name="LoopHelp" type="Label" parent="Work/Content/Loop/Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
 
 [node name="Score" type="HBoxContainer" parent="Work/Content"]
 unique_name_in_owner = true

@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-017
-- Last done: BAB-016
+- Next: BAB-018
+- Last done: BAB-017
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -20,15 +20,10 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself.
 
-- [ ] BAB-017: Order the training loop in level 2.8
-  - Spec: LEVELS.md 2.8
-  - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`
-  - Note: the first level that isn't solved on the board. The player puts steps in order, so it needs its own kind of task in `core` and its own view.
-  - Done when: the steps guess, blame, turn, and clear can be ordered by mouse and keyboard; running an order shows the error over several rounds; every working order passes; leaving out clear shows blame piling up from earlier rounds, and other wrong orders say what went wrong; the order survives a restart; the Trainer is unlocked.
-
 - [ ] BAB-018: Let Babbage beat the player in level 2.9
-  - Spec: LEVELS.md 2.9, Training, Best error · Depends on: BAB-017
+  - Spec: LEVELS.md 2.9, Training, Best error, Trainer
   - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`
+  - Note: `Campaign::trainer` gives the player's own order from 2.8. `training_loop.rs` runs it on one dial and one example, and here it has to run on a whole Neuron and 24 cases.
   - Note: a player can come within 0.01 of the best possible error, so show enough decimals for the comparison to be visible.
   - Done when: training runs without freezing the interface and the error is seen falling; it can be paused, resumed, and stopped; the board, data, and settings can't be changed by any input while it runs; an error that runs away stops training, keeps the last usable dials, and explains that the step size is the likely cause; the same seed and settings give the same dials twice; the result beats the saved best from 1.7, or its limit if there is none; trained dials survive a restart, including one in the middle of training.
 

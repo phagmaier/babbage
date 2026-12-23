@@ -6,5 +6,6 @@
   "blame": ["check_backward_parts"],
   "chain": ["check_chain", "check_reusing_chain"],
   "roads": ["check_two_roads", "check_reusing_split"],
+  "loop": ["check_loop_by_mouse", "check_loop_by_keyboard"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

@@ -1,0 +1,21 @@
+title = "The loop"
+story = [
+  "You can work out the blame for every dial in a machine. To learn, Babbage uses it to turn the dials a little, then does it all again. Going through the steps once is a round, and training is many rounds.",
+  "Guess runs the machine. Blame goes backward from the error to the dial. Turn takes one step against the blame, with the Step from 2.2. Clear sets the dial’s blame back to 0.",
+  "A dial keeps its blame until something clears it. Blame always adds to what is already there, just as the two roads added up in 2.7.",
+  "After the last step, the loop goes back to the first one.",
+]
+goal = "Put the steps in an order that gets the error below 1 in 6 rounds."
+hints = [
+  "Each step uses something that another step made. What has to exist before Blame can do its work? And before Turn can?",
+  "Blame needs a guess made with the dial where it is now, and Turn needs that blame. So Guess, Blame, and Turn follow each other in that order. Once Turn has used the blame, it’s out of date. What happens in the next round if it is still there?",
+  "Use Guess, Blame, Turn, Clear. In round 1 the dial is at 0, so the guess is 2 × 0 = 0 and the answer is 10. The blame is 2 × (0 − 10) × 2 = −40, and Turn moves the dial to 0 − 0.1 × −40 = 4. In round 2 the guess is 8 and its blame is −8, so the dial moves to 4.8. Without Clear, the −40 would still be there. The blame would be −48, and the dial would jump to 8.8, far past its best setting of 5.",
+]
+
+[training_loop]
+clue = 2
+answer = 10
+first_setting = 0
+step_size = 0.1
+rounds = 6
+error_limit = 1

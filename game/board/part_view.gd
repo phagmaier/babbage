@@ -21,7 +21,7 @@ const DIRECTIONS := {
 }
 const ORDINALS: Array[String] = ["First", "Second", "Third"]
 
-var remove_button := Button.new()
+var remove_button: RemoveButton
 var grab_offset := Vector2.ZERO
 var is_grabbed := false
 var home := Vector2.ZERO
@@ -71,22 +71,10 @@ func hide_buttons() -> void:
 
 
 func add_remove_button() -> void:
-	remove_button.accessibility_name = "Remove %s" % title
-	remove_button.tooltip_text = "Remove"
-	remove_button.flat = true
-	remove_button.size = Vector2(26, 26)
+	remove_button = RemoveButton.create(title)
 	remove_button.position = Vector2(size.x - 30, 4)
-	remove_button.draw.connect(draw_cross)
 	remove_button.pressed.connect(func() -> void: removal_requested.emit(self))
 	add_child(remove_button)
-
-
-func draw_cross() -> void:
-	var color := Palette.FAIL if remove_button.is_hovered() else Palette.MUTED
-	var arm := Vector2(4, 4)
-	var center := Vector2(13, 13)
-	remove_button.draw_line(center - arm, center + arm, color, 2, true)
-	remove_button.draw_line(center + Vector2(-4, 4), center + Vector2(4, -4), color, 2, true)
 
 
 func place(at: Vector2) -> void:
