@@ -4,21 +4,15 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-005
-- Last done: BAB-004
+- Next: BAB-006
+- Last done: BAB-005
 
-M1 and M2 are detailed. Later milestones are outlined, because what M1 and M2 show about the board and the difficulty will change them.
-
-## M1: One real level, and proof the ending works
-
-- [ ] BAB-005: User compares the Godot level with the prototype
-  - Now: `nix run .#play` opens the level. It leaves out two things the prototype has: the “Raise a by 1” buttons, so the first hint asks the player to imagine the change instead, and the “Use your part” learning demo after solving. The verdict should say whether either is missed.
-  - Done when: the user has played both, and their verdict on feel, readability, and difficulty is recorded in SPEC.md, with any changes added as tasks before M2 starts.
+M1 is done and M2 is detailed. Later milestones are outlined, because what M2 shows about the board and the difficulty will change them.
 
 ## M2: Chapter 1 playable from start to finish
 
 - [ ] BAB-006: Move between levels and keep progress
-  - Spec: Saving, Reusing parts · Depends on: BAB-005
+  - Spec: Saving, Reusing parts
   - Files: `crates/core/`, `game/map/`
   - Done when: solving a level unlocks the next and adds its part to the toolbox; progress and wiring survive a restart; a damaged save is kept aside and reported; one level or all progress can be reset, with confirmation for all.
 

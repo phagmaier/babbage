@@ -92,6 +92,7 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Backpropagation by hand:** the player wires the backward side of each basic part once.
 - **Story:** the machine as the only character, named Babbage. A full plot costs more and can get in the way of the teaching.
 - **Levels:** the list in LEVELS.md.
+- **The Godot level replaces the prototype:** after playing both on 2026-12-23, the user found the Godot version of 2.4 good, straightforward, and helpful, and liked its look. They didn't miss the prototype's "Raise a by 1" buttons or its "Use your part" learning demo, so both stay out.
 
 ### Delegated to the agent
 
@@ -134,9 +135,9 @@ A draft, to be detailed after the first version has been played.
 
 ## Open questions
 
-None of these block the first milestone.
+None of these block chapter 1.
 
-- Whether newcomers find the difficulty right. The user liked the sample level but did not comment on difficulty. Needs playtests.
+- Whether newcomers find the difficulty right. The user found 2.4 straightforward, but had already seen its puzzle in the prototype. Needs playtests.
 - Whether the game itself is also called Babbage.
 - Whether it will be sold. Assumed to be a free hobby project.
 - Whether macOS builds work reliably through godot-rust.
