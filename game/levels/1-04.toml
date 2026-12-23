@@ -12,7 +12,7 @@ hints = [
 ]
 parts = []
 fewest_parts = 5
-builds = "average_error"
+builds = ["average_error"]
 unlocks = ["average_error"]
 
 cases = [

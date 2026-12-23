@@ -6,6 +6,7 @@ use crate::board::{Board, NodeId, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::save_file::{Opened, Progress, SaveFile};
+use crate::value::Value;
 
 pub struct Stage {
     id: String,
@@ -27,7 +28,7 @@ pub struct Inside {
     pub level: Rc<Level>,
     pub board: Board,
     pub places: Vec<Place>,
-    pub inputs: BTreeMap<NodeId, f64>,
+    pub inputs: BTreeMap<NodeId, Value>,
 }
 
 impl Stage {
@@ -115,7 +116,7 @@ impl Campaign {
     pub fn look_inside(
         &self,
         board: &Board,
-        values: &BTreeMap<NodeId, f64>,
+        values: &BTreeMap<NodeId, Value>,
         part: NodeId,
     ) -> Result<Inside, String> {
         let nothing = || "There is no wiring to show inside this part.".to_owned();
@@ -128,22 +129,29 @@ impl Campaign {
             .solution(builder)
             .ok_or_else(|| format!("Solve {label} again to see your wiring inside this part."))?;
         let (inside, places) = solution.restore(level.empty_board()).ok_or_else(nothing)?;
-        let (inputs, caption) = if kind.dial_count() == 0 {
-            let arriving = (0..kind.input_count()).map(|slot| {
-                let source = board.source(Socket { node: part, slot })?;
-                values.get(&source).copied()
-            });
-            let inputs = inside.inputs().zip(arriving);
-            (
-                inputs
-                    .filter_map(|(input, value)| Some((input, value?)))
-                    .collect(),
-                format!("Your wiring from {label}, with the numbers reaching this part now."),
-            )
-        } else {
+        let (inputs, caption) = if kind.built_from().is_empty() {
             (
                 level.values_on(&inside, 0),
                 format!("Your wiring from {label}, with its case 1 and the dials you set there."),
+            )
+        } else {
+            let arriving = (0..kind.input_count()).map(|slot| {
+                let source = board.source(Socket { node: part, slot })?;
+                values.get(&source).cloned()
+            });
+            let numbers = level.values_inside(kind, arriving, board.dial_settings(part));
+            let output = level
+                .output_among_several(kind)
+                .map_or_else(String::new, |output| format!(" It ends at “{output}”."));
+            (
+                inside
+                    .inputs()
+                    .zip(numbers)
+                    .filter_map(|(input, value)| Some((input, value?)))
+                    .collect(),
+                format!(
+                    "Your wiring from {label}, with the numbers reaching this part now.{output}"
+                ),
             )
         };
         Ok(Inside {
@@ -298,11 +306,14 @@ mod tests {
     }
 
     fn values(board: &Board) -> Vec<Option<f64>> {
-        let inputs = board.inputs().zip([3.0, 5.0, 2.0]).collect();
+        let inputs = board
+            .inputs()
+            .zip([3.0, 5.0, 2.0].map(Value::Number))
+            .collect();
         let values = board.evaluate(&inputs);
         board
             .outputs()
-            .map(|output| values.get(&output).copied())
+            .map(|output| values.get(&output)?.single())
             .collect()
     }
 
@@ -519,7 +530,8 @@ mod tests {
         fn look_inside(&self, kind: PartKind, numbers: &[f64]) -> Result<Inside, String> {
             let mut board = self.campaign.board(PILE).0;
             let part = board.add_part(kind);
-            let inputs: BTreeMap<NodeId, f64> = board.inputs().zip(numbers.to_vec()).collect();
+            let numbers = numbers.iter().copied().map(Value::Number);
+            let inputs: BTreeMap<NodeId, Value> = board.inputs().zip(numbers).collect();
             for (slot, source) in inputs.keys().enumerate() {
                 board.connect(*source, Socket { node: part, slot }).unwrap();
             }
@@ -542,11 +554,71 @@ mod tests {
         assert_eq!(kinds(&inside.board), kinds(&solved));
         let output = inside.board.outputs().next().unwrap();
         let values = inside.board.evaluate(&inside.inputs);
-        assert_eq!(values.get(&output), Some(&25.0));
+        assert_eq!(values.get(&output), Some(&Value::Number(25.0)));
 
         let half_wired = reuse.look_inside(PartKind::Error, &[2.0]).unwrap();
         let values = half_wired.board.evaluate(&half_wired.inputs);
         assert_eq!(values.get(&output), None);
+    }
+
+    #[test]
+    fn a_neuron_opens_with_its_own_dials_reaching_the_wiring() {
+        let folder = TempDir::new().unwrap();
+        let files = [("1-06.toml", include_str!("../../../game/levels/1-06.toml"))];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let mut board = campaign.board(0).0;
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let outputs: Vec<NodeId> = board.outputs().collect();
+        let products = board.add_part(PartKind::Multiply);
+        let total = board.add_part(PartKind::Total);
+        let sum = board.add_part(PartKind::Add);
+        for (source, node, slot) in [
+            (inputs[0], products, 0),
+            (inputs[1], products, 1),
+            (products, total, 0),
+            (total, sum, 0),
+            (inputs[2], sum, 1),
+            (total, outputs[0], 0),
+            (sum, outputs[1], 0),
+        ] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let report = campaign.test(0, &board, &[]).unwrap();
+        assert!(report.message.ends_with(
+            "Total is now in your toolbox. Dot is now in your toolbox. Neuron is now in your toolbox."
+        ));
+
+        let mut later = campaign.board(0).0;
+        let neuron = later.add_part(PartKind::Neuron);
+        let dot = later.add_part(PartKind::Dot);
+        for (source, node, slot) in [
+            (inputs[0], neuron, 0),
+            (inputs[0], dot, 0),
+            (inputs[0], dot, 1),
+        ] {
+            later.connect(source, Socket { node, slot }).unwrap();
+        }
+        for (dial, setting) in [2.0, 0.0, -1.0, 4.0].into_iter().enumerate() {
+            later.turn_dial(neuron, dial, setting);
+        }
+        let clues = BTreeMap::from([(inputs[0], Value::List(vec![3.0, 5.0, 1.0]))]);
+        let values = later.evaluate(&clues);
+        let results = |part| {
+            let inside = campaign.look_inside(&later, &values, part).unwrap();
+            let shown = inside.board.evaluate(&inside.inputs);
+            let numbers = outputs.iter().map(|output| shown.get(output).cloned());
+            (inside.caption, numbers.collect::<Vec<_>>())
+        };
+        let (caption, numbers) = results(neuron);
+        assert!(caption.ends_with("It ends at “neuron”."));
+        assert_eq!(
+            numbers,
+            [Some(Value::Number(5.0)), Some(Value::Number(9.0))]
+        );
+        assert_eq!(numbers[1], values.get(&neuron).cloned());
+        let (caption, numbers) = results(dot);
+        assert!(caption.ends_with("It ends at “dot”."));
+        assert_eq!(numbers, [Some(Value::Number(35.0)), None]);
     }
 
     #[test]

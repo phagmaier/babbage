@@ -26,6 +26,7 @@ func _initialize() -> void:
 	await check_building_error()
 	await check_reusing_error()
 	await check_several_dials()
+	await check_bundles()
 	await check_mouse()
 	await check_keyboard()
 	await check_solving()
@@ -300,6 +301,62 @@ func check_several_dials() -> void:
 	add_with_mouse(titles.size() - 2)
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("every part button fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+
+
+func check_bundles() -> void:
+	await start_game(write_levels(levels_with_bundles()), new_save_path())
+	await choose_level(0)
+	await resize_game(ROOMY_WINDOW)
+	expect("both results are compared", card(0).text.ends_with("dot –, needed 11\nneuron –, needed 13"), true)
+	expect("a list is shown in brackets", input_view(0).value_label.text, "[4, 10, 5]")
+	var product := add_with_mouse(0)
+	var total := add_with_mouse(2)
+	var sum := add_with_mouse(1)
+	drag_wire(input_view(0), product.input_ports[0])
+	drag_wire(input_view(2), product.input_ports[1])
+	expect("a list and a number are refused with both lengths", board.status.text,
+		"Multiply × needs two inputs of the same length, but it would get a list of 3 and a single number.")
+	expect("a refused wire is not added", list_lengths(), [3])
+	drag_wire(input_view(1), product.input_ports[1])
+	expect("the result of two lists is a list", product.value_label.text, "[6, 7, −2]")
+	drag_wire(product, output_view(0).input_ports[0])
+	expect("an output refuses a list", board.status.text,
+		"This output takes a single number, but it would get a list of 3.")
+	key_wire(product, total.input_ports[0])
+	drag_wire(total, output_view(0).input_ports[0])
+	drag_wire(total, sum.input_ports[0])
+	drag_wire(input_view(2), sum.input_ports[1])
+	drag_wire(sum, output_view(1).input_ports[0])
+	var lengths := list_lengths()
+	lengths.sort()
+	expect("only wires with lists show a length", lengths, [0, 0, 0, 0, 3, 3, 3])
+	player.click(player.center(level.run_button))
+	expect("bundled wiring solves both parts", main.campaign.is_solved(0), true)
+
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var dot: BuiltView = add_with_mouse(3)
+	var neuron: BuiltView = add_with_mouse(4)
+	expect("Dot and Neuron fit side by side", overlapping_parts(), 0)
+	drag_wire(input_view(0), dot.input_ports[0])
+	drag_wire(input_view(1), dot.input_ports[1])
+	drag_wire(dot, output_view(0).input_ports[0])
+	drag_wire(input_view(0), neuron.input_ports[0])
+	drag_wire(neuron, output_view(1).input_ports[0])
+	for dial in 4:
+		reach(neuron.dials[dial].field)
+		player.type(["1.5", "0.7", "-0.4", "2"][dial])
+		player.press(KEY_ENTER)
+	expect("the player's Dot and Neuron match the wiring", card(0).text.ends_with(
+		"dot 11, needed 11\nneuron 13, needed 13"), true)
+	player.click(player.center(neuron.open_button))
+	var opened := level.opened_board
+	var arriving := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_label.text)
+	expect("a Neuron opens with its own dials", arriving, ["[4, 10, 5]", "[1.5, 0.7, −0.4]", "2"])
+	expect("the opened Neuron gives the same result", opened.outputs.get_child(1).value_label.text, "13")
+	player.click(player.center(level.close_button))
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("list cases fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
 
 
 func check_mouse() -> void:
@@ -592,6 +649,16 @@ func levels_from_error() -> Dictionary[String, String]:
 			"parts = []", 'parts = ["dial", "multiply", "add"]'
 		)
 	return texts
+
+
+func levels_with_bundles() -> Dictionary[String, String]:
+	var text := FileAccess.get_file_as_string("res://levels/1-06.toml")
+	var supplied := text.replace('parts = ["total"]', 'parts = ["multiply", "add", "total"]')
+	return {"1-01.toml": supplied, "1-02.toml": supplied}
+
+
+func list_lengths() -> Array:
+	return board.wire_layer.wires.map(func(wire: WireLayer.Wire) -> int: return wire.list_length)
 
 
 func overlapping_parts() -> int:

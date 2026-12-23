@@ -11,6 +11,7 @@ const NAMED_ROW := 34.0
 const DIAL_ROW := 44.0
 const ROWS_BOTTOM := 6.0
 const DIAL_LEFT := 22.0
+const DIAL_NAME_LEFT := 144.0
 const VALUE_EXTENT := Vector2(100, 28)
 const VALUE_RIGHT_GAP := 20.0
 const OPEN_EXTENT := Vector2(50, 26)
@@ -20,23 +21,32 @@ var open_button := Button.new()
 
 
 static func create_built(
-	id: int, part_title: String, input_count: int, input_names: PackedStringArray, dial_count: int
+	id: int,
+	part_title: String,
+	input_count: int,
+	input_names: PackedStringArray,
+	dial_count: int,
+	dial_names: PackedStringArray
 ) -> BuiltView:
 	var view := BuiltView.new()
-	var row := DIAL_ROW if dial_count else NAMED_ROW
+	var rows_height := dial_count * DIAL_ROW if dial_count else input_count * NAMED_ROW
 	var extent := Vector2(
-		DIALS_WIDTH if dial_count else NAMED_WIDTH, ROWS_TOP + input_count * row + ROWS_BOTTOM
+		DIALS_WIDTH if dial_count else NAMED_WIDTH, ROWS_TOP + rows_height + ROWS_BOTTOM
 	)
 	view.prepare_part(id, part_title, extent)
 	view.title_label.position = Vector2(BUILT_TITLE_LEFT, 8)
+	for dial in dial_count:
+		var middle := ROWS_TOP + (dial + 0.5) * DIAL_ROW
+		view.add_dial(Vector2(DIAL_LEFT, middle - DialKnob.EXTENT / 2))
+		if dial_names:
+			view.dials[dial].field.accessibility_name = "Type a number for %s" % dial_names[dial]
+			view.add_name(dial_names[dial], DIAL_NAME_LEFT, middle)
 	for slot in input_count:
-		var middle := ROWS_TOP + (slot + 0.5) * row
-		if dial_count:
-			view.add_dial(Vector2(DIAL_LEFT, middle - DialKnob.EXTENT / 2))
-		else:
-			view.add_input_name(input_names[slot], middle)
+		var middle := ROWS_TOP + (slot + 0.5) * rows_height / input_count
+		if not dial_count:
+			view.add_name(input_names[slot], TITLE_LEFT, middle)
 		view.add_slot(slot, middle, input_names)
-	var center := ROWS_TOP + input_count * row / 2
+	var center := ROWS_TOP + rows_height / 2
 	view.place_value(center)
 	view.add_output_port(Vector2(extent.x - PORT_OVERHANG, center - PORT_OVERHANG))
 	view.add_open_button()
@@ -51,13 +61,13 @@ func add_slot(slot: int, middle: float, input_names: PackedStringArray) -> void:
 	)
 
 
-func add_input_name(input_name: String, middle: float) -> void:
+func add_name(text: String, left: float, middle: float) -> void:
 	var label := Label.new()
-	label.text = input_name
+	label.text = text
 	label.theme_type_variation = GameTheme.NODE_TITLE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.size = Vector2(size.x, NAMED_ROW)
-	label.position = Vector2(TITLE_LEFT, middle - NAMED_ROW / 2)
+	label.position = Vector2(left, middle - NAMED_ROW / 2)
 	add_child(label)
 
 

@@ -2,6 +2,7 @@ class_name GameTheme
 
 const NODE_TITLE := &"NodeTitle"
 const NODE_VALUE := &"NodeValue"
+const NODE_LIST := &"NodeList"
 const MUTED_LABEL := &"MutedLabel"
 const DIAL_FIELD := &"DialField"
 const PART_PANEL := &"PartPanel"
@@ -24,6 +25,8 @@ static func build() -> Theme:
 	add_label(theme, NODE_TITLE, 14, Palette.MUTED)
 	add_label(theme, NODE_VALUE, 20, Palette.MUTED)
 	theme.set_font(&"font", NODE_VALUE, value_font())
+	add_label(theme, NODE_LIST, 14, Palette.MUTED)
+	theme.set_font(&"font", NODE_LIST, bold_font())
 	add_label(theme, TITLE, 28, Palette.TEXT)
 	add_label(theme, HEADING, 20, Palette.TEXT)
 	add_label(theme, GOAL, 16, Palette.TEXT)

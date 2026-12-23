@@ -7,3 +7,4 @@ pub mod names;
 pub mod number_text;
 pub mod random;
 pub mod save_file;
+pub mod value;

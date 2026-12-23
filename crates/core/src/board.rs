@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::value::{Shape, Value};
+
 pub const DIAL_LIMIT: f64 = 10.0;
 const DIAL_STEPS_PER_UNIT: f64 = 100.0;
+const NEURON_CLUES: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
@@ -27,16 +30,22 @@ pub enum PartKind {
     Error,
     AverageError,
     SeveralDials,
+    Total,
+    Dot,
+    Neuron,
 }
 
 impl PartKind {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 9] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
         Self::Error,
         Self::AverageError,
         Self::SeveralDials,
+        Self::Total,
+        Self::Dot,
+        Self::Neuron,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -51,6 +60,9 @@ impl PartKind {
             Self::Error => "error",
             Self::AverageError => "average_error",
             Self::SeveralDials => "several_dials",
+            Self::Total => "total",
+            Self::Dot => "dot",
+            Self::Neuron => "neuron",
         }
     }
 
@@ -62,23 +74,36 @@ impl PartKind {
             Self::Error => "Error",
             Self::AverageError => "Average error",
             Self::SeveralDials => "Several dials",
+            Self::Total => "Total",
+            Self::Dot => "Dot",
+            Self::Neuron => "Neuron",
+        }
+    }
+
+    fn needs(self) -> &'static [Need] {
+        match self {
+            Self::Dial => &[],
+            Self::Multiply | Self::Add => &[Need::Anything; 2],
+            Self::Error => &[Need::Number; 2],
+            Self::SeveralDials => &[Need::Number; 3],
+            Self::AverageError => &[Need::Number; 4],
+            Self::Total => &[Need::AnyList],
+            Self::Dot => &[Need::AnyList; 2],
+            Self::Neuron => &[Need::ListOf(NEURON_CLUES)],
         }
     }
 
     pub fn input_count(self) -> usize {
-        match self {
-            Self::Dial => 0,
-            Self::Multiply | Self::Add | Self::Error => 2,
-            Self::SeveralDials => 3,
-            Self::AverageError => 4,
-        }
+        self.needs().len()
     }
 
     pub fn input_names(self) -> &'static [&'static str] {
         match self {
             Self::Error => &["guess", "answer"],
             Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
-            Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials => &[],
+            Self::Dot => &["list A", "list B"],
+            Self::Neuron => &["clues"],
+            Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
         }
     }
 
@@ -86,37 +111,94 @@ impl PartKind {
         match self {
             Self::Dial => 1,
             Self::SeveralDials => 3,
-            Self::Multiply | Self::Add | Self::Error | Self::AverageError => 0,
+            Self::Neuron => NEURON_CLUES + 1,
+            Self::Multiply
+            | Self::Add
+            | Self::Error
+            | Self::AverageError
+            | Self::Total
+            | Self::Dot => 0,
+        }
+    }
+
+    pub fn dial_names(self) -> &'static [&'static str] {
+        match self {
+            Self::Neuron => &["clue 1", "clue 2", "clue 3", "start"],
+            _ => &[],
+        }
+    }
+
+    pub fn built_from(self) -> &'static [&'static str] {
+        match self {
+            Self::Error | Self::AverageError => self.input_names(),
+            Self::Dot => &["clues", "dials"],
+            Self::Neuron => &["clues", "dials", "start"],
+            Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
         }
     }
 
     pub fn is_built_by_player(self) -> bool {
         match self {
-            Self::Error | Self::AverageError | Self::SeveralDials => true,
-            Self::Dial | Self::Multiply | Self::Add => false,
+            Self::Error | Self::AverageError | Self::SeveralDials | Self::Dot | Self::Neuron => {
+                true
+            }
+            Self::Dial | Self::Multiply | Self::Add | Self::Total => false,
         }
     }
 
-    pub fn output(self, inputs: &[f64], dials: &[f64]) -> f64 {
+    pub fn output_shape(self, arriving: &[Option<Shape>]) -> Result<Option<Shape>, WiringError> {
+        for (need, shape) in self.needs().iter().zip(arriving) {
+            need.check(Some(self), *shape)?;
+        }
+        let mut known = arriving.iter().copied().flatten();
+        let first = known.next();
         match self {
+            Self::Multiply | Self::Add | Self::Dot => {
+                if let (Some(first), Some(second)) = (first, known.next())
+                    && first != second
+                {
+                    return Err(WiringError::Unequal {
+                        part: self,
+                        shapes: [first, second],
+                    });
+                }
+                Ok(if self == Self::Dot {
+                    Some(Shape::Number)
+                } else {
+                    first
+                })
+            }
+            _ => Ok(Some(Shape::Number)),
+        }
+    }
+
+    pub fn output(self, inputs: &[Value], dials: &[f64]) -> Value {
+        let numbers: Vec<f64> = inputs.iter().flat_map(Value::numbers).copied().collect();
+        Value::Number(match self {
+            Self::Multiply => return inputs[0].place_by_place(&inputs[1], |a, b| a * b),
+            Self::Add => return inputs[0].place_by_place(&inputs[1], |a, b| a + b),
             Self::Dial => dials[0],
-            Self::Multiply => inputs.iter().product(),
-            Self::Add => inputs.iter().sum(),
-            Self::Error => squared_error(inputs[0], inputs[1]),
+            Self::Error => squared_error(numbers[0], numbers[1]),
             Self::AverageError => {
-                let (examples, _) = inputs.as_chunks::<2>();
+                let (examples, _) = numbers.as_chunks::<2>();
                 let errors = examples
                     .iter()
                     .map(|[guess, answer]| squared_error(*guess, *answer));
                 errors.sum::<f64>() / examples.len() as f64
             }
-            Self::SeveralDials => inputs
-                .iter()
-                .zip(dials)
-                .map(|(clue, dial)| clue * dial)
-                .sum(),
-        }
+            Self::SeveralDials => dot(&numbers, dials),
+            Self::Total => numbers.iter().sum(),
+            Self::Dot => dot(inputs[0].numbers(), inputs[1].numbers()),
+            Self::Neuron => {
+                let (weights, start) = dials.split_at(NEURON_CLUES);
+                dot(&numbers, weights) + start[0]
+            }
+        })
     }
+}
+
+fn dot(first: &[f64], second: &[f64]) -> f64 {
+    first.iter().zip(second).map(|(a, b)| a * b).sum()
 }
 
 fn squared_error(guess: f64, answer: f64) -> f64 {
@@ -128,15 +210,80 @@ pub enum WiringError {
     Loop,
     NoSuchOutput,
     NoSuchInput,
+    Unsuitable {
+        taker: Option<PartKind>,
+        need: Need,
+        shape: Shape,
+    },
+    Unequal {
+        part: PartKind,
+        shapes: [Shape; 2],
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    Anything,
+    Number,
+    AnyList,
+    ListOf(usize),
+}
+
+impl Need {
+    fn check(self, taker: Option<PartKind>, arriving: Option<Shape>) -> Result<(), WiringError> {
+        let Some(shape) = arriving else {
+            return Ok(());
+        };
+        let is_met = match self {
+            Self::Anything => true,
+            Self::Number => shape == Shape::Number,
+            Self::AnyList => shape != Shape::Number,
+            Self::ListOf(length) => shape == Shape::List(length),
+        };
+        if is_met {
+            return Ok(());
+        }
+        Err(WiringError::Unsuitable {
+            taker,
+            need: self,
+            shape,
+        })
+    }
+}
+
+impl fmt::Display for Need {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Anything => formatter.write_str("anything"),
+            Self::Number => Shape::Number.fmt(formatter),
+            Self::AnyList => formatter.write_str("a list"),
+            Self::ListOf(length) => Shape::List(*length).fmt(formatter),
+        }
+    }
 }
 
 impl fmt::Display for WiringError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Loop => "That would make a loop: the part would be waiting for its own answer.",
-            Self::NoSuchOutput => "There is no output there to take a wire from.",
-            Self::NoSuchInput => "There is no input there to connect to.",
-        })
+        match self {
+            Self::Loop => formatter
+                .write_str("That would make a loop: the part would be waiting for its own answer."),
+            Self::NoSuchOutput => {
+                formatter.write_str("There is no output there to take a wire from.")
+            }
+            Self::NoSuchInput => formatter.write_str("There is no input there to connect to."),
+            Self::Unsuitable { taker, need, shape } => {
+                let taker = taker.map_or("This output", PartKind::title);
+                write!(formatter, "{taker} takes {need}, but it would get {shape}.")
+            }
+            Self::Unequal {
+                part,
+                shapes: [first, second],
+            } => write!(
+                formatter,
+                "{} needs two inputs of the same length, but it would get {first} and {second}.",
+                part.title()
+            ),
+        }
     }
 }
 
@@ -144,7 +291,7 @@ impl std::error::Error for WiringError {}
 
 #[derive(Clone, Copy)]
 enum Node {
-    Input(Signal),
+    Input(Signal, Shape),
     Output,
     Part(PartKind),
 }
@@ -152,7 +299,7 @@ enum Node {
 impl Node {
     fn input_count(self) -> usize {
         match self {
-            Self::Input(_) => 0,
+            Self::Input(..) => 0,
             Self::Output => 1,
             Self::Part(kind) => kind.input_count(),
         }
@@ -168,8 +315,8 @@ pub struct Board {
 }
 
 impl Board {
-    pub fn add_input(&mut self, signal: Signal) -> NodeId {
-        self.add(Node::Input(signal))
+    pub fn add_input(&mut self, signal: Signal, shape: Shape) -> NodeId {
+        self.add(Node::Input(signal, shape))
     }
 
     pub fn add_output(&mut self) -> NodeId {
@@ -218,7 +365,14 @@ impl Board {
         if self.upstream(source).contains(&socket.node) {
             return Err(WiringError::Loop);
         }
-        self.wires.insert(socket, source);
+        let replaced = self.wires.insert(socket, source);
+        if let Err(conflict) = self.shapes() {
+            match replaced {
+                Some(previous) => self.wires.insert(socket, previous),
+                None => self.wires.remove(&socket),
+            };
+            return Err(conflict);
+        }
         Ok(())
     }
 
@@ -231,7 +385,7 @@ impl Board {
     }
 
     pub fn inputs(&self) -> impl Iterator<Item = NodeId> {
-        self.nodes_where(|node| matches!(node, Node::Input(_)))
+        self.nodes_where(|node| matches!(node, Node::Input(..)))
     }
 
     pub fn outputs(&self) -> impl Iterator<Item = NodeId> {
@@ -241,14 +395,14 @@ impl Board {
     pub fn parts(&self) -> impl Iterator<Item = (NodeId, PartKind)> {
         self.nodes.iter().filter_map(|(id, node)| match node {
             Node::Part(kind) => Some((*id, *kind)),
-            Node::Input(_) | Node::Output => None,
+            Node::Input(..) | Node::Output => None,
         })
     }
 
     pub fn kind(&self, part: NodeId) -> Option<PartKind> {
         match self.nodes.get(&part)? {
             Node::Part(kind) => Some(*kind),
-            Node::Input(_) | Node::Output => None,
+            Node::Input(..) | Node::Output => None,
         }
     }
 
@@ -267,40 +421,70 @@ impl Board {
     pub fn carries_blame(&self, node: NodeId) -> bool {
         self.upstream(node)
             .iter()
-            .any(|id| matches!(self.nodes.get(id), Some(Node::Input(Signal::Blame))))
+            .any(|id| matches!(self.nodes.get(id), Some(Node::Input(Signal::Blame, _))))
     }
 
-    pub fn evaluate(&self, inputs: &BTreeMap<NodeId, f64>) -> BTreeMap<NodeId, f64> {
+    pub fn shapes(&self) -> Result<BTreeMap<NodeId, Shape>, WiringError> {
+        let mut found = BTreeMap::new();
+        for node in self.nodes.keys() {
+            self.find_shape(*node, &mut found)?;
+        }
+        Ok(known(found))
+    }
+
+    fn find_shape(
+        &self,
+        id: NodeId,
+        found: &mut BTreeMap<NodeId, Option<Shape>>,
+    ) -> Result<Option<Shape>, WiringError> {
+        if let Some(shape) = found.get(&id) {
+            return Ok(*shape);
+        }
+        let node = self.nodes[&id];
+        let arriving = self
+            .sources(id, node)
+            .map(|source| source.map_or(Ok(None), |source| self.find_shape(source, found)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let shape = match node {
+            Node::Input(_, shape) => Some(shape),
+            Node::Output => {
+                Need::Number.check(None, arriving[0])?;
+                arriving[0]
+            }
+            Node::Part(kind) => kind.output_shape(&arriving)?,
+        };
+        found.insert(id, shape);
+        Ok(shape)
+    }
+
+    pub fn evaluate(&self, inputs: &BTreeMap<NodeId, Value>) -> BTreeMap<NodeId, Value> {
         let mut settled = BTreeMap::new();
         for node in self.nodes.keys() {
             self.settle(*node, inputs, &mut settled);
         }
-        settled
-            .into_iter()
-            .filter_map(|(node, value)| Some((node, value?)))
-            .collect()
+        known(settled)
     }
 
     fn settle(
         &self,
         id: NodeId,
-        inputs: &BTreeMap<NodeId, f64>,
-        settled: &mut BTreeMap<NodeId, Option<f64>>,
-    ) -> Option<f64> {
+        inputs: &BTreeMap<NodeId, Value>,
+        settled: &mut BTreeMap<NodeId, Option<Value>>,
+    ) -> Option<Value> {
         if let Some(value) = settled.get(&id) {
-            return *value;
+            return value.clone();
         }
         let node = self.nodes[&id];
-        let arriving: Option<Vec<f64>> = self
+        let arriving: Option<Vec<Value>> = self
             .sources(id, node)
             .map(|source| self.settle(source?, inputs, settled))
             .collect();
         let value = match node {
-            Node::Input(_) => inputs.get(&id).copied(),
-            Node::Output => arriving.map(|values| values[0]),
+            Node::Input(..) => inputs.get(&id).cloned(),
+            Node::Output => arriving.and_then(|values| values.into_iter().next()),
             Node::Part(kind) => arriving.map(|values| kind.output(&values, self.dial_settings(id))),
         };
-        settled.insert(id, value);
+        settled.insert(id, value.clone());
         value
     }
 
@@ -336,6 +520,13 @@ impl Board {
     }
 }
 
+fn known<T>(found: BTreeMap<NodeId, Option<T>>) -> BTreeMap<NodeId, T> {
+    found
+        .into_iter()
+        .filter_map(|(node, thing)| Some((node, thing?)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,20 +536,20 @@ mod tests {
         a: NodeId,
         blame: NodeId,
         blame_for_b: NodeId,
-        inputs: BTreeMap<NodeId, f64>,
+        inputs: BTreeMap<NodeId, Value>,
     }
 
     fn example() -> Example {
         let mut board = Board::default();
-        let a = board.add_input(Signal::Forward);
-        let blame = board.add_input(Signal::Blame);
+        let a = board.add_input(Signal::Forward, Shape::Number);
+        let blame = board.add_input(Signal::Blame, Shape::Number);
         let blame_for_b = board.add_output();
         Example {
             board,
             a,
             blame,
             blame_for_b,
-            inputs: BTreeMap::from([(a, 3.0), (blame, 2.0)]),
+            inputs: BTreeMap::from([(a, Value::Number(3.0)), (blame, Value::Number(2.0))]),
         }
     }
 
@@ -372,7 +563,7 @@ mod tests {
         }
 
         fn value(&self, node: NodeId) -> Option<f64> {
-            self.board.evaluate(&self.inputs).get(&node).copied()
+            self.board.evaluate(&self.inputs).get(&node)?.single()
         }
     }
 
@@ -542,5 +733,143 @@ mod tests {
         }
         assert_eq!(example.value(last), Some(3.0 * 2f64.powi(200)));
         assert!(!example.board.carries_blame(last));
+    }
+    #[test]
+    fn multiply_and_add_work_place_by_place_on_lists() {
+        let mut board = Board::default();
+        let lists = [vec![4.0, 10.0, 5.0], vec![1.5, 0.5, -2.0]];
+        let [first, second] = [(); 2].map(|()| board.add_input(Signal::Forward, Shape::List(3)));
+        let inputs = [first, second]
+            .into_iter()
+            .zip(lists.map(Value::List))
+            .collect();
+        for (kind, expected) in [
+            (PartKind::Multiply, vec![6.0, 5.0, -10.0]),
+            (PartKind::Add, vec![5.5, 10.5, 3.0]),
+        ] {
+            let part = board.add_part(kind);
+            board.connect(first, socket(part, 0)).unwrap();
+            board.connect(second, socket(part, 1)).unwrap();
+            let total = board.add_part(PartKind::Total);
+            board.connect(part, socket(total, 0)).unwrap();
+            let values = board.evaluate(&inputs);
+            assert_eq!(values[&total], Value::Number(expected.iter().sum()));
+            assert_eq!(values[&part], Value::List(expected));
+            assert_eq!(board.shapes().unwrap()[&part], Shape::List(3));
+        }
+    }
+
+    struct Lengths {
+        board: Board,
+        number: NodeId,
+        three: NodeId,
+        two: NodeId,
+        output: NodeId,
+    }
+
+    impl Lengths {
+        fn new() -> Self {
+            let mut board = Board::default();
+            let [number, three, two] = [Shape::Number, Shape::List(3), Shape::List(2)]
+                .map(|shape| board.add_input(Signal::Forward, shape));
+            let output = board.add_output();
+            Self {
+                board,
+                number,
+                three,
+                two,
+                output,
+            }
+        }
+
+        fn refusal(&mut self, source: NodeId, node: NodeId, slot: usize) -> String {
+            let before: Vec<_> = self.board.wires().collect();
+            let refusal = self.board.connect(source, socket(node, slot)).unwrap_err();
+            assert_eq!(self.board.wires().collect::<Vec<_>>(), before);
+            refusal.to_string()
+        }
+    }
+
+    #[test]
+    fn lists_of_different_lengths_are_refused_with_both_lengths() {
+        let mut lengths = Lengths::new();
+        for kind in [PartKind::Multiply, PartKind::Add, PartKind::Dot] {
+            let part = lengths.board.add_part(kind);
+            lengths
+                .board
+                .connect(lengths.three, socket(part, 0))
+                .unwrap();
+            assert_eq!(
+                lengths.refusal(lengths.two, part, 1),
+                format!(
+                    "{} needs two inputs of the same length, but it would get a list of 3 and a list of 2.",
+                    kind.title()
+                )
+            );
+            lengths
+                .board
+                .connect(lengths.three, socket(part, 1))
+                .unwrap();
+            assert!(
+                lengths
+                    .refusal(lengths.two, part, 1)
+                    .contains("a list of 2")
+            );
+        }
+        let neuron = lengths.board.add_part(PartKind::Neuron);
+        assert_eq!(
+            lengths.refusal(lengths.two, neuron, 0),
+            "Neuron takes a list of 3, but it would get a list of 2."
+        );
+    }
+
+    #[test]
+    fn a_list_and_a_single_number_are_never_mixed_up() {
+        let mut lengths = Lengths::new();
+        let sum = lengths.board.add_part(PartKind::Add);
+        lengths
+            .board
+            .connect(lengths.number, socket(sum, 0))
+            .unwrap();
+        assert!(
+            lengths
+                .refusal(lengths.three, sum, 1)
+                .ends_with("it would get a single number and a list of 3.")
+        );
+        let total = lengths.board.add_part(PartKind::Total);
+        assert_eq!(
+            lengths.refusal(lengths.number, total, 0),
+            "Total takes a list, but it would get a single number."
+        );
+        assert_eq!(
+            lengths.refusal(lengths.three, lengths.output, 0),
+            "This output takes a single number, but it would get a list of 3."
+        );
+    }
+
+    #[test]
+    fn a_wire_that_breaks_a_part_further_along_is_refused() {
+        let mut lengths = Lengths::new();
+        let sum = lengths.board.add_part(PartKind::Add);
+        lengths
+            .board
+            .connect(sum, socket(lengths.output, 0))
+            .unwrap();
+        assert_eq!(lengths.board.shapes().unwrap().get(&sum), None);
+        assert!(
+            lengths
+                .refusal(lengths.three, sum, 0)
+                .starts_with("This output takes a single number")
+        );
+        lengths.board.disconnect(socket(lengths.output, 0));
+        lengths
+            .board
+            .connect(lengths.three, socket(sum, 0))
+            .unwrap();
+        assert!(
+            lengths
+                .refusal(sum, lengths.output, 0)
+                .contains("a list of 3")
+        );
     }
 }

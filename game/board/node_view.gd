@@ -12,6 +12,7 @@ var input_ports: Array[Port] = []
 var output_port: Port
 var title_label := Label.new()
 var value_label := Label.new()
+var shows_list := false
 
 
 static func create_input(id: int, node_title: String) -> NodeView:
@@ -66,9 +67,20 @@ func ports() -> Array[Port]:
 	return all
 
 
-func show_value(text: String, is_known: bool, is_blame: bool) -> void:
+func show_value(text: String, is_known: bool, is_blame: bool, is_list: bool) -> void:
+	if is_list != shows_list:
+		make_room_for_list(is_list)
 	value_label.text = text
 	value_label.add_theme_color_override(
 		&"font_color", Palette.signal_color(is_blame) if is_known else Palette.MUTED
 	)
 	accessibility_name = "%s, %s" % [title, text if is_known else "no value yet"]
+
+
+func make_room_for_list(is_list: bool) -> void:
+	shows_list = is_list
+	value_label.theme_type_variation = GameTheme.NODE_LIST if is_list else GameTheme.NODE_VALUE
+	value_label.autowrap_mode = TextServer.AUTOWRAP_WORD if is_list else TextServer.AUTOWRAP_OFF
+	value_label.reset_size()
+	if is_list:
+		value_label.size.x = size.x - value_label.position.x - PORT_OVERHANG

@@ -1,0 +1,48 @@
+title = "Bundles"
+story = [
+  "Three clues took three wires and eight parts. A hundred would bury the board. So bundle them: one wire can carry a list of numbers, always in the same order. A list like this is also called a vector.",
+  "A double line carries a list, and the number on it is the list’s length. Multiply and Add work on two lists place by place: first with first, second with second. Total is new. It adds up one list.",
+  "Multiplying two lists this way and adding up the results gives their dot product. Add a start, the bias from 1.2, and you have a neuron.",
+]
+goal = "Build two parts on one board. Send the dot product of clues and dials to “dot”, and the same number plus the start to “neuron”."
+hints = [
+  "This is the weighted sum from 1.5 again. What happened to each clue there, and what happened to the three results after that?",
+  "One Multiply takes both lists and sends out a list of three results. “dot” needs a single number, so those three still have to be added up. After that, the neuron is one step away.",
+  "Wire clues and dials into a Multiply, the Multiply into a Total, and the Total to “dot”. One output can feed many inputs, so also wire the Total into an Add. Wire start into the same Add, and the Add to “neuron”. In case 1 the Multiply sends out [6, 7, −2]. Their total is 11, and adding the start of 2 makes 13.",
+]
+parts = ["total"]
+fewest_parts = 3
+builds = ["dot", "neuron"]
+unlocks = ["total", "dot", "neuron"]
+
+cases = [
+  { clues = [4, 10, 5], dials = [1.5, 0.7, -0.4], start = 2 },
+  { clues = [0, 1, 0], dials = [5, 3, 7], start = 0 },
+  { clues = [2, 3, 1], dials = [1, -2, 4], start = -1 },
+]
+
+[[inputs]]
+name = "clues"
+signal = "forward"
+length = 3
+lowest = -5
+highest = 5
+
+[[inputs]]
+name = "dials"
+signal = "forward"
+length = 3
+lowest = -3
+highest = 3
+
+[[inputs]]
+name = "start"
+signal = "forward"
+lowest = -5
+highest = 5
+
+[[outputs]]
+name = "dot"
+
+[[outputs]]
+name = "neuron"

@@ -189,11 +189,12 @@ fn replace(path: &Path, progress: &Progress) -> io::Result<()> {
 mod tests {
     use super::*;
     use crate::board::{Board, PartKind, Signal, Socket};
+    use crate::value::Shape;
 
     #[test]
     fn a_save_cut_short_anywhere_is_noticed() {
         let mut board = Board::default();
-        let input = board.add_input(Signal::Forward);
+        let input = board.add_input(Signal::Forward, Shape::Number);
         let node = board.add_part(PartKind::Add);
         board.connect(input, Socket { node, slot: 0 }).unwrap();
         let layout = Layout::of(&board, &[(1.0, 2.0)]);

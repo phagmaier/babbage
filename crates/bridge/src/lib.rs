@@ -4,8 +4,11 @@ use std::rc::Rc;
 use babbage_core::board::{self, NodeId, PartKind, Socket};
 use babbage_core::layout::Place;
 use babbage_core::number_text::{number_text, typed_number};
+use babbage_core::value::{Shape, Value};
 use babbage_core::{campaign, level};
 use godot::prelude::*;
+
+const NO_VALUE: &str = "–";
 
 struct BabbageExtension;
 
@@ -100,6 +103,7 @@ impl Campaign {
             wiring: self.contents.board(index as usize).0,
             inputs: BTreeMap::new(),
             values: BTreeMap::new(),
+            shapes: BTreeMap::new(),
         })
     }
 
@@ -120,6 +124,7 @@ impl Campaign {
                     wiring: inside.board,
                     inputs: inside.inputs,
                     values: BTreeMap::new(),
+                    shapes: BTreeMap::new(),
                 };
                 shown.settle();
                 Inside {
@@ -234,16 +239,24 @@ impl Level {
     #[func]
     fn comparison_text(&self, board: Gd<Board>, case: u32) -> GString {
         let wiring = &board.bind().wiring;
-        self.contents
-            .comparison(wiring, case as usize)
-            .map_or_else(GString::new, |comparison| {
+        let comparisons = self.contents.comparisons(wiring, case as usize);
+        let is_only_one = comparisons.len() == 1;
+        let lines: Vec<String> = comparisons
+            .iter()
+            .map(|comparison| {
                 let wanted = number_text(comparison.wanted);
-                let actual = value_text(comparison.actual);
+                let actual = comparison
+                    .actual
+                    .map_or_else(|| NO_VALUE.to_owned(), number_text);
                 let (wanted_name, output) = (comparison.wanted_name, comparison.output);
-                format!("{wanted_name} {wanted}\n{output} {actual}")
-                    .as_str()
-                    .into()
+                if is_only_one {
+                    format!("{wanted_name} {wanted}\n{output} {actual}")
+                } else {
+                    format!("{output} {actual}, {wanted_name} {wanted}")
+                }
             })
+            .collect();
+        lines.join("\n").as_str().into()
     }
 
     #[func]
@@ -282,8 +295,9 @@ struct Report {
 #[class(no_init, base=RefCounted)]
 struct Board {
     wiring: board::Board,
-    inputs: BTreeMap<NodeId, f64>,
-    values: BTreeMap<NodeId, f64>,
+    inputs: BTreeMap<NodeId, Value>,
+    values: BTreeMap<NodeId, Value>,
+    shapes: BTreeMap<NodeId, Shape>,
 }
 
 #[godot_api]
@@ -330,6 +344,11 @@ impl Board {
     #[func]
     fn input_names(&self, part: u32) -> PackedStringArray {
         texts(self.kind(part).map_or(&[][..], PartKind::input_names))
+    }
+
+    #[func]
+    fn dial_names(&self, part: u32) -> PackedStringArray {
+        texts(self.kind(part).map_or(&[][..], PartKind::dial_names))
     }
 
     #[func]
@@ -420,9 +439,17 @@ impl Board {
 
     #[func]
     fn value_text(&self, node: u32) -> GString {
-        value_text(self.values.get(&NodeId(node)).copied())
-            .as_str()
-            .into()
+        self.values
+            .get(&NodeId(node))
+            .map_or_else(|| NO_VALUE.into(), |value| value.text().as_str().into())
+    }
+
+    #[func]
+    fn list_length(&self, node: u32) -> u32 {
+        match self.shapes.get(&NodeId(node)) {
+            Some(Shape::List(length)) => *length as u32,
+            Some(Shape::Number) | None => 0,
+        }
     }
 
     fn kind(&self, part: u32) -> Option<PartKind> {
@@ -431,11 +458,8 @@ impl Board {
 
     fn settle(&mut self) {
         self.values = self.wiring.evaluate(&self.inputs);
+        self.shapes = self.wiring.shapes().unwrap_or_default();
     }
-}
-
-fn value_text(value: Option<f64>) -> String {
-    value.map_or_else(|| "–".to_owned(), number_text)
 }
 
 fn socket(node: u32, slot: u32) -> Socket {

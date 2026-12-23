@@ -4,25 +4,21 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-009
-- Last done: BAB-008
+- Next: BAB-010
+- Last done: BAB-009
 
 M1 is done and M2 is detailed. Later milestones are outlined, because what M2 shows about the board and the difficulty will change them.
 
 ## M2: Chapter 1 playable from start to finish
 
-- [ ] BAB-009: Send lists along wires in level 1.6
-  - Spec: LEVELS.md 1.6, Reusing parts
-  - Files: `crates/core/`, `game/board/`, `game/levels/`
-  - Done when: list wires look different from single-number wires and show their length; connecting mismatched lengths is refused with both lengths named; the player builds Dot and Neuron; a test shows fast equivalents match the wired versions on generated inputs.
-
 - [ ] BAB-010: Finish chapter 1 with "Tune it by hand"
-  - Spec: LEVELS.md 1.7 · Depends on: BAB-009
-  - Files: `game/levels/`, `game/level/`
+  - Spec: LEVELS.md 1.7
+  - Files: `game/levels/`, `game/level/`, `crates/core/`
+  - Note: a `pattern` in a level file accepts only single-number inputs so far, and a Neuron always takes 3 clues.
   - Done when: the error limit is reachable by hand but takes patience; the best error reached is saved for level 2.9 to beat; the chapter ends with a short scene of Babbage, still silent.
 
 - [ ] BAB-011: Skip a topic with a challenge
-  - Spec: Hints and skipping · Depends on: BAB-009
+  - Spec: Hints and skipping
   - Files: `game/map/`, `game/levels/`
   - Done when: passing the vectors challenge unlocks the parts from 1.5 and 1.6 and leaves both levels playable; failing it changes nothing.
 

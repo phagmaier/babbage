@@ -122,7 +122,7 @@ func create_part(id: int) -> PartView:
 	var dial_count := board.dial_count(id)
 	if board.is_built_by_player(id):
 		var built := BuiltView.create_built(
-			id, title, input_count, board.input_names(id), dial_count
+			id, title, input_count, board.input_names(id), dial_count, board.dial_names(id)
 		)
 		built.opening_requested.connect(opening_requested.emit)
 		return built
@@ -292,7 +292,7 @@ func refresh() -> void:
 		var id := view.node_id
 		var is_known := board.has_value(id)
 		var is_blame := board.carries_blame(id)
-		view.show_value(board.value_text(id), is_known, is_blame)
+		view.show_value(board.value_text(id), is_known, is_blame, board.list_length(id) > 0)
 		if view is PartView:
 			for dial: int in view.dials.size():
 				view.dials[dial].show_setting(board.setting_of(id, dial), board.setting_text(id, dial))
@@ -324,7 +324,8 @@ func wire_from(source: Port, to: Vector2, target: Port) -> WireLayer.Wire:
 		to,
 		target,
 		board.carries_blame(source.node_id),
-		board.has_value(source.node_id)
+		board.has_value(source.node_id),
+		board.list_length(source.node_id)
 	)
 
 

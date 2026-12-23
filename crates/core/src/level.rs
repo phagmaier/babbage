@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::board::{Board, NodeId, PartKind, Signal};
 use crate::number_text::number_text;
 use crate::random::Random;
+use crate::value::{Shape, Value};
 
 const GENERATED_CASES: usize = 20;
 const GENERATED_SEED: u64 = 1;
@@ -25,13 +26,13 @@ pub struct Level {
     pub outputs: Vec<Output>,
     fewest_parts: usize,
     task: Task,
-    cases: Vec<Vec<f64>>,
+    cases: Vec<Vec<Value>>,
     visible_cases: usize,
 }
 
 #[derive(Debug)]
 enum Task {
-    Build(PartKind),
+    Build(Vec<PartKind>),
     BackwardSide {
         part: PartKind,
         blamed_inputs: Vec<usize>,
@@ -46,8 +47,11 @@ struct Pattern {
 }
 
 impl Pattern {
-    fn answer(&self, case: &[f64]) -> f64 {
-        let weighted = self.weights.iter().zip(case);
+    fn answer(&self, case: &[Value]) -> f64 {
+        let weighted = self
+            .weights
+            .iter()
+            .zip(case.iter().flat_map(Value::numbers));
         self.start + weighted.map(|(weight, value)| weight * value).sum::<f64>()
     }
 }
@@ -56,6 +60,7 @@ impl Pattern {
 pub struct Input {
     pub name: String,
     signal: Signal,
+    shape: Shape,
     lowest: f64,
     highest: f64,
 }
@@ -217,7 +222,7 @@ impl Level {
     pub fn empty_board(&self) -> Board {
         let mut board = Board::default();
         for input in &self.inputs {
-            board.add_input(input.signal);
+            board.add_input(input.signal, input.shape);
         }
         for _ in &self.outputs {
             board.add_output();
@@ -229,9 +234,38 @@ impl Level {
         self.visible_cases
     }
 
-    pub fn values_on(&self, board: &Board, case: usize) -> BTreeMap<NodeId, f64> {
-        let values = self.cases.get(case).into_iter().flatten().copied();
+    pub fn values_on(&self, board: &Board, case: usize) -> BTreeMap<NodeId, Value> {
+        let values = self.cases.get(case).into_iter().flatten().cloned();
         board.inputs().zip(values).collect()
+    }
+
+    pub fn values_inside(
+        &self,
+        part: PartKind,
+        arriving: impl IntoIterator<Item = Option<Value>>,
+        dials: &[f64],
+    ) -> Vec<Option<Value>> {
+        let mut values: Vec<_> = arriving.into_iter().collect();
+        let mut remaining = dials.iter().copied();
+        let ingredients = self.inputs.iter().take(part.built_from().len());
+        for input in ingredients.skip(values.len()) {
+            values.push(match input.shape {
+                Shape::Number => remaining.next().map(Value::Number),
+                Shape::List(length) => Some(Value::List(remaining.by_ref().take(length).collect())),
+            });
+        }
+        values
+    }
+
+    pub fn output_among_several(&self, part: PartKind) -> Option<&str> {
+        let Task::Build(parts) = &self.task else {
+            return None;
+        };
+        if parts.len() < 2 {
+            return None;
+        }
+        let output = parts.iter().position(|built| *built == part)?;
+        Some(&self.outputs[output].name)
     }
 
     pub fn case_text(&self, case: usize) -> String {
@@ -239,24 +273,37 @@ impl Level {
         self.inputs
             .iter()
             .zip(values)
-            .map(|(input, value)| format!("{}\u{a0}{}", input.name, number_text(*value)))
+            .map(|(input, value)| {
+                format!(
+                    "{}\u{a0}{}",
+                    input.name,
+                    value.text().replace(' ', "\u{a0}")
+                )
+            })
             .collect::<Vec<_>>()
             .join(", ")
     }
 
-    pub fn comparison(&self, board: &Board, case: usize) -> Option<Comparison<'_>> {
+    pub fn comparisons(&self, board: &Board, case: usize) -> Vec<Comparison<'_>> {
         let wanted_name = match self.task {
             Task::Build(_) => "needed",
             Task::MatchPattern(_) => "answer",
-            Task::BackwardSide { .. } => return None,
+            Task::BackwardSide { .. } => return Vec::new(),
         };
-        let case = self.cases.get(case)?;
-        Some(Comparison {
-            wanted_name,
-            wanted: self.expected(0, case),
-            output: &self.outputs.first()?.name,
-            actual: self.results(board, case).next()?,
-        })
+        let Some(case) = self.cases.get(case) else {
+            return Vec::new();
+        };
+        self.outputs
+            .iter()
+            .zip(self.results(board, case))
+            .enumerate()
+            .map(|(index, (output, actual))| Comparison {
+                wanted_name,
+                wanted: self.expected(index, case),
+                output: &output.name,
+                actual,
+            })
+            .collect()
     }
 
     pub fn test(&self, board: &Board) -> Report {
@@ -289,34 +336,40 @@ impl Level {
         })
     }
 
-    fn results(&self, board: &Board, case: &[f64]) -> impl Iterator<Item = Option<f64>> {
-        let values = board.evaluate(&board.inputs().zip(case.iter().copied()).collect());
+    fn results(&self, board: &Board, case: &[Value]) -> impl Iterator<Item = Option<f64>> {
+        let values = board.evaluate(&board.inputs().zip(case.iter().cloned()).collect());
         let outputs: Vec<NodeId> = board.outputs().collect();
         outputs
             .into_iter()
-            .map(move |output| values.get(&output).copied())
+            .map(move |output| values.get(&output)?.single())
     }
 
-    fn fault(&self, board: &Board, output: usize, case: &[f64], actual: Option<f64>) -> Fault<'_> {
+    fn fault(
+        &self,
+        board: &Board,
+        output: usize,
+        case: &[Value],
+        actual: Option<f64>,
+    ) -> Fault<'_> {
         match &self.task {
             Task::BackwardSide { blamed_inputs, .. } => Fault::WrongBlame {
                 input: &self.inputs[blamed_inputs[output]].name,
             },
             Task::MatchPattern(_) => Fault::WrongGuess,
-            Task::Build(PartKind::Error) => self
+            Task::Build(parts) if parts[output] == PartKind::Error => self
                 .cancelling(board, case, actual)
                 .unwrap_or(Fault::WrongResult),
             Task::Build(_) => Fault::WrongResult,
         }
     }
 
-    fn cancelling(&self, board: &Board, case: &[f64], actual: Option<f64>) -> Option<Fault<'_>> {
-        let &[guess, answer] = case else {
+    fn cancelling(&self, board: &Board, case: &[Value], actual: Option<f64>) -> Option<Fault<'_>> {
+        let &[Value::Number(guess), Value::Number(answer)] = case else {
             return None;
         };
         let actual = actual?;
         let mirrored = self
-            .results(board, &[2.0 * answer - guess, answer])
+            .results(board, &[2.0 * answer - guess, answer].map(Value::Number))
             .next()??;
         if actual.abs() <= TOLERANCE || !agree(-actual, mirrored) {
             return None;
@@ -333,29 +386,38 @@ impl Level {
         })
     }
 
-    fn expected(&self, output: usize, case: &[f64]) -> f64 {
+    fn expected(&self, output: usize, case: &[Value]) -> f64 {
         match &self.task {
             Task::BackwardSide {
                 part,
                 blamed_inputs,
             } => self.blame_by_nudging(*part, blamed_inputs[output], case),
             Task::MatchPattern(pattern) => pattern.answer(case),
-            Task::Build(part) => part.output(case, &[]),
+            Task::Build(parts) => {
+                let part = parts[output];
+                let ingredients = &case[..part.built_from().len()];
+                let (inputs, dials) = ingredients.split_at(part.input_count());
+                let dials: Vec<f64> = dials.iter().flat_map(Value::numbers).copied().collect();
+                part.output(inputs, &dials).numbers()[0]
+            }
         }
     }
 
-    fn blame_by_nudging(&self, part: PartKind, nudged_input: usize, case: &[f64]) -> f64 {
+    fn blame_by_nudging(&self, part: PartKind, nudged_input: usize, case: &[Value]) -> f64 {
         let error_after = |nudge: f64| {
             let mut forward = Vec::new();
             let mut incoming_blame = 0.0;
             for (index, (input, value)) in self.inputs.iter().zip(case).enumerate() {
+                let number = value.numbers()[0];
                 match input.signal {
-                    Signal::Forward if index == nudged_input => forward.push(value + nudge),
-                    Signal::Forward => forward.push(*value),
-                    Signal::Blame => incoming_blame = *value,
+                    Signal::Forward if index == nudged_input => {
+                        forward.push(Value::Number(number + nudge));
+                    }
+                    Signal::Forward => forward.push(Value::Number(number)),
+                    Signal::Blame => incoming_blame = number,
                 }
             }
-            part.output(&forward, &[]) * incoming_blame
+            part.output(&forward, &[]).numbers()[0] * incoming_blame
         };
         (error_after(NUDGE) - error_after(-NUDGE)) / (2.0 * NUDGE)
     }
@@ -396,10 +458,10 @@ struct LevelFile {
     parts: Vec<String>,
     unlocks: Vec<String>,
     fewest_parts: usize,
-    builds: Option<String>,
+    builds: Option<Vec<String>>,
     backward_side_of: Option<String>,
     pattern: Option<PatternEntry>,
-    cases: Vec<BTreeMap<String, f64>>,
+    cases: Vec<BTreeMap<String, Value>>,
     inputs: Vec<InputEntry>,
     outputs: Vec<OutputEntry>,
 }
@@ -409,6 +471,7 @@ struct LevelFile {
 struct InputEntry {
     name: String,
     signal: SignalName,
+    length: Option<usize>,
     lowest: f64,
     highest: f64,
 }
@@ -450,7 +513,7 @@ impl LevelFile {
         let names = inputs.iter().map(|input| &input.name);
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
         let task = match (&self.builds, &self.backward_side_of, &self.pattern) {
-            (Some(part), None, None) => build(part_named(part)?, &inputs, &outputs)?,
+            (Some(parts), None, None) => build(parts_named(parts)?, &inputs, &outputs)?,
             (None, Some(part), None) => backward_side(part_named(part)?, &inputs, &outputs)?,
             (None, None, Some(pattern)) => Task::MatchPattern(pattern.read(&inputs, &outputs)?),
             _ => {
@@ -503,8 +566,12 @@ impl InputEntry {
                 "“{name}” needs a lowest value below its highest value"
             ));
         }
+        if self.length == Some(0) {
+            return Err(format!("“{name}” needs a length of at least 1"));
+        }
         Ok(Input {
             name,
+            shape: self.length.map_or(Shape::Number, Shape::List),
             signal: match self.signal {
                 SignalName::Forward => Signal::Forward,
                 SignalName::Blame => Signal::Blame,
@@ -534,28 +601,49 @@ impl OutputEntry {
 
 impl PatternEntry {
     fn read(&self, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Pattern, String> {
+        if outputs.len() != 1 {
+            return Err("a pattern needs exactly one output".to_owned());
+        }
         check_forward_only("a pattern", inputs, outputs)?;
+        refuse_lists("a pattern", inputs)?;
         if !self.start.is_finite() {
             return Err("the pattern needs an ordinary number for its start".to_owned());
         }
+        let weights = self
+            .weights
+            .iter()
+            .map(|(name, weight)| (name.clone(), Value::Number(*weight)))
+            .collect();
         Ok(Pattern {
-            weights: input_values(&self.weights, inputs)
-                .map_err(|problem| format!("the pattern {problem}"))?,
+            weights: input_values(&weights, inputs)
+                .map_err(|problem| format!("the pattern {problem}"))?
+                .iter()
+                .flat_map(Value::numbers)
+                .copied()
+                .collect(),
             start: self.start,
         })
     }
 }
 
 fn check_forward_only(what: &str, inputs: &[Input], outputs: &[OutputEntry]) -> Result<(), String> {
-    if !matches!(outputs, [output] if output.blame_for.is_none()) {
-        return Err(format!(
-            "{what} needs exactly one output, without a blame_for"
-        ));
+    if outputs.iter().any(|output| output.blame_for.is_some()) {
+        return Err(format!("{what} needs outputs without a blame_for"));
     }
     if inputs.iter().any(|input| input.signal == Signal::Blame) {
         return Err(format!("{what} can only use forward inputs"));
     }
     Ok(())
+}
+
+fn refuse_lists(what: &str, inputs: &[Input]) -> Result<(), String> {
+    match inputs.iter().find(|input| input.shape != Shape::Number) {
+        Some(input) => Err(format!(
+            "{what} can only use single numbers, but “{}” is a list",
+            input.name
+        )),
+        None => Ok(()),
+    }
 }
 
 fn refuse_dials(kind: PartKind) -> Result<(), String> {
@@ -568,22 +656,59 @@ fn refuse_dials(kind: PartKind) -> Result<(), String> {
     ))
 }
 
-fn build(part: PartKind, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Task, String> {
-    refuse_dials(part)?;
+fn build(parts: Vec<PartKind>, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Task, String> {
     check_forward_only("building a part", inputs, outputs)?;
-    let needed = part.input_names();
-    if !inputs
-        .iter()
+    if parts.len() != outputs.len() {
+        return Err(format!(
+            "builds needs one part for each output, not {} for {}",
+            parts.len(),
+            outputs.len()
+        ));
+    }
+    for part in &parts {
+        check_ingredients(*part, inputs)?;
+    }
+    let used = parts.iter().map(|part| part.built_from().len()).max();
+    if let Some(unused) = inputs.get(used.unwrap_or_default()) {
+        return Err(format!("no part here is built from “{}”", unused.name));
+    }
+    Ok(Task::Build(parts))
+}
+
+fn check_ingredients(part: PartKind, inputs: &[Input]) -> Result<(), String> {
+    let name = part.name();
+    let needed = part.built_from();
+    if needed.is_empty() {
+        return Err(format!("“{name}” is not a part a level can ask for"));
+    }
+    let given = inputs.iter().take(needed.len());
+    if !given
         .map(|input| input.name.as_str())
         .eq(needed.iter().copied())
     {
         return Err(format!(
-            "“{}” needs these inputs in this order: {}",
-            part.name(),
+            "“{name}” needs these inputs in this order: {}",
             needed.join(", ")
         ));
     }
-    Ok(Task::Build(part))
+    let (arriving, dials) = inputs[..needed.len()].split_at(part.input_count());
+    let shapes: Vec<_> = arriving.iter().map(|input| Some(input.shape)).collect();
+    part.output_shape(&shapes)
+        .map_err(|conflict| conflict.to_string())?;
+    let dial_count: usize = dials
+        .iter()
+        .map(|input| match input.shape {
+            Shape::Number => 1,
+            Shape::List(length) => length,
+        })
+        .sum();
+    if dial_count != part.dial_count() {
+        return Err(format!(
+            "“{name}” has {} dials, but these inputs give it {dial_count}",
+            part.dial_count()
+        ));
+    }
+    Ok(())
 }
 
 fn backward_side(
@@ -596,6 +721,7 @@ fn backward_side(
         .map(|output| output.blamed_input(inputs))
         .collect::<Result<_, _>>()?;
     refuse_dials(part)?;
+    refuse_lists("a backward side", inputs)?;
     check_signals(part, inputs)?;
     Ok(Task::BackwardSide {
         part,
@@ -634,7 +760,7 @@ fn check_signals(kind: PartKind, inputs: &[Input]) -> Result<(), String> {
     ))
 }
 
-fn input_values(values: &BTreeMap<String, f64>, inputs: &[Input]) -> Result<Vec<f64>, String> {
+fn input_values(values: &BTreeMap<String, Value>, inputs: &[Input]) -> Result<Vec<Value>, String> {
     if let Some(name) = values
         .keys()
         .find(|name| !inputs.iter().any(|input| input.name == **name))
@@ -643,27 +769,44 @@ fn input_values(values: &BTreeMap<String, f64>, inputs: &[Input]) -> Result<Vec<
     }
     inputs
         .iter()
-        .map(|input| match values.get(&input.name) {
-            Some(value) if value.is_finite() => Ok(*value),
-            Some(_) => Err(format!("needs an ordinary number for “{}”", input.name)),
-            None => Err(format!("has no value for “{}”", input.name)),
+        .map(|input| {
+            let (name, needed) = (&input.name, input.shape);
+            let Some(value) = values.get(name) else {
+                return Err(format!("has no value for “{name}”"));
+            };
+            let given = value.shape();
+            if given != needed {
+                return Err(format!("needs {needed} for “{name}”, not {given}"));
+            }
+            if !value.numbers().iter().all(|number| number.is_finite()) {
+                return Err(format!("needs ordinary numbers for “{name}”"));
+            }
+            Ok(value.clone())
         })
         .collect()
 }
 
-fn generated_cases(inputs: &[Input]) -> Vec<Vec<f64>> {
+fn generated_cases(inputs: &[Input]) -> Vec<Vec<Value>> {
     let mut random = Random::from_seed(GENERATED_SEED);
     (0..GENERATED_CASES)
         .map(|_| {
             inputs
                 .iter()
-                .map(|input| {
-                    let value = random.between(input.lowest, input.highest);
-                    (value * GENERATED_STEPS_PER_UNIT).round() / GENERATED_STEPS_PER_UNIT
-                })
+                .map(|input| generated_value(input, &mut random))
                 .collect()
         })
         .collect()
+}
+
+fn generated_value(input: &Input, random: &mut Random) -> Value {
+    let mut number = || {
+        let value = random.between(input.lowest, input.highest);
+        (value * GENERATED_STEPS_PER_UNIT).round() / GENERATED_STEPS_PER_UNIT
+    };
+    match input.shape {
+        Shape::Number => Value::Number(number()),
+        Shape::List(length) => Value::List((0..length).map(|_| number()).collect()),
+    }
 }
 
 #[cfg(test)]
@@ -677,6 +820,7 @@ mod tests {
     const HOW_WRONG: &str = include_str!("../../../game/levels/1-03.toml");
     const THE_WHOLE_PILE: &str = include_str!("../../../game/levels/1-04.toml");
     const MORE_CLUES: &str = include_str!("../../../game/levels/1-05.toml");
+    const BUNDLES: &str = include_str!("../../../game/levels/1-06.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -819,8 +963,9 @@ mod tests {
     fn nudging_matches_the_product_rule_on_every_case() {
         let level = blame_the_inputs();
         for case in &level.cases {
-            assert!(agree(case[B] * case[BLAME], level.expected(0, case)));
-            assert!(agree(case[A] * case[BLAME], level.expected(1, case)));
+            let number = |index: usize| case[index].single().unwrap();
+            assert!(agree(number(B) * number(BLAME), level.expected(0, case)));
+            assert!(agree(number(A) * number(BLAME), level.expected(1, case)));
         }
     }
 
@@ -866,7 +1011,7 @@ mod tests {
             (
                 "{ a = 4, b",
                 "{ a = nan, b",
-                "case 2 needs an ordinary number",
+                "case 2 needs ordinary numbers",
             ),
         ];
         for (sound, broken, problem) in breakages {
@@ -925,7 +1070,9 @@ mod tests {
     fn guesses_are_compared_with_answers_only_where_the_answers_are_no_secret() {
         let level = Level::parse("1-01.toml", ONE_DIAL).unwrap();
         let compare = |board: &Board, case| {
-            let comparison = level.comparison(board, case).unwrap();
+            let [comparison] = &level.comparisons(board, case)[..] else {
+                panic!("one output makes one comparison");
+            };
             (comparison.wanted, comparison.actual)
         };
         assert_eq!(compare(&level.empty_board(), 0), (5.0, None));
@@ -935,7 +1082,7 @@ mod tests {
         assert_eq!(compare(&board, 1), (10.0, Some(12.0)));
 
         let secret = blame_the_inputs();
-        assert_eq!(secret.comparison(&secret.empty_board(), 0), None);
+        assert_eq!(secret.comparisons(&secret.empty_board(), 0), []);
     }
 
     #[test]
@@ -951,7 +1098,7 @@ mod tests {
             (
                 "name = \"guess\"",
                 "name = \"guess\"\nblame_for = \"seconds\"",
-                "exactly one output",
+                "outputs without a blame_for",
             ),
             (
                 "[pattern]\nweights = { seconds = 2.5 }\nstart = 0\n",
@@ -1032,13 +1179,13 @@ mod tests {
             "Case 1: the error should be 9, but yours is 7. That is 2 too low."
         );
         assert_eq!(
-            level.comparison(&board, 0),
-            Some(Comparison {
+            level.comparisons(&board, 0),
+            [Comparison {
                 wanted_name: "needed",
                 wanted: 9.0,
                 output: "error",
                 actual: Some(7.0),
-            })
+            }]
         );
     }
 
@@ -1097,19 +1244,24 @@ mod tests {
     fn a_malformed_part_to_build_is_explained() {
         let breakages = [
             (
-                "builds = \"error\"",
-                "builds = \"dial\"",
-                "“dial” has dials",
+                "builds = [\"error\"]",
+                "builds = [\"dial\"]",
+                "“dial” is not a part a level can ask for",
             ),
             (
-                "builds = \"error\"",
-                "builds = \"average_error\"",
+                "builds = [\"error\"]",
+                "builds = [\"average_error\"]",
                 "in this order: guess A, answer A,",
             ),
             (
                 "name = \"error\"",
                 "name = \"error\"\nblame_for = \"guess\"",
-                "exactly one output",
+                "outputs without a blame_for",
+            ),
+            (
+                "builds = [\"error\"]",
+                "builds = [\"error\", \"error\"]",
+                "one part for each output, not 2 for 1",
             ),
         ];
         for (sound, broken, problem) in breakages {
@@ -1118,6 +1270,125 @@ mod tests {
             let message = Level::parse("1-03.toml", &text).unwrap_err().to_string();
             assert!(message.contains(problem), "{message}");
         }
+    }
+
+    struct Bundles {
+        level: Level,
+        board: Board,
+        products: NodeId,
+        total: NodeId,
+        neuron: NodeId,
+    }
+
+    fn bundles() -> Bundles {
+        let level = Level::parse("1-06.toml", BUNDLES).unwrap();
+        let mut board = level.empty_board();
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let products = combine(&mut board, PartKind::Multiply, [inputs[0], inputs[1]]);
+        let total = board.add_part(PartKind::Total);
+        let slot = Socket {
+            node: total,
+            slot: 0,
+        };
+        board.connect(products, slot).unwrap();
+        let neuron = combine(&mut board, PartKind::Add, [total, inputs[2]]);
+        deliver(&mut board, total, 0);
+        deliver(&mut board, neuron, 1);
+        Bundles {
+            level,
+            board,
+            products,
+            total,
+            neuron,
+        }
+    }
+
+    #[test]
+    fn dot_and_neuron_are_built_on_one_board() {
+        let Bundles {
+            level,
+            mut board,
+            products,
+            total,
+            neuron,
+        } = bundles();
+        let report = level.test(&board);
+        assert_eq!(report.missed, []);
+        assert!(report.message.contains("fewest parts possible: 3"));
+        assert_eq!(
+            level.case_text(1),
+            "clues\u{a0}[0,\u{a0}1,\u{a0}0], dials\u{a0}[5,\u{a0}3,\u{a0}7], start\u{a0}0"
+        );
+        let values = board.evaluate(&level.values_on(&board, 0));
+        assert_eq!(values[&products], Value::List(vec![6.0, 7.0, -2.0]));
+        assert_eq!(values[&neuron], Value::Number(13.0));
+
+        deliver(&mut board, total, 1);
+        assert_eq!(
+            level.test(&board).message,
+            "Case 1: the neuron should be 13, but yours is 11. That is 2 too low."
+        );
+    }
+
+    #[test]
+    fn fast_dot_and_neuron_match_the_wired_versions_on_every_case() {
+        let Bundles { level, board, .. } = bundles();
+        for case in &level.cases {
+            let mut fast = level.empty_board();
+            let inputs: Vec<NodeId> = fast.inputs().collect();
+            let dot = combine(&mut fast, PartKind::Dot, [inputs[0], inputs[1]]);
+            let neuron = fast.add_part(PartKind::Neuron);
+            let clues = Socket {
+                node: neuron,
+                slot: 0,
+            };
+            fast.connect(inputs[0], clues).unwrap();
+            let settings = case[1].numbers().iter().chain(case[2].numbers());
+            for (dial, setting) in settings.enumerate() {
+                fast.turn_dial(neuron, dial, *setting);
+            }
+            deliver(&mut fast, dot, 0);
+            deliver(&mut fast, neuron, 1);
+            for (fast, wired) in level.results(&fast, case).zip(level.results(&board, case)) {
+                assert!(agree(wired.unwrap(), fast.unwrap()));
+            }
+        }
+    }
+
+    #[test]
+    fn a_malformed_list_is_explained() {
+        let breakages = [
+            (
+                "[4, 10, 5]",
+                "[4, 10]",
+                "case 1 needs a list of 3 for “clues”, not a list of 2",
+            ),
+            ("[4, 10, 5]", "4", "not a single number"),
+            ("[4, 10, 5]", "\"4\"", "a number or a list of numbers"),
+            ("[4, 10, 5]", "[4, nan, 5]", "ordinary numbers for “clues”"),
+            (
+                "length = 3",
+                "length = 0",
+                "“clues” needs a length of at least 1",
+            ),
+            ("length = 3", "length = 2", "a list of 2 and a list of 3"),
+            (
+                "\"dot\", \"neuron\"]\nunlocks",
+                "\"dot\", \"dot\"]\nunlocks",
+                "built from “start”",
+            ),
+        ];
+        for (sound, broken, problem) in breakages {
+            assert!(BUNDLES.contains(sound), "{sound}");
+            let text = BUNDLES.replacen(sound, broken, 1);
+            let message = Level::parse("1-06.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+        let too_long = BUNDLES.replace("length = 3", "length = 4");
+        let message = Level::parse("1-06.toml", &too_long)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("Neuron takes a list of 3"), "{message}");
     }
 
     #[test]
