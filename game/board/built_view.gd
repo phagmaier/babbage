@@ -4,10 +4,13 @@ extends PartView
 signal opening_requested(part: BuiltView)
 
 const NAMED_WIDTH := 208.0
-const DIALS_WIDTH := 252.0
+const WIDE_WIDTH := 252.0
 const BUILT_TITLE_LEFT := 14.0
 const ROWS_TOP := 36.0
 const NAMED_ROW := 34.0
+const OUTPUT_ROW := 50.0
+const OUTPUT_NAME_RISE := 12.0
+const OUTPUT_VALUE_DROP := 10.0
 const DIAL_ROW := 44.0
 const ROWS_BOTTOM := 6.0
 const DIAL_LEFT := 22.0
@@ -20,21 +23,22 @@ const OPEN_RIGHT_GAP := 84.0
 var open_button := Button.new()
 
 
-static func create_built(
-	id: int,
-	part_title: String,
-	input_count: int,
-	input_names: PackedStringArray,
-	dial_count: int,
-	dial_names: PackedStringArray
-) -> BuiltView:
+static func create_built(board: Board, id: int) -> BuiltView:
 	var view := BuiltView.new()
+	var input_count := board.input_count(id)
+	var input_names := board.input_names(id)
+	var dial_count := board.dial_count(id)
+	var dial_names := board.dial_names(id)
+	view.output_names = board.output_names(id)
 	var names_inputs := dial_count == 0 or (input_count > 1 and not input_names.is_empty())
-	var slots_height := input_count * NAMED_ROW if names_inputs else dial_count * DIAL_ROW
+	var slots_height := maxf(
+		input_count * NAMED_ROW if names_inputs else dial_count * DIAL_ROW,
+		view.output_names.size() * OUTPUT_ROW
+	)
 	var dials_top := ROWS_TOP + slots_height if names_inputs else ROWS_TOP
 	var dials_bottom := dials_top + dial_count * DIAL_ROW
-	var extent := Vector2(DIALS_WIDTH if dial_count else NAMED_WIDTH, dials_bottom + ROWS_BOTTOM)
-	view.prepare_part(id, part_title, extent)
+	var width := WIDE_WIDTH if dial_count or view.output_names else NAMED_WIDTH
+	view.prepare_part(id, board.title_of(id), Vector2(width, dials_bottom + ROWS_BOTTOM))
 	view.title_label.position = Vector2(BUILT_TITLE_LEFT, 8)
 	for dial in dial_count:
 		var middle := dials_top + (dial + 0.5) * DIAL_ROW
@@ -47,12 +51,34 @@ static func create_built(
 		if names_inputs:
 			view.add_name(input_names[slot], TITLE_LEFT, middle)
 		view.add_slot(slot, middle, input_names)
-	var center := ROWS_TOP + slots_height / 2
-	view.place_value(center)
-	view.add_output_port(Vector2(extent.x - PORT_OVERHANG, center - PORT_OVERHANG))
+	if view.output_names:
+		for slot in view.output_names.size():
+			view.add_named_output(
+				slot, ROWS_TOP + (slot + 0.5) * slots_height / view.output_names.size()
+			)
+	else:
+		view.add_only_output(ROWS_TOP + slots_height / 2)
 	view.add_open_button()
 	view.add_remove_button()
 	return view
+
+
+func add_only_output(middle: float) -> void:
+	place_value(value_labels[0], middle)
+	add_output_port(title, Vector2(size.x - PORT_OVERHANG, middle - PORT_OVERHANG))
+
+
+func add_named_output(slot: int, middle: float) -> void:
+	if slot == value_labels.size():
+		add_value_label()
+	var label := add_name(output_names[slot], 0, middle - OUTPUT_NAME_RISE)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label.size.x = size.x - VALUE_RIGHT_GAP
+	place_value(value_labels[slot], middle + OUTPUT_VALUE_DROP)
+	add_output_port(
+		"%s of %s" % [output_names[slot], title],
+		Vector2(size.x - PORT_OVERHANG, middle - PORT_OVERHANG)
+	)
 
 
 func add_slot(slot: int, middle: float, input_names: PackedStringArray) -> void:
@@ -62,7 +88,7 @@ func add_slot(slot: int, middle: float, input_names: PackedStringArray) -> void:
 	)
 
 
-func add_name(text: String, left: float, middle: float) -> void:
+func add_name(text: String, left: float, middle: float) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.theme_type_variation = GameTheme.NODE_TITLE
@@ -70,13 +96,14 @@ func add_name(text: String, left: float, middle: float) -> void:
 	label.size = Vector2(size.x, NAMED_ROW)
 	label.position = Vector2(left, middle - NAMED_ROW / 2)
 	add_child(label)
+	return label
 
 
-func place_value(middle: float) -> void:
-	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	value_label.size = VALUE_EXTENT
-	value_label.position = Vector2(
+func place_value(label: Label, middle: float) -> void:
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.size = VALUE_EXTENT
+	label.position = Vector2(
 		size.x - VALUE_RIGHT_GAP - VALUE_EXTENT.x, middle - VALUE_EXTENT.y / 2
 	)
 

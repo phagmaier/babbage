@@ -1,0 +1,48 @@
+title = "Pass it on"
+story = [
+  "A nudge finds the slope for one dial. With many dials, Babbage would have to run the whole machine again for each of them, at every step. There is a faster way: start at the error and work backward through the machine, one part at a time.",
+  "What travels backward is called blame. It is the slope again, but for any value in the machine, not only a dial: how much the error changes when that value goes up by 1. Below 0, raising the value makes the error smaller.",
+  "Blame is orange and moves as diamonds, so you can tell it from the teal values that move forward. Here, an Add part takes a and b and sends out a + b. The incoming blame is the blame for that sum.",
+]
+goal = "Pass the blame on. Work out the blame for a and the blame for b: how much the error changes when each one goes up by 1."
+hints = [
+  "Imagine a going up by 1. How far does a + b move? Does it matter what b is?",
+  "When a goes up by 1, the sum goes up by 1 too, whatever a and b are. The incoming blame already says how much the error changes when the sum goes up by 1.",
+  "In case 1 the sum is 3 + 5 = 8 and the incoming blame is 2. Raise a to 4 and the sum is 9, which is 1 more, so the error changes by 2. The blame for a is 2, and b works the same way. Wire the incoming blame straight to “blame for a”, then take a second wire from it to “blame for b”. You don’t need any parts.",
+]
+parts = []
+fewest_parts = 0
+backward_side_of = "add"
+unlocks = ["add_backward"]
+
+cases = [
+  { a = 3, b = 5, "incoming blame" = 2 },
+  { a = 4, b = -2, "incoming blame" = -1.5 },
+  { a = 0, b = 6, "incoming blame" = 0.5 },
+]
+
+[[inputs]]
+name = "a"
+signal = "forward"
+lowest = -9
+highest = 9
+
+[[inputs]]
+name = "b"
+signal = "forward"
+lowest = -9
+highest = 9
+
+[[inputs]]
+name = "incoming blame"
+signal = "blame"
+lowest = -4
+highest = 4
+
+[[outputs]]
+name = "blame for a"
+blame_for = "a"
+
+[[outputs]]
+name = "blame for b"
+blame_for = "b"

@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use crate::board::{Board, NodeId, PartKind, Socket};
+use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::save_file::{Opened, Progress, SaveFile};
@@ -213,7 +213,7 @@ impl Campaign {
     pub fn look_inside(
         &self,
         board: &Board,
-        values: &BTreeMap<NodeId, Value>,
+        values: &BTreeMap<Outlet, Value>,
         part: NodeId,
     ) -> Result<Inside, String> {
         let nothing = || "There is no wiring to show inside this part.".to_owned();
@@ -443,10 +443,11 @@ mod tests {
     }
 
     fn open_in(folder: &TempDir) -> Campaign {
-        let unlocks = |part| LEVEL.replace("unlocks = []", &format!("unlocks = [\"{part}\"]"));
-        let only_add = LEVEL.replace("\"multiply\", \"add\"", "\"add\"");
+        let unlocks = |part| LEVEL.replace("\"multiply_backward\"", &format!("\"{part}\""));
+        let nothing = LEVEL.replace("\"multiply_backward\"", "");
+        let only_add = nothing.replace("\"multiply\", \"add\"", "\"add\"");
         let files = [
-            ("1-10.toml", LEVEL.to_owned()),
+            ("1-10.toml", nothing),
             ("1-02.toml", only_add),
             ("1-01.toml", unlocks("multiply")),
         ];
@@ -464,7 +465,7 @@ mod tests {
         let values = board.evaluate(&inputs);
         board
             .outputs()
-            .map(|output| values.get(&output)?.single())
+            .map(|output| values.get(&output.into())?.single())
             .collect()
     }
 
@@ -594,6 +595,107 @@ mod tests {
         assert_eq!(places, [(40.0, 50.0)]);
     }
 
+    fn open_the_game(folder: &TempDir) -> Campaign {
+        let files = level_files_in_the_game();
+        let texts = files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str()));
+        Campaign::open(folder.path().join("progress.toml"), texts)
+    }
+
+    fn index_of(campaign: &Campaign, id: &str) -> usize {
+        let mut stages = campaign.stages.iter();
+        stages.position(|stage| stage.id == id).unwrap()
+    }
+
+    #[test]
+    fn a_save_from_before_parts_had_several_outputs_opens_with_nothing_cleared() {
+        let folder = TempDir::new().unwrap();
+        let old_save = include_str!("../fixtures/save-before-several-outputs.toml");
+        fs::write(folder.path().join("progress.toml"), old_save).unwrap();
+        let mut campaign = open_the_game(&folder);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(
+            campaign.toolbox(),
+            [PartKind::Error, PartKind::MultiplyBackward]
+        );
+        for (id, parts, wires) in [("1-03", 4, 7), ("2-04", 2, 6)] {
+            let index = index_of(&campaign, id);
+            assert!(campaign.is_solved(index));
+            let (board, places) = campaign.board(index);
+            assert_eq!((board.part_count(), board.wires().count()), (parts, wires));
+            assert_eq!(places.len(), parts);
+            assert_eq!(campaign.level(index).unwrap().test(&board).missed, []);
+            campaign.keep_board(index, &board, &places);
+        }
+        let saved = fs::read_to_string(folder.path().join("progress.toml")).unwrap();
+        assert_eq!(saved, old_save);
+    }
+
+    #[test]
+    fn wires_from_a_second_output_survive_a_restart() {
+        let mut player = Player::new();
+        let mut board = player.campaign.board(FIRST).0;
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let outputs: Vec<NodeId> = board.outputs().collect();
+        let node = board.add_part(PartKind::MultiplyBackward);
+        for (slot, source) in inputs.into_iter().enumerate() {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        for (slot, output) in outputs.into_iter().enumerate() {
+            let socket = Socket {
+                node: output,
+                slot: 0,
+            };
+            board.connect(Outlet { node, slot }, socket).unwrap();
+        }
+        player.campaign.keep_board(FIRST, &board, &[(40.0, 50.0)]);
+        let sound = player.save_text();
+        player.restart();
+        assert_eq!(player.campaign.notice, None);
+        assert_eq!(
+            values(&player.campaign.board(FIRST).0),
+            [Some(10.0), Some(6.0)]
+        );
+
+        player.overwrite_save(sound.replacen("from_output = 1", "from_output = 2", 1));
+        player.restart();
+        assert!(player.campaign.notice.is_some());
+        assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
+    }
+
+    #[test]
+    fn a_backward_part_opens_to_the_wiring_that_built_it() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_the_game(&folder);
+        let index = index_of(&campaign, "2-03");
+        let mut board = campaign.board(index).0;
+        let blame = board.inputs().nth(2).unwrap();
+        for node in board.outputs().collect::<Vec<_>>() {
+            board.connect(blame, Socket { node, slot: 0 }).unwrap();
+        }
+        let report = campaign.test(index, &board, &[]).unwrap();
+        assert!(
+            report
+                .message
+                .ends_with("Add, backward is now in your toolbox.")
+        );
+
+        let node = board.add_part(PartKind::AddBackward);
+        board.connect(blame, Socket { node, slot: 0 }).unwrap();
+        let values = board.evaluate(&BTreeMap::from([(blame, Value::Number(-1.5))]));
+        let inside = campaign.look_inside(&board, &values, node).unwrap();
+        assert!(inside.caption.starts_with("Your wiring from 2.3,"));
+        assert_eq!(
+            inside.inputs,
+            BTreeMap::from([(blame, Value::Number(-1.5))])
+        );
+        let shown = inside.board.evaluate(&inside.inputs);
+        for output in inside.board.outputs() {
+            assert_eq!(shown.get(&output.into()), Some(&Value::Number(-1.5)));
+        }
+    }
+
     #[test]
     fn dial_settings_survive_a_restart() {
         let mut player = Player::new();
@@ -705,11 +807,11 @@ mod tests {
         assert_eq!(kinds(&inside.board), kinds(&solved));
         let output = inside.board.outputs().next().unwrap();
         let values = inside.board.evaluate(&inside.inputs);
-        assert_eq!(values.get(&output), Some(&Value::Number(25.0)));
+        assert_eq!(values.get(&output.into()), Some(&Value::Number(25.0)));
 
         let half_wired = reuse.look_inside(PartKind::Error, &[2.0]).unwrap();
         let values = half_wired.board.evaluate(&half_wired.inputs);
-        assert_eq!(values.get(&output), None);
+        assert_eq!(values.get(&output.into()), None);
     }
 
     #[test]
@@ -757,7 +859,9 @@ mod tests {
         let results = |part| {
             let inside = campaign.look_inside(&later, &values, part).unwrap();
             let shown = inside.board.evaluate(&inside.inputs);
-            let numbers = outputs.iter().map(|output| shown.get(output).cloned());
+            let numbers = outputs
+                .iter()
+                .map(|output| shown.get(&(*output).into()).cloned());
             (inside.caption, numbers.collect::<Vec<_>>())
         };
         let (caption, numbers) = results(neuron);
@@ -766,7 +870,7 @@ mod tests {
             numbers,
             [Some(Value::Number(5.0)), Some(Value::Number(9.0))]
         );
-        assert_eq!(numbers[1], values.get(&neuron).cloned());
+        assert_eq!(numbers[1], values.get(&neuron.into()).cloned());
         let (caption, numbers) = results(dot);
         assert!(caption.ends_with("It ends at “dot”."));
         assert_eq!(numbers, [Some(Value::Number(35.0)), None]);

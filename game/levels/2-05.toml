@@ -1,0 +1,39 @@
+title = "Where blame begins"
+story = [
+  "Add and Multiply pass on the blame they get. The first blame has to come from somewhere, and that is the Error part. It takes the guess and the answer and sends out their difference multiplied by itself.",
+  "Nothing comes after the error, so there is no incoming blame here. You only have the guess and the answer. The answer is given and the machine can’t change it, so only the guess needs blame.",
+  "Careful: this error is a curve, and it gets steeper further from the bottom. In case 1 the guess is 8 and the answer is 5, so the error is 9. Nudge the guess up by 0.1 and the error is 9.61. That is 0.61 more, or 6.1 for every 1. The smaller the nudge, the closer this gets to 6. So the blame is 6: how steep the curve is right where the guess is.",
+]
+goal = "Work out the blame for the guess, using only the guess and the answer."
+hints = [
+  "When the guess is 3 too high, the blame is 6. When it is 3 too low, the blame is −6. When it is exactly right, the blame is 0. How do you get from the miss to the blame?",
+  "Call guess − answer the miss. The error is miss × miss. A tiny nudge raises both of them, and each one adds the nudge times the miss. Together they add 2 × miss for every 1 the guess goes up.",
+  "In case 1 the miss is 8 − 5 = 3, so the blame is 2 × 3 = 6. Wire the answer and a Dial set to −1 into a Multiply, and Add its result to the guess to get the miss. Then Multiply the miss by a Dial set to 2, and wire that to “blame for guess”.",
+]
+parts = []
+fewest_parts = 1
+backward_side_of = "error"
+unlocks = ["error_backward"]
+
+cases = [
+  { guess = 8, answer = 5 },
+  { guess = 1, answer = 4 },
+  { guess = 6, answer = 6 },
+  { guess = -2.5, answer = 3 },
+]
+
+[[inputs]]
+name = "guess"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[inputs]]
+name = "answer"
+signal = "forward"
+lowest = -10
+highest = 10
+
+[[outputs]]
+name = "blame for guess"
+blame_for = "guess"

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::iter::repeat;
 
 use crate::value::{Shape, Value};
 
@@ -7,6 +8,7 @@ pub const DIAL_LIMIT: f64 = 10.0;
 const DIAL_STEPS_PER_UNIT: f64 = 100.0;
 const NEURON_CLUES: usize = 3;
 pub const NUDGE: f64 = 0.1;
+pub const INCOMING_BLAME: &str = "incoming blame";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
@@ -15,6 +17,18 @@ pub struct NodeId(pub u32);
 pub struct Socket {
     pub node: NodeId,
     pub slot: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Outlet {
+    pub node: NodeId,
+    pub slot: usize,
+}
+
+impl From<NodeId> for Outlet {
+    fn from(node: NodeId) -> Self {
+        Self { node, slot: 0 }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,10 +50,13 @@ pub enum PartKind {
     Neuron,
     Nudge,
     Step,
+    AddBackward,
+    MultiplyBackward,
+    ErrorBackward,
 }
 
 impl PartKind {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 14] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -51,6 +68,9 @@ impl PartKind {
         Self::Neuron,
         Self::Nudge,
         Self::Step,
+        Self::AddBackward,
+        Self::MultiplyBackward,
+        Self::ErrorBackward,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -70,6 +90,9 @@ impl PartKind {
             Self::Neuron => "neuron",
             Self::Nudge => "nudge",
             Self::Step => "step",
+            Self::AddBackward => "add_backward",
+            Self::MultiplyBackward => "multiply_backward",
+            Self::ErrorBackward => "error_backward",
         }
     }
 
@@ -86,14 +109,35 @@ impl PartKind {
             Self::Neuron => "Neuron",
             Self::Nudge => "Nudge",
             Self::Step => "Step",
+            Self::AddBackward => "Add, backward",
+            Self::MultiplyBackward => "Multiply, backward",
+            Self::ErrorBackward => "Error, backward",
         }
+    }
+
+    pub fn backward_side(self) -> Option<Self> {
+        match self {
+            Self::Add => Some(Self::AddBackward),
+            Self::Multiply => Some(Self::MultiplyBackward),
+            Self::Error => Some(Self::ErrorBackward),
+            _ => None,
+        }
+    }
+
+    fn sends_blame(self) -> bool {
+        matches!(
+            self,
+            Self::AddBackward | Self::MultiplyBackward | Self::ErrorBackward
+        )
     }
 
     fn needs(self) -> &'static [Need] {
         match self {
             Self::Dial => &[],
+            Self::AddBackward => &[Need::Anything],
             Self::Multiply | Self::Add => &[Need::Anything; 2],
-            Self::Error | Self::Nudge | Self::Step => &[Need::Number; 2],
+            Self::MultiplyBackward => &[Need::Anything; 3],
+            Self::Error | Self::Nudge | Self::Step | Self::ErrorBackward => &[Need::Number; 2],
             Self::SeveralDials => &[Need::Number; 3],
             Self::AverageError => &[Need::Number; 4],
             Self::Total => &[Need::AnyList],
@@ -108,14 +152,28 @@ impl PartKind {
 
     pub fn input_names(self) -> &'static [&'static str] {
         match self {
-            Self::Error => &["guess", "answer"],
+            Self::Error | Self::ErrorBackward => &["guess", "answer"],
             Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
             Self::Dot => &["list A", "list B"],
             Self::Neuron => &["clues"],
             Self::Nudge => &["error", "nudged error"],
             Self::Step => &["setting", "slope"],
+            Self::AddBackward => &[INCOMING_BLAME],
+            Self::MultiplyBackward => &["a", "b", INCOMING_BLAME],
             Self::Dial | Self::Multiply | Self::Add | Self::SeveralDials | Self::Total => &[],
         }
+    }
+
+    pub fn output_names(self) -> &'static [&'static str] {
+        match self {
+            Self::AddBackward | Self::MultiplyBackward => &["blame for a", "blame for b"],
+            Self::ErrorBackward => &["blame for guess"],
+            _ => &[],
+        }
+    }
+
+    pub fn output_count(self) -> usize {
+        self.output_names().len().max(1)
     }
 
     pub fn dial_count(self) -> usize {
@@ -129,7 +187,10 @@ impl PartKind {
             | Self::AverageError
             | Self::Total
             | Self::Dot
-            | Self::Nudge => 0,
+            | Self::Nudge
+            | Self::AddBackward
+            | Self::MultiplyBackward
+            | Self::ErrorBackward => 0,
         }
     }
 
@@ -143,7 +204,12 @@ impl PartKind {
 
     pub fn built_from(self) -> &'static [&'static str] {
         match self {
-            Self::Error | Self::AverageError | Self::Nudge => self.input_names(),
+            Self::Error
+            | Self::AverageError
+            | Self::Nudge
+            | Self::AddBackward
+            | Self::MultiplyBackward
+            | Self::ErrorBackward => self.input_names(),
             Self::Dot => &["clues", "dials"],
             Self::Neuron => &["clues", "dials", "start"],
             Self::Dial
@@ -163,7 +229,10 @@ impl PartKind {
             | Self::Dot
             | Self::Neuron
             | Self::Nudge
-            | Self::Step => true,
+            | Self::Step
+            | Self::AddBackward
+            | Self::MultiplyBackward
+            | Self::ErrorBackward => true,
             Self::Dial | Self::Multiply | Self::Add | Self::Total => false,
         }
     }
@@ -172,35 +241,40 @@ impl PartKind {
         for (need, shape) in self.needs().iter().zip(arriving) {
             need.check(Some(self), *shape)?;
         }
-        let mut known = arriving.iter().copied().flatten();
-        let first = known.next();
         match self {
-            Self::Multiply | Self::Add | Self::Dot => {
-                if let (Some(first), Some(second)) = (first, known.next())
-                    && first != second
-                {
-                    return Err(WiringError::Unequal {
-                        part: self,
-                        shapes: [first, second],
-                    });
-                }
-                Ok(if self == Self::Dot {
-                    Some(Shape::Number)
-                } else {
-                    first
-                })
+            Self::Multiply | Self::Add | Self::AddBackward | Self::MultiplyBackward => {
+                self.shared_shape(arriving)
             }
+            Self::Dot => self.shared_shape(arriving).map(|_| Some(Shape::Number)),
             _ => Ok(Some(Shape::Number)),
         }
     }
 
-    pub fn output(self, inputs: &[Value], dials: &[f64]) -> Value {
+    fn shared_shape(self, arriving: &[Option<Shape>]) -> Result<Option<Shape>, WiringError> {
+        let mut known = arriving.iter().copied().flatten();
+        let first = known.next();
+        match (first, known.find(|shape| Some(*shape) != first)) {
+            (Some(first), Some(other)) => Err(WiringError::Unequal {
+                part: self,
+                shapes: [first, other],
+            }),
+            _ => Ok(first),
+        }
+    }
+
+    pub fn outputs(self, inputs: &[Value], dials: &[f64]) -> Vec<Value> {
         let numbers: Vec<f64> = inputs.iter().flat_map(Value::numbers).copied().collect();
-        Value::Number(match self {
-            Self::Multiply => return inputs[0].place_by_place(&inputs[1], |a, b| a * b),
-            Self::Add => return inputs[0].place_by_place(&inputs[1], |a, b| a + b),
+        let times = |first: usize, second: usize| {
+            inputs[first].place_by_place(&inputs[second], |a, b| a * b)
+        };
+        let only = Value::Number(match self {
+            Self::Multiply => return vec![times(0, 1)],
+            Self::Add => return vec![inputs[0].place_by_place(&inputs[1], |a, b| a + b)],
+            Self::AddBackward => return vec![inputs[0].clone(); 2],
+            Self::MultiplyBackward => return vec![times(1, 2), times(0, 2)],
             Self::Dial => dials[0],
             Self::Error => squared_error(numbers[0], numbers[1]),
+            Self::ErrorBackward => 2.0 * (numbers[0] - numbers[1]),
             Self::AverageError => {
                 let (examples, _) = numbers.as_chunks::<2>();
                 let errors = examples
@@ -217,7 +291,8 @@ impl PartKind {
             }
             Self::Nudge => (numbers[1] - numbers[0]) / NUDGE,
             Self::Step => numbers[0] - dials[0] * numbers[1],
-        })
+        });
+        vec![only]
     }
 }
 
@@ -304,8 +379,13 @@ impl fmt::Display for WiringError {
                 shapes: [first, second],
             } => write!(
                 formatter,
-                "{} needs two inputs of the same length, but it would get {first} and {second}.",
-                part.title()
+                "{} needs {} inputs of the same length, but it would get {first} and {second}.",
+                part.title(),
+                if part.input_count() == 2 {
+                    "two"
+                } else {
+                    "all"
+                }
             ),
         }
     }
@@ -316,7 +396,7 @@ impl std::error::Error for WiringError {}
 #[derive(Clone, Copy)]
 enum Node {
     Input(Signal, Shape),
-    Output,
+    Output(Signal),
     Part(PartKind),
 }
 
@@ -324,8 +404,23 @@ impl Node {
     fn input_count(self) -> usize {
         match self {
             Self::Input(..) => 0,
-            Self::Output => 1,
+            Self::Output(_) => 1,
             Self::Part(kind) => kind.input_count(),
+        }
+    }
+
+    fn outlet_count(self) -> usize {
+        match self {
+            Self::Input(..) => 1,
+            Self::Output(_) => 0,
+            Self::Part(kind) => kind.output_count(),
+        }
+    }
+
+    fn starts_blame(self) -> bool {
+        match self {
+            Self::Input(signal, _) | Self::Output(signal) => signal == Signal::Blame,
+            Self::Part(kind) => kind.sends_blame(),
         }
     }
 }
@@ -333,7 +428,7 @@ impl Node {
 #[derive(Clone, Default)]
 pub struct Board {
     nodes: BTreeMap<NodeId, Node>,
-    wires: BTreeMap<Socket, NodeId>,
+    wires: BTreeMap<Socket, Outlet>,
     dial_settings: BTreeMap<NodeId, Vec<f64>>,
     nodes_ever_added: u32,
 }
@@ -343,8 +438,8 @@ impl Board {
         self.add(Node::Input(signal, shape))
     }
 
-    pub fn add_output(&mut self) -> NodeId {
-        self.add(Node::Output)
+    pub fn add_output(&mut self, signal: Signal) -> NodeId {
+        self.add(Node::Output(signal))
     }
 
     pub fn add_part(&mut self, kind: PartKind) -> NodeId {
@@ -375,18 +470,23 @@ impl Board {
             self.nodes.remove(&part);
             self.dial_settings.remove(&part);
             self.wires
-                .retain(|socket, source| socket.node != part && *source != part);
+                .retain(|socket, source| socket.node != part && source.node != part);
         }
     }
 
-    pub fn connect(&mut self, source: NodeId, socket: Socket) -> Result<(), WiringError> {
-        if matches!(self.nodes.get(&source), None | Some(Node::Output)) {
+    pub fn connect(
+        &mut self,
+        source: impl Into<Outlet>,
+        socket: Socket,
+    ) -> Result<(), WiringError> {
+        let source = source.into();
+        if source.slot >= self.outlet_count(source.node) {
             return Err(WiringError::NoSuchOutput);
         }
         if socket.slot >= self.input_count(socket.node) {
             return Err(WiringError::NoSuchInput);
         }
-        if self.upstream(source).contains(&socket.node) {
+        if self.upstream(source.node).contains(&socket.node) {
             return Err(WiringError::Loop);
         }
         let replaced = self.wires.insert(socket, source);
@@ -404,7 +504,7 @@ impl Board {
         self.wires.remove(&socket);
     }
 
-    pub fn source(&self, socket: Socket) -> Option<NodeId> {
+    pub fn source(&self, socket: Socket) -> Option<Outlet> {
         self.wires.get(&socket).copied()
     }
 
@@ -413,24 +513,24 @@ impl Board {
     }
 
     pub fn outputs(&self) -> impl Iterator<Item = NodeId> {
-        self.nodes_where(|node| matches!(node, Node::Output))
+        self.nodes_where(|node| matches!(node, Node::Output(_)))
     }
 
     pub fn parts(&self) -> impl Iterator<Item = (NodeId, PartKind)> {
         self.nodes.iter().filter_map(|(id, node)| match node {
             Node::Part(kind) => Some((*id, *kind)),
-            Node::Input(..) | Node::Output => None,
+            Node::Input(..) | Node::Output(_) => None,
         })
     }
 
     pub fn kind(&self, part: NodeId) -> Option<PartKind> {
         match self.nodes.get(&part)? {
             Node::Part(kind) => Some(*kind),
-            Node::Input(..) | Node::Output => None,
+            Node::Input(..) | Node::Output(_) => None,
         }
     }
 
-    pub fn wires(&self) -> impl Iterator<Item = (NodeId, Socket)> {
+    pub fn wires(&self) -> impl Iterator<Item = (Outlet, Socket)> {
         self.wires.iter().map(|(socket, source)| (*source, *socket))
     }
 
@@ -442,18 +542,30 @@ impl Board {
         self.nodes.get(&node).map_or(0, |node| node.input_count())
     }
 
+    fn outlet_count(&self, node: NodeId) -> usize {
+        self.nodes.get(&node).map_or(0, |node| node.outlet_count())
+    }
+
     pub fn carries_blame(&self, node: NodeId) -> bool {
         self.upstream_until(node, |node| matches!(node, Node::Part(PartKind::Step)))
             .iter()
-            .any(|id| matches!(self.nodes.get(id), Some(Node::Input(Signal::Blame, _))))
+            .any(|id| self.nodes[id].starts_blame())
     }
 
-    pub fn shapes(&self) -> Result<BTreeMap<NodeId, Shape>, WiringError> {
+    pub fn shapes(&self) -> Result<BTreeMap<Outlet, Shape>, WiringError> {
         let mut found = BTreeMap::new();
         for node in self.nodes.keys() {
             self.find_shape(*node, &mut found)?;
         }
-        Ok(known(found))
+        let shapes = found.into_iter().filter_map(|(id, shape)| {
+            let outlets = 0..self.outlet_count(id).max(1);
+            Some(
+                outlets
+                    .map(move |slot| Outlet { node: id, slot })
+                    .zip(repeat(shape?)),
+            )
+        });
+        Ok(shapes.flatten().collect())
     }
 
     fn find_shape(
@@ -467,11 +579,11 @@ impl Board {
         let node = self.nodes[&id];
         let arriving = self
             .sources(id, node)
-            .map(|source| source.map_or(Ok(None), |source| self.find_shape(source, found)))
+            .map(|source| source.map_or(Ok(None), |source| self.find_shape(source.node, found)))
             .collect::<Result<Vec<_>, _>>()?;
         let shape = match node {
             Node::Input(_, shape) => Some(shape),
-            Node::Output => {
+            Node::Output(_) => {
                 Need::Number.check(None, arriving[0])?;
                 arriving[0]
             }
@@ -481,35 +593,44 @@ impl Board {
         Ok(shape)
     }
 
-    pub fn evaluate(&self, inputs: &BTreeMap<NodeId, Value>) -> BTreeMap<NodeId, Value> {
+    pub fn evaluate(&self, inputs: &BTreeMap<NodeId, Value>) -> BTreeMap<Outlet, Value> {
         let mut settled = BTreeMap::new();
         for node in self.nodes.keys() {
             self.settle(*node, inputs, &mut settled);
         }
-        known(settled)
+        let values = settled.into_iter().flat_map(|(node, values)| {
+            let outlets = (0..).map(move |slot| Outlet { node, slot });
+            outlets.zip(values)
+        });
+        values.collect()
     }
 
     fn settle(
         &self,
         id: NodeId,
         inputs: &BTreeMap<NodeId, Value>,
-        settled: &mut BTreeMap<NodeId, Option<Value>>,
-    ) -> Option<Value> {
-        if let Some(value) = settled.get(&id) {
-            return value.clone();
+        settled: &mut BTreeMap<NodeId, Vec<Value>>,
+    ) {
+        if settled.contains_key(&id) {
+            return;
         }
         let node = self.nodes[&id];
         let arriving: Option<Vec<Value>> = self
             .sources(id, node)
-            .map(|source| self.settle(source?, inputs, settled))
+            .map(|source| {
+                let source = source?;
+                self.settle(source.node, inputs, settled);
+                settled[&source.node].get(source.slot).cloned()
+            })
             .collect();
-        let value = match node {
-            Node::Input(..) => inputs.get(&id).cloned(),
-            Node::Output => arriving.and_then(|values| values.into_iter().next()),
-            Node::Part(kind) => arriving.map(|values| kind.output(&values, self.dial_settings(id))),
+        let values = match node {
+            Node::Input(..) => inputs.get(&id).cloned().into_iter().collect(),
+            Node::Output(_) => arriving.unwrap_or_default(),
+            Node::Part(kind) => arriving.map_or_else(Vec::new, |values| {
+                kind.outputs(&values, self.dial_settings(id))
+            }),
         };
-        settled.insert(id, value.clone());
-        value
+        settled.insert(id, values);
     }
 
     fn upstream(&self, start: NodeId) -> BTreeSet<NodeId> {
@@ -524,13 +645,13 @@ impl Board {
                 && found.insert(id)
                 && !is_end(node)
             {
-                waiting.extend(self.sources(id, *node).flatten());
+                waiting.extend(self.sources(id, *node).flatten().map(|source| source.node));
             }
         }
         found
     }
 
-    fn sources(&self, id: NodeId, node: Node) -> impl Iterator<Item = Option<NodeId>> {
+    fn sources(&self, id: NodeId, node: Node) -> impl Iterator<Item = Option<Outlet>> {
         (0..node.input_count()).map(move |slot| self.source(Socket { node: id, slot }))
     }
 
@@ -549,16 +670,10 @@ impl Board {
     }
 }
 
-fn known<T>(found: BTreeMap<NodeId, Option<T>>) -> BTreeMap<NodeId, T> {
-    found
-        .into_iter()
-        .filter_map(|(node, thing)| Some((node, thing?)))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::random::Random;
 
     struct Example {
         board: Board,
@@ -572,7 +687,7 @@ mod tests {
         let mut board = Board::default();
         let a = board.add_input(Signal::Forward, Shape::Number);
         let blame = board.add_input(Signal::Blame, Shape::Number);
-        let blame_for_b = board.add_output();
+        let blame_for_b = board.add_output(Signal::Forward);
         Example {
             board,
             a,
@@ -587,12 +702,15 @@ mod tests {
     }
 
     impl Example {
-        fn wire(&mut self, source: NodeId, node: NodeId, slot: usize) {
+        fn wire(&mut self, source: impl Into<Outlet>, node: NodeId, slot: usize) {
             self.board.connect(source, socket(node, slot)).unwrap();
         }
 
-        fn value(&self, node: NodeId) -> Option<f64> {
-            self.board.evaluate(&self.inputs).get(&node)?.single()
+        fn value(&self, source: impl Into<Outlet>) -> Option<f64> {
+            self.board
+                .evaluate(&self.inputs)
+                .get(&source.into())?
+                .single()
         }
     }
 
@@ -691,7 +809,10 @@ mod tests {
             let refusal = example.board.connect(source, socket(first, 0));
             assert_eq!(refusal, Err(WiringError::Loop));
         }
-        assert_eq!(example.board.source(socket(first, 0)), Some(example.a));
+        assert_eq!(
+            example.board.source(socket(first, 0)),
+            Some(example.a.into())
+        );
         assert!(WiringError::Loop.to_string().contains("loop"));
     }
 
@@ -764,6 +885,112 @@ mod tests {
     }
 
     #[test]
+    fn each_output_of_a_part_has_its_own_wires() {
+        let mut example = example();
+        let b = example.board.add_input(Signal::Forward, Shape::Number);
+        example.inputs.insert(b, Value::Number(5.0));
+        let back = example.board.add_part(PartKind::MultiplyBackward);
+        for (slot, source) in [example.a, b, example.blame].into_iter().enumerate() {
+            example.wire(source, back, slot);
+        }
+        let [for_a, for_b] = [0, 1].map(|slot| Outlet { node: back, slot });
+        let sum = example.board.add_part(PartKind::Add);
+        example.wire(for_a, sum, 0);
+        example.wire(for_b, sum, 1);
+        example.wire(for_b, example.blame_for_b, 0);
+        assert_eq!(example.value(for_a), Some(10.0));
+        assert_eq!(example.value(example.blame_for_b), Some(6.0));
+        assert_eq!(example.value(sum), Some(16.0));
+        assert_eq!(example.board.source(socket(sum, 1)), Some(for_b));
+
+        for missing in [
+            Outlet {
+                node: back,
+                slot: 2,
+            },
+            Outlet { node: sum, slot: 1 },
+        ] {
+            let refusal = example.board.connect(missing, socket(sum, 0));
+            assert_eq!(refusal, Err(WiringError::NoSuchOutput));
+        }
+        let refusal = example.board.connect(for_b, socket(back, 0));
+        assert_eq!(refusal, Err(WiringError::Loop));
+        example.board.remove_part(back);
+        assert_eq!(example.board.wires().count(), 0);
+    }
+
+    #[test]
+    fn blame_begins_at_error_backward_and_at_an_output_for_blame() {
+        let mut example = example();
+        let first = example.board.add_part(PartKind::ErrorBackward);
+        example.wire(example.a, first, 0);
+        example.wire(example.a, first, 1);
+        let blame_for_guess = example.board.add_output(Signal::Blame);
+        let plain = example.board.add_part(PartKind::Add);
+        example.wire(example.a, plain, 0);
+        example.wire(plain, blame_for_guess, 0);
+        assert!(example.board.carries_blame(first));
+        assert!(!example.board.carries_blame(plain));
+        assert!(example.board.carries_blame(blame_for_guess));
+    }
+
+    fn error_after(
+        kind: PartKind,
+        inputs: &[Value],
+        blame: Option<&Value>,
+        nudged: (usize, usize),
+        nudge: f64,
+    ) -> f64 {
+        let mut inputs = inputs.to_vec();
+        match &mut inputs[nudged.0] {
+            Value::Number(number) => *number += nudge,
+            Value::List(numbers) => numbers[nudged.1] += nudge,
+        }
+        let output = kind.outputs(&inputs, &[]).remove(0);
+        let blamed = output.numbers().iter().enumerate();
+        blamed
+            .map(|(place, number)| number * blame.map_or(1.0, |blame| blame.numbers()[place]))
+            .sum()
+    }
+
+    #[test]
+    fn every_backward_part_matches_small_nudges_of_the_inputs() {
+        const NUDGE_SIZE: f64 = 1e-4;
+        let mut random = Random::from_seed(7);
+        let mut value = |shape| {
+            let mut number = || random.between(-9.0, 9.0);
+            match shape {
+                Shape::Number => Value::Number(number()),
+                Shape::List(length) => Value::List((0..length).map(|_| number()).collect()),
+            }
+        };
+        for (kind, shapes) in [
+            (PartKind::Add, &[Shape::Number, Shape::List(3)][..]),
+            (PartKind::Multiply, &[Shape::Number, Shape::List(3)]),
+            (PartKind::Error, &[Shape::Number]),
+        ] {
+            let backward = kind.backward_side().unwrap();
+            let takes = |name| backward.input_names().contains(&name);
+            for shape in shapes.iter().copied().cycle().take(100) {
+                let inputs: Vec<Value> = (0..kind.input_count()).map(|_| value(shape)).collect();
+                let blame = takes(INCOMING_BLAME).then(|| value(shape));
+                let forward = inputs.iter().filter(|_| backward.input_count() > 1);
+                let arriving: Vec<Value> = forward.chain(&blame).cloned().collect();
+                for (input, blames) in backward.outputs(&arriving, &[]).iter().enumerate() {
+                    assert_eq!(blames.shape(), shape);
+                    for (place, blamed) in blames.numbers().iter().enumerate() {
+                        let [up, down] = [NUDGE_SIZE, -NUDGE_SIZE].map(|nudge| {
+                            error_after(kind, &inputs, blame.as_ref(), (input, place), nudge)
+                        });
+                        let slope = (up - down) / (2.0 * NUDGE_SIZE);
+                        assert!((slope - blamed).abs() < 1e-6, "{kind:?}: {slope}, {blamed}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_long_chain_of_doubled_wires_settles_quickly() {
         let mut example = example();
         let mut last = example.a;
@@ -795,9 +1022,9 @@ mod tests {
             let total = board.add_part(PartKind::Total);
             board.connect(part, socket(total, 0)).unwrap();
             let values = board.evaluate(&inputs);
-            assert_eq!(values[&total], Value::Number(expected.iter().sum()));
-            assert_eq!(values[&part], Value::List(expected));
-            assert_eq!(board.shapes().unwrap()[&part], Shape::List(3));
+            assert_eq!(values[&total.into()], Value::Number(expected.iter().sum()));
+            assert_eq!(values[&part.into()], Value::List(expected));
+            assert_eq!(board.shapes().unwrap()[&part.into()], Shape::List(3));
         }
     }
 
@@ -814,7 +1041,7 @@ mod tests {
             let mut board = Board::default();
             let [number, three, two] = [Shape::Number, Shape::List(3), Shape::List(2)]
                 .map(|shape| board.add_input(Signal::Forward, shape));
-            let output = board.add_output();
+            let output = board.add_output(Signal::Forward);
             Self {
                 board,
                 number,
@@ -858,6 +1085,17 @@ mod tests {
                     .contains("a list of 2")
             );
         }
+        let back = lengths.board.add_part(PartKind::MultiplyBackward);
+        for slot in [0, 1] {
+            lengths
+                .board
+                .connect(lengths.three, socket(back, slot))
+                .unwrap();
+        }
+        assert_eq!(
+            lengths.refusal(lengths.number, back, 2),
+            "Multiply, backward needs all inputs of the same length, but it would get a list of 3 and a single number."
+        );
         let neuron = lengths.board.add_part(PartKind::Neuron);
         assert_eq!(
             lengths.refusal(lengths.two, neuron, 0),
@@ -897,7 +1135,7 @@ mod tests {
             .board
             .connect(sum, socket(lengths.output, 0))
             .unwrap();
-        assert_eq!(lengths.board.shapes().unwrap().get(&sum), None);
+        assert_eq!(lengths.board.shapes().unwrap().get(&sum.into()), None);
         assert!(
             lengths
                 .refusal(lengths.three, sum, 0)

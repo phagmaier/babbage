@@ -3,7 +3,7 @@ use std::fmt;
 
 use serde::Deserialize;
 
-use crate::board::{Board, DIAL_LIMIT, NUDGE, NodeId, PartKind, Signal};
+use crate::board::{Board, DIAL_LIMIT, INCOMING_BLAME, NUDGE, NodeId, PartKind, Signal};
 use crate::curve::{Curve, Spot};
 use crate::number_text::number_text;
 use crate::random::Random;
@@ -96,6 +96,7 @@ pub struct Input {
 #[derive(Debug)]
 pub struct Output {
     pub name: String,
+    signal: Signal,
 }
 
 #[derive(Debug, PartialEq)]
@@ -152,6 +153,8 @@ struct Miss<'a> {
 enum Fault<'a> {
     WrongBlame {
         input: &'a str,
+        change_for_one: f64,
+        slope_from_nudge: f64,
     },
     WrongGuess,
     WrongResult,
@@ -184,11 +187,40 @@ impl Miss<'_> {
         let wrong_result =
             format!("the {output} should be {expected_text}, but yours is {actual_text}.");
         let (comparison, meaning) = match fault {
-            Fault::WrongBlame { input } => (
+            Fault::WrongBlame {
+                input,
+                change_for_one,
+                ..
+            } if agree(*expected, *change_for_one) => (
                 format!(
                     "raising {input} by 1 changes the error by {expected_text}, but your board says {actual_text}."
                 ),
                 blame_meaning(input, *expected, actual),
+            ),
+            Fault::WrongBlame {
+                input,
+                change_for_one,
+                slope_from_nudge,
+            } => (
+                wrong_result,
+                if agree(*change_for_one, actual) {
+                    format!(
+                        "That is how far the error moves when {input} goes up by a whole 1, and the \
+                         curve bends on the way. Blame is how steep it is right here."
+                    )
+                } else if agree(*slope_from_nudge, actual) {
+                    format!(
+                        "That is the slope from a nudge of {}. It is close, but the curve bends a \
+                         little even on the way there. Blame is how steep it is right here.",
+                        number_text(NUDGE)
+                    )
+                } else if expected.abs() <= TOLERANCE {
+                    format!(
+                        "A tiny nudge to {input} barely moves the error here, so it should get no blame."
+                    )
+                } else {
+                    blame_meaning(input, *expected, actual)
+                },
             ),
             Fault::WrongGuess => (
                 format!("the answer is {expected_text}, but your {output} is {actual_text}."),
@@ -319,8 +351,8 @@ impl Level {
         for input in &self.inputs {
             board.add_input(input.signal, input.shape);
         }
-        for _ in &self.outputs {
-            board.add_output();
+        for output in &self.outputs {
+            board.add_output(output.signal);
         }
         board
     }
@@ -388,16 +420,20 @@ impl Level {
         arriving: impl IntoIterator<Item = Option<Value>>,
         dials: &[f64],
     ) -> Vec<Option<Value>> {
-        let mut values: Vec<_> = arriving.into_iter().collect();
+        let arriving: Vec<_> = arriving.into_iter().collect();
         let mut remaining = dials.iter().copied();
-        let ingredients = self.inputs.iter().take(part.built_from().len());
-        for input in ingredients.skip(values.len()) {
-            values.push(match input.shape {
-                Shape::Number => remaining.next().map(Value::Number),
-                Shape::List(length) => Some(Value::List(remaining.by_ref().take(length).collect())),
-            });
-        }
-        values
+        let ingredients = part.built_from();
+        let value_for = |input: &Input| {
+            let ingredient = ingredients.iter().position(|name| *name == input.name)?;
+            if let Some(value) = arriving.get(ingredient) {
+                return value.clone();
+            }
+            Some(match input.shape {
+                Shape::Number => Value::Number(remaining.next()?),
+                Shape::List(length) => Value::List(remaining.by_ref().take(length).collect()),
+            })
+        };
+        self.inputs.iter().map(value_for).collect()
     }
 
     pub fn output_among_several(&self, part: PartKind) -> Option<&str> {
@@ -577,7 +613,7 @@ impl Level {
         let outputs: Vec<NodeId> = board.outputs().collect();
         outputs
             .into_iter()
-            .map(move |output| values.get(&output)?.single())
+            .map(move |output| values.get(&output.into())?.single())
     }
 
     fn fault(
@@ -588,9 +624,19 @@ impl Level {
         actual: Option<f64>,
     ) -> Fault<'_> {
         match &self.task {
-            Task::BackwardSide { blamed_inputs, .. } => Fault::WrongBlame {
-                input: &self.inputs[blamed_inputs[output]].name,
-            },
+            Task::BackwardSide {
+                part,
+                blamed_inputs,
+            } => {
+                let blamed = blamed_inputs[output];
+                let error_after = |nudge| self.error_after(*part, blamed, case, nudge);
+                let change_for = |nudge| error_after(nudge) - error_after(0.0);
+                Fault::WrongBlame {
+                    input: &self.inputs[blamed].name,
+                    change_for_one: change_for(1.0),
+                    slope_from_nudge: change_for(NUDGE) / NUDGE,
+                }
+            }
             Task::MatchPattern(_) | Task::Tune { .. } => Fault::WrongGuess,
             Task::Build(parts) if parts[output] == PartKind::Error => self
                 .cancelling(board, case, actual)
@@ -638,28 +684,30 @@ impl Level {
                 let ingredients = &case[..part.built_from().len()];
                 let (inputs, dials) = ingredients.split_at(part.input_count());
                 let dials: Vec<f64> = dials.iter().flat_map(Value::numbers).copied().collect();
-                part.output(inputs, &dials).numbers()[0]
+                part.outputs(inputs, &dials)[0].numbers()[0]
             }
         }
     }
 
     fn blame_by_nudging(&self, part: PartKind, nudged_input: usize, case: &[Value]) -> f64 {
-        let error_after = |nudge: f64| {
-            let mut forward = Vec::new();
-            let mut incoming_blame = 0.0;
-            for (index, (input, value)) in self.inputs.iter().zip(case).enumerate() {
-                let number = value.numbers()[0];
-                match input.signal {
-                    Signal::Forward if index == nudged_input => {
-                        forward.push(Value::Number(number + nudge));
-                    }
-                    Signal::Forward => forward.push(Value::Number(number)),
-                    Signal::Blame => incoming_blame = number,
-                }
-            }
-            part.output(&forward, &[]).numbers()[0] * incoming_blame
-        };
+        let error_after = |nudge| self.error_after(part, nudged_input, case, nudge);
         (error_after(TINY_NUDGE) - error_after(-TINY_NUDGE)) / (2.0 * TINY_NUDGE)
+    }
+
+    fn error_after(&self, part: PartKind, nudged_input: usize, case: &[Value], nudge: f64) -> f64 {
+        let mut forward = Vec::new();
+        let mut incoming_blame = 1.0;
+        for (index, (input, value)) in self.inputs.iter().zip(case).enumerate() {
+            let number = value.numbers()[0];
+            match input.signal {
+                Signal::Forward if index == nudged_input => {
+                    forward.push(Value::Number(number + nudge));
+                }
+                Signal::Forward => forward.push(Value::Number(number)),
+                Signal::Blame => incoming_blame = number,
+            }
+        }
+        part.outputs(&forward, &[])[0].numbers()[0] * incoming_blame
     }
 
     fn praise(&self, parts_used: usize) -> String {
@@ -790,7 +838,13 @@ impl LevelFile {
             outputs: self
                 .outputs
                 .into_iter()
-                .map(|output| Output { name: output.name })
+                .map(|output| Output {
+                    signal: match output.blame_for {
+                        Some(_) => Signal::Blame,
+                        None => Signal::Forward,
+                    },
+                    name: output.name,
+                })
                 .collect(),
             fewest_parts: self.fewest_parts,
             task: puzzle.task,
@@ -1061,16 +1115,6 @@ fn refuse_lists(what: &str, inputs: &[Input]) -> Result<(), String> {
     }
 }
 
-fn refuse_dials(kind: PartKind) -> Result<(), String> {
-    if kind.dial_count() == 0 {
-        return Ok(());
-    }
-    Err(format!(
-        "“{}” has dials, so its settings would be unknown",
-        kind.name()
-    ))
-}
-
 fn build(parts: Vec<PartKind>, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Task, String> {
     check_forward_only("building a part", inputs, outputs)?;
     if parts.len() != outputs.len() {
@@ -1135,7 +1179,6 @@ fn backward_side(
         .iter()
         .map(|output| output.blamed_input(inputs))
         .collect::<Result<_, _>>()?;
-    refuse_dials(part)?;
     refuse_lists("a backward side", inputs)?;
     check_signals(part, inputs)?;
     Ok(Task::BackwardSide {
@@ -1162,17 +1205,28 @@ fn refuse_repeats<'a>(names: impl Iterator<Item = &'a String>) -> Result<(), Str
     Ok(())
 }
 
-fn check_signals(kind: PartKind, inputs: &[Input]) -> Result<(), String> {
+fn check_signals(part: PartKind, inputs: &[Input]) -> Result<(), String> {
+    let name = part.name();
+    let Some(backward) = part.backward_side() else {
+        return Err(format!("“{name}” has no backward side to build"));
+    };
+    let ingredients = backward.built_from();
     let count = |signal| inputs.iter().filter(|input| input.signal == signal).count();
     let (forward, blame) = (count(Signal::Forward), count(Signal::Blame));
-    let needed = kind.input_count();
-    if (forward, blame) == (needed, 1) {
-        return Ok(());
+    let forward_needed = part.input_count();
+    let blame_needed = usize::from(ingredients.contains(&INCOMING_BLAME));
+    if (forward, blame) != (forward_needed, blame_needed) {
+        return Err(format!(
+            "the backward side of “{name}” needs {forward_needed} forward inputs and {blame_needed} for blame, not {forward} and {blame}"
+        ));
     }
-    Err(format!(
-        "the backward side of “{}” needs {needed} forward inputs and 1 blame input, not {forward} and {blame}",
-        kind.name()
-    ))
+    let is_given = |ingredient: &&str| inputs.iter().any(|input| input.name == **ingredient);
+    match ingredients.iter().find(|ingredient| !is_given(ingredient)) {
+        Some(missing) => Err(format!(
+            "the backward side of “{name}” needs an input called “{missing}”"
+        )),
+        None => Ok(()),
+    }
 }
 
 fn input_values(values: &BTreeMap<String, Value>, inputs: &[Input]) -> Result<Vec<Value>, String> {
@@ -1227,7 +1281,7 @@ fn generated_value(input: &Input, random: &mut Random) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::Socket;
+    use crate::board::{Outlet, Socket};
 
     const BLAME_THE_INPUTS: &str = include_str!("../../../game/levels/2-04.toml");
     const ONE_DIAL: &str = include_str!("../../../game/levels/1-01.toml");
@@ -1239,6 +1293,8 @@ mod tests {
     const TUNE_IT_BY_HAND: &str = include_str!("../../../game/levels/1-07.toml");
     const WHICH_WAY_IS_DOWN: &str = include_str!("../../../game/levels/2-01.toml");
     const HOW_BIG_A_STEP: &str = include_str!("../../../game/levels/2-02.toml");
+    const PASS_IT_ON: &str = include_str!("../../../game/levels/2-03.toml");
+    const WHERE_BLAME_BEGINS: &str = include_str!("../../../game/levels/2-05.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -1254,7 +1310,7 @@ mod tests {
         level
     }
 
-    fn combine(board: &mut Board, kind: PartKind, sources: [NodeId; 2]) -> NodeId {
+    fn combine(board: &mut Board, kind: PartKind, sources: [impl Into<Outlet>; 2]) -> NodeId {
         let part = board.add_part(kind);
         for (slot, source) in sources.into_iter().enumerate() {
             board.connect(source, Socket { node: part, slot }).unwrap();
@@ -1262,7 +1318,7 @@ mod tests {
         part
     }
 
-    fn deliver(board: &mut Board, source: NodeId, output: usize) {
+    fn deliver(board: &mut Board, source: impl Into<Outlet>, output: usize) {
         let node = board.outputs().nth(output).unwrap();
         board.connect(source, Socket { node, slot: 0 }).unwrap();
     }
@@ -1366,7 +1422,11 @@ mod tests {
         for (expected, actual, meaning) in explanations {
             assert!(!agree(expected, actual));
             let miss = Miss {
-                fault: Fault::WrongBlame { input: "a" },
+                fault: Fault::WrongBlame {
+                    input: "a",
+                    change_for_one: expected,
+                    slope_from_nudge: expected,
+                },
                 output: "blame for a",
                 expected,
                 actual: Some(actual),
@@ -1385,6 +1445,179 @@ mod tests {
             assert!(agree(number(B) * number(BLAME), level.expected(0, case)));
             assert!(agree(number(A) * number(BLAME), level.expected(1, case)));
         }
+    }
+
+    fn with_backward_part(level: &Level, kind: PartKind) -> Board {
+        let mut board = level.empty_board();
+        let node = board.add_part(kind);
+        for (slot, name) in kind.built_from().iter().enumerate() {
+            let input = level.inputs.iter().position(|input| input.name == *name);
+            let source = board.inputs().nth(input.unwrap()).unwrap();
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        for slot in 0..kind.output_count() {
+            deliver(&mut board, Outlet { node, slot }, slot);
+        }
+        board
+    }
+
+    #[test]
+    fn every_backward_part_solves_the_level_that_builds_it() {
+        for (text, kind) in [
+            (PASS_IT_ON, PartKind::AddBackward),
+            (BLAME_THE_INPUTS, PartKind::MultiplyBackward),
+            (WHERE_BLAME_BEGINS, PartKind::ErrorBackward),
+        ] {
+            let level = Level::parse("2-04.toml", text).unwrap();
+            assert_eq!(level.unlocks, [kind]);
+            assert_eq!(level.test(&with_backward_part(&level, kind)).missed, []);
+        }
+    }
+
+    #[test]
+    fn two_wires_pass_blame_back_through_add() {
+        let level = Level::parse("2-03.toml", PASS_IT_ON).unwrap();
+        let mut board = level.empty_board();
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        for output in [0, 1] {
+            deliver(&mut board, inputs[BLAME], output);
+        }
+        let report = level.test(&board);
+        assert_eq!(report.missed, []);
+        assert!(report.message.contains("fewest parts possible: 0"));
+
+        deliver(&mut board, inputs[A], 0);
+        assert_eq!(
+            level.test(&board).message,
+            "Case 1: raising a by 1 changes the error by 2, but your board says 3. \
+             That is too much blame for a."
+        );
+    }
+
+    #[test]
+    fn doubling_the_miss_builds_the_first_blame() {
+        let level = Level::parse("2-05.toml", WHERE_BLAME_BEGINS).unwrap();
+        let mut board = level.empty_board();
+        let miss = difference(&mut board, 0);
+        deliver(&mut board, miss, 0);
+        assert_eq!(
+            level.test(&board).message,
+            "Case 1: the blame for guess should be 6, but yours is 3. That is too little blame for guess."
+        );
+        let doubled = scaled(&mut board, miss, 2.0);
+        deliver(&mut board, doubled, 0);
+        assert_eq!(level.test(&board).missed, []);
+
+        let several = with_one_part(&level, PartKind::SeveralDials, &[2.0, -1.0, -1.0]);
+        let report = level.test(&several);
+        assert_eq!(report.missed, []);
+        assert!(report.message.contains("fewest parts possible: 1"));
+    }
+
+    #[test]
+    fn each_kind_of_wrong_first_blame_is_explained() {
+        let explanations = [
+            (
+                6.0,
+                7.0,
+                7.0,
+                "when guess goes up by a whole 1, and the curve bends",
+            ),
+            (
+                0.0,
+                1.0,
+                1.0,
+                "when guess goes up by a whole 1, and the curve bends",
+            ),
+            (
+                0.0,
+                1.0,
+                3.0,
+                "barely moves the error here, so it should get no blame",
+            ),
+            (
+                -6.0,
+                -5.0,
+                6.0,
+                "Raising guess pushes the error down, and your board says the opposite",
+            ),
+            (
+                6.0,
+                7.0,
+                0.0,
+                "gives guess no blame, but it does affect the error",
+            ),
+        ];
+        for (expected, change_for_one, actual, meaning) in explanations {
+            let miss = Miss {
+                fault: Fault::WrongBlame {
+                    input: "guess",
+                    change_for_one,
+                    slope_from_nudge: expected + NUDGE,
+                },
+                output: "blame for guess",
+                expected,
+                actual: Some(actual),
+            };
+            let explanation = miss.explanation(0);
+            assert!(explanation.starts_with("Case 1: the blame for guess should be"));
+            assert!(explanation.contains(meaning), "{explanation}");
+        }
+        let level = Level::parse("2-05.toml", WHERE_BLAME_BEGINS).unwrap();
+        let mut board = level.empty_board();
+        let miss = difference(&mut board, 0);
+        let doubled = scaled(&mut board, miss, 2.0);
+        let extra = board.add_part(PartKind::Dial);
+        let sum = combine(&mut board, PartKind::Add, [doubled, extra]);
+        deliver(&mut board, sum, 0);
+        for (setting, meaning) in [
+            (1.0, "by a whole 1"),
+            (0.1, "the slope from a nudge of 0.1"),
+        ] {
+            board.turn_dial(extra, 0, setting);
+            let message = level.test(&board).message;
+            assert!(message.contains(meaning), "{message}");
+        }
+    }
+
+    #[test]
+    fn passing_an_input_along_in_2_5_is_never_mistaken_for_a_whole_step() {
+        let level = Level::parse("2-05.toml", WHERE_BLAME_BEGINS).unwrap();
+        for (input, meaning) in [(0, "too much blame"), (1, "too little blame")] {
+            let mut board = level.empty_board();
+            let source = board.inputs().nth(input).unwrap();
+            deliver(&mut board, source, 0);
+            let message = level.test(&board).message;
+            assert!(message.contains(meaning), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_backward_side_is_explained() {
+        for (text, sound, broken, problem) in [
+            (
+                PASS_IT_ON,
+                "backward_side_of = \"add\"",
+                "backward_side_of = \"total\"",
+                "“total” has no backward side to build",
+            ),
+            (
+                WHERE_BLAME_BEGINS,
+                "backward_side_of = \"error\"",
+                "backward_side_of = \"multiply\"",
+                "needs 2 forward inputs and 1 for blame, not 2 and 0",
+            ),
+        ] {
+            let text = text.replacen(sound, broken, 1);
+            let message = Level::parse("2-03.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+        let renamed = PASS_IT_ON.replace("incoming blame", "blame");
+        let message = Level::parse("2-03.toml", &renamed).unwrap_err().to_string();
+        assert!(
+            message.contains("needs an input called “incoming blame”"),
+            "{message}"
+        );
     }
 
     #[test]
@@ -1476,7 +1709,7 @@ mod tests {
             slot: 0,
         });
         let start = board.add_part(PartKind::Dial);
-        let sum = combine(&mut board, PartKind::Add, [product.unwrap(), start]);
+        let sum = combine(&mut board, PartKind::Add, [product.unwrap(), start.into()]);
         deliver(&mut board, sum, 0);
         board.turn_dial(start, 0, 4.0);
         let report = level.test(&board);
@@ -1532,10 +1765,10 @@ mod tests {
         }
     }
 
-    fn scaled(board: &mut Board, source: NodeId, setting: f64) -> NodeId {
+    fn scaled(board: &mut Board, source: impl Into<Outlet>, setting: f64) -> NodeId {
         let dial = board.add_part(PartKind::Dial);
         board.turn_dial(dial, 0, setting);
-        combine(board, PartKind::Multiply, [source, dial])
+        combine(board, PartKind::Multiply, [source.into(), dial.into()])
     }
 
     fn difference(board: &mut Board, high_side: usize) -> NodeId {
@@ -1738,8 +1971,8 @@ mod tests {
             "clues\u{a0}[0, 1, 0], dials\u{a0}[5, 3, 7], start\u{a0}0"
         );
         let values = board.evaluate(&level.values_on(&board, 0));
-        assert_eq!(values[&products], Value::List(vec![6.0, 7.0, -2.0]));
-        assert_eq!(values[&neuron], Value::Number(13.0));
+        assert_eq!(values[&products.into()], Value::List(vec![6.0, 7.0, -2.0]));
+        assert_eq!(values[&neuron.into()], Value::Number(13.0));
 
         deliver(&mut board, total, 1);
         assert_eq!(

@@ -70,7 +70,7 @@ func check_turning_dials() -> void:
 	player.set_button(grip, true)
 	player.move_mouse(grip + Vector2(0, -80), true)
 	expect("every guess follows the dial while it turns", guesses(), ["4", "8", "14", "20"])
-	expect("the turned value travels the wires", output_view(0).value_label.text, "4")
+	expect("the turned value travels the wires", output_view(0).value_labels[0].text, "4")
 	expect("a half-turned dial is not saved yet", main.campaign.board(0).setting_of(dial.node_id, 0), 0.0)
 	player.set_button(grip + Vector2(0, -80), false)
 	expect("letting go saves the dial", main.campaign.board(0).setting_of(dial.node_id, 0), 2.0)
@@ -185,7 +185,7 @@ func check_building_error() -> void:
 	expect("misses that cancel are shown cancelling", level.message.text,
 		"Case 1: the error should be 9, but yours is 3. A guess 3 too high gives 3 and one 3 too low"
 		+ " gives −3. Added up they cancel out to 0, as if both guesses were right.")
-	expect("the cancelling case is on the board", output_view(0).value_label.text, "3")
+	expect("the cancelling case is on the board", output_view(0).value_labels[0].text, "3")
 	var square := add_with_mouse(1)
 	drag_wire(gap, square.input_ports[0])
 	drag_wire(gap, square.input_ports[1])
@@ -205,7 +205,7 @@ func check_reusing_error() -> void:
 	for index in 4:
 		@warning_ignore("integer_division")
 		drag_wire(input_view(index), errors_used[index / 2].input_ports[index % 2])
-	expect("the reused part works", errors_used[1].value_label.text, "9")
+	expect("the reused part works", errors_used[1].value_labels[0].text, "9")
 
 	drag_wire(input_view(3), errors_used[0].input_ports[0])
 	drag_wire(input_view(0), errors_used[0].input_ports[1])
@@ -217,9 +217,9 @@ func check_reusing_error() -> void:
 		"Your wiring from 1.1, with the numbers reaching this part now.")
 	expect("opening a part shows the player's own parts", opened.parts.get_child_count(), 4)
 	expect("opening a part shows its wires", opened.wire_layer.wires.size(), 7)
-	var titles := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_label.text)
+	var titles := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_labels[0].text)
 	expect("the numbers inside are the ones arriving", titles, ["4", "7"])
-	expect("the opened wiring gives the same result", opened.outputs.get_child(0).value_label.text, "9")
+	expect("the opened wiring gives the same result", opened.outputs.get_child(0).value_labels[0].text, "9")
 	expect("the board is out of the way", board.is_visible_in_tree(), false)
 	await picture("error-opened")
 	var shown: PartView = opened.parts.get_child(1)
@@ -305,7 +305,7 @@ func check_several_dials() -> void:
 	player.click(player.center(part.open_button))
 	expect("a part with dials opens with the dials as solved", level.inside_caption.text,
 		"Your wiring from 1.3, with its case 1 and the dials you set there.")
-	expect("its case 1 is inside", level.opened_board.outputs.get_child(0).value_label.text, "6")
+	expect("its case 1 is inside", level.opened_board.outputs.get_child(0).value_labels[0].text, "6")
 	player.click(player.center(level.close_button))
 	add_with_mouse(titles.size() - 2)
 	await resize_game(Main.SMALLEST_WINDOW)
@@ -317,7 +317,7 @@ func check_bundles() -> void:
 	await choose_level(0)
 	await resize_game(ROOMY_WINDOW)
 	expect("both results are compared", card(0).text.ends_with("dot –, needed 11\nneuron –, needed 13"), true)
-	expect("a list is shown in brackets", input_view(0).value_label.text, "[4, 10, 5]")
+	expect("a list is shown in brackets", input_view(0).value_labels[0].text, "[4, 10, 5]")
 	var product := add_with_mouse(0)
 	var total := add_with_mouse(2)
 	var sum := add_with_mouse(1)
@@ -327,7 +327,7 @@ func check_bundles() -> void:
 		"Multiply × needs two inputs of the same length, but it would get a list of 3 and a single number.")
 	expect("a refused wire is not added", list_lengths(), [3])
 	drag_wire(input_view(1), product.input_ports[1])
-	expect("the result of two lists is a list", product.value_label.text, "[6, 7, −2]")
+	expect("the result of two lists is a list", product.value_labels[0].text, "[6, 7, −2]")
 	drag_wire(product, output_view(0).input_ports[0])
 	expect("an output refuses a list", board.status.text,
 		"This output takes a single number, but it would get a list of 3.")
@@ -358,9 +358,9 @@ func check_bundles() -> void:
 		"dot 11, needed 11\nneuron 13, needed 13"), true)
 	player.click(player.center(neuron.open_button))
 	var opened := level.opened_board
-	var arriving := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_label.text)
+	var arriving := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_labels[0].text)
 	expect("a Neuron opens with its own dials", arriving, ["[4, 10, 5]", "[1.5, 0.7, −0.4]", "2"])
-	expect("the opened Neuron gives the same result", opened.outputs.get_child(1).value_label.text, "13")
+	expect("the opened Neuron gives the same result", opened.outputs.get_child(1).value_labels[0].text, "13")
 	player.click(player.center(level.close_button))
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("list cases fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
@@ -529,7 +529,7 @@ func check_slope() -> void:
 	expect("the marker follows the dial while it turns", curve.plot.marker, Vector2(7, 12.5))
 	player.set_button(grip + Vector2(0, -200), false)
 	expect("the error follows the dial", curve.error.text, "Error 12.5")
-	expect("the board follows the dial", output_view(0).value_label.text, "6.1")
+	expect("the board follows the dial", output_view(0).value_labels[0].text, "6.1")
 	expect("a setting of the player's own is no case", card(0).button_pressed, false)
 	reach(curve.dial.knob)
 	player.press(KEY_PAGEDOWN)
@@ -594,7 +594,7 @@ func check_steps() -> void:
 		drag_wire(input_view(slot), step.input_ports[slot])
 	drag_wire(step, output_view(0).input_ports[0])
 	type_dials(step, ["0.3"])
-	expect("the player's Step matches the wiring", output_view(0).value_label.text, "−0.03")
+	expect("the player's Step matches the wiring", output_view(0).value_labels[0].text, "−0.03")
 	expect("the dots of a Step do not touch", step.input_ports[0].get_rect().intersects(
 		step.input_ports[1].get_rect()), false)
 	player.click(player.center(step.open_button))
@@ -607,7 +607,137 @@ func check_steps() -> void:
 	await picture("step-and-nudge")
 	drag_wire(input_view(0), nudge.input_ports[0])
 	drag_wire(input_view(1), nudge.input_ports[1])
-	expect("a Nudge measures ten times the change", nudge.value_label.text, "−139")
+	expect("a Nudge measures ten times the change", nudge.value_labels[0].text, "−139")
+
+
+func check_backward_parts() -> void:
+	await start_game(write_levels(levels_with_blame()), new_save_path())
+	await choose_level(0)
+	expect("blame passes back first", level.title.text, "1.1 Pass it on")
+	expect("an output for blame shows a diamond before wiring", output_view(0).input_ports[0].is_blame, true)
+	expect("an empty board says how to begin", board.empty_hint.visible, true)
+	await picture("empty-board")
+	drag_wire(input_view(0), output_view(0).input_ports[0])
+	drag_wire(input_view(2), output_view(1).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("passing on the wrong number is explained", level.message.text,
+		"Case 1: raising a by 1 changes the error by 2, but your board says 3. That is too much blame for a.")
+	key_wire(input_view(2), output_view(0).input_ports[0])
+	expect("the advice to add a part makes way for wires", board.empty_hint.visible, false)
+	await picture("blame-passed")
+	player.click(player.center(level.run_button))
+	expect("two wires unlock the backward side of Add", level.message.text.contains(
+		"Add, backward is now in your toolbox"), true)
+
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var back: BuiltView = add_titled("Add, backward")
+	drag_wire(input_view(2), back.input_ports[0])
+	drag_wire(back, output_view(0).input_ports[0])
+	expect("the first output is wired by mouse", output_view(0).value_labels[0].text, "2")
+	key_wire(back, output_view(1).input_ports[0], 1)
+	expect("the second output is wired by keyboard", wires_into(output_view(1)), [[back.node_id, 1]])
+	drag_wire(back, output_view(0).input_ports[0], 1)
+	expect("the second output is wired by mouse", wires_into(output_view(0)), [[back.node_id, 1]])
+	key_wire(back, output_view(0).input_ports[0])
+	expect("the first output is wired by keyboard", wires_into(output_view(0)), [[back.node_id, 0]])
+	drag_wire(back, back.input_ports[0], 1)
+	expect("a loop from the second output is refused", board.status.text.contains("loop"), true)
+	expect("each output is named aloud", back.accessibility_name,
+		"Add, backward, blame for a 2, blame for b 2")
+	player.click(player.center(back.open_button))
+	expect("a backward part opens to its wiring", level.inside_caption.text,
+		"Your wiring from 1.1, with the numbers reaching this part now.")
+	expect("the opened wiring passes the blame on", ends_inside(), ["2", "2"])
+	player.press(KEY_ESCAPE)
+	await restart()
+	await choose_level(1)
+	expect("each output keeps its wire after a restart", [
+		wires_into(output_view(0))[0][1], wires_into(output_view(1))[0][1]
+	], [0, 1])
+	solve_with_mouse()
+
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("blame begins next", level.title.text, "1.3 Where blame begins")
+	var minus: DialView = add_with_mouse(0)
+	var opposite := add_with_mouse(1)
+	var miss := add_with_mouse(2)
+	drag_wire(input_view(1), opposite.input_ports[0])
+	drag_wire(minus, opposite.input_ports[1])
+	drag_wire(input_view(0), miss.input_ports[0])
+	drag_wire(opposite, miss.input_ports[1])
+	drag_wire(miss, output_view(0).input_ports[0])
+	type_setting(minus, "-1")
+	player.click(player.center(level.run_button))
+	expect("half the blame is explained", level.message.text,
+		"Case 1: the blame for guess should be 6, but yours is 3. That is too little blame for guess.")
+	expect("a plain value becomes blame at the output", [
+		miss.output_ports[0].is_blame, output_view(0).input_ports[0].is_blame
+	], [false, true])
+	var two: DialView = add_with_mouse(0)
+	var doubled := add_with_mouse(1)
+	drag_wire(miss, doubled.input_ports[0])
+	drag_wire(two, doubled.input_ports[1])
+	drag_wire(doubled, output_view(0).input_ports[0])
+	type_setting(two, "2")
+	player.click(player.center(level.run_button))
+	expect("the first blame unlocks the backward side of Error", level.message.text.contains(
+		"Error, backward is now in your toolbox"), true)
+	await picture("blame-begins")
+
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var product_back: BuiltView = add_titled("Multiply, backward")
+	var error_back: BuiltView = add_titled("Error, backward")
+	for slot in 3:
+		drag_wire(input_view(slot), product_back.input_ports[slot])
+	for slot in 2:
+		drag_wire(product_back, output_view(slot).input_ports[0], slot)
+		drag_wire(input_view(slot), error_back.input_ports[slot])
+	expect("Multiply, backward sends out both blames", [
+		output_view(0).value_labels[0].text, output_view(1).value_labels[0].text
+	], ["10", "6"])
+	expect("Error, backward starts blame from plain values", [
+		error_back.value_labels[0].text, error_back.output_ports[0].is_blame
+	], ["−4", true])
+	expect("backward parts fit side by side", overlapping_parts(), 0)
+	await picture("backward-parts")
+	for part: BuiltView in [product_back, error_back]:
+		expect("the title of %s leaves room to open it" % part.title,
+			part.title_label.get_rect().end.x < part.open_button.position.x, true)
+	player.click(player.center(product_back.open_button))
+	expect("Multiply, backward opens to its wiring", ends_inside(), ["10", "6"])
+	await picture("multiply-backward-opened")
+	player.click(player.center(level.close_button))
+	player.click(player.center(error_back.open_button))
+	expect("Error, backward opens to its wiring", ends_inside(), ["−4"])
+	player.click(player.center(level.close_button))
+	player.click(player.center(level.run_button))
+	expect("the backward part solves its own level", main.campaign.is_solved(3), true)
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("backward parts fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	product_back.place(board.free_place(product_back))
+	for end: NodeView in [input_view(0), output_view(0)]:
+		expect("a backward part fits between the ends", end.get_rect().intersects(product_back.get_rect()), false)
+
+
+func add_titled(title: String) -> PartView:
+	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	return add_with_mouse(titles.find(title))
+
+
+func wires_into(view: NodeView) -> Array:
+	return view.input_ports.map(func(port: Port) -> Array: return [
+		board.board.wire_source(port.node_id, port.slot),
+		board.board.wire_source_slot(port.node_id, port.slot),
+	])
+
+
+func ends_inside() -> Array:
+	return level.opened_board.outputs.get_children().map(
+		func(view: NodeView) -> String: return view.value_labels[0].text
+	)
 
 
 func picture(title: String) -> void:
@@ -632,14 +762,14 @@ func check_mouse() -> void:
 	drag_wire(input_view(1), part.input_ports[0])
 	drag_wire(input_view(2), part.input_ports[1])
 	drag_wire(part, output_view(0).input_ports[0])
-	expect("mouse wiring reaches the output at once", output_view(0).value_label.text, "10")
+	expect("mouse wiring reaches the output at once", output_view(0).value_labels[0].text, "10")
 
 	drag_wire(input_view(0), part.input_ports[0])
-	expect("a second wire replaces the first", output_view(0).value_label.text, "6")
+	expect("a second wire replaces the first", output_view(0).value_labels[0].text, "6")
 
 	drag_wire(part, part.input_ports[0])
 	expect("a loop is refused with a reason", board.status.text.contains("loop"), true)
-	expect("a refused loop keeps the old wire", output_view(0).value_label.text, "6")
+	expect("a refused loop keeps the old wire", output_view(0).value_labels[0].text, "6")
 
 	var before := part.position
 	var grip := player.center(part)
@@ -649,9 +779,9 @@ func check_mouse() -> void:
 	expect("a part stays on the board", board.surface.get_global_rect().encloses(part.get_global_rect()), true)
 	part.place(before)
 
-	player.click(player.center(input_view(1).output_port))
+	player.click(player.center(input_view(1).output_ports[0]))
 	player.click(player.center(output_view(1).input_ports[0]))
-	expect("clicking two dots connects them", output_view(1).value_label.text, "5")
+	expect("clicking two dots connects them", output_view(1).value_labels[0].text, "5")
 	drag_wire(input_view(0), null)
 	expect("a wire dropped on nothing is discarded", board.picked, null)
 
@@ -660,11 +790,11 @@ func check_mouse() -> void:
 	)[0]
 	var middle := wire.path.sample_baked(wire.path.get_baked_length() / 2)
 	player.click(board.surface.get_global_transform() * middle)
-	expect("clicking a wire removes it", output_view(1).value_label.text, "–")
+	expect("clicking a wire removes it", output_view(1).value_labels[0].text, "–")
 
 	player.click(player.center(part.remove_button))
 	expect("the remove button removes the part", board.parts.get_child_count(), 0)
-	expect("removing a part removes its wires", output_view(0).value_label.text, "–")
+	expect("removing a part removes its wires", output_view(0).value_labels[0].text, "–")
 
 
 func check_keyboard() -> void:
@@ -682,23 +812,23 @@ func check_keyboard() -> void:
 	key_wire(input_view(0), part.input_ports[0])
 	key_wire(input_view(1), part.input_ports[1])
 	key_wire(part, output_view(1).input_ports[0])
-	expect("keyboard wiring reaches the output", output_view(1).value_label.text, "8")
+	expect("keyboard wiring reaches the output", output_view(1).value_labels[0].text, "8")
 
 	key_wire(input_view(2), part.input_ports[1])
-	expect("keyboard wiring replaces a wire", output_view(1).value_label.text, "5")
+	expect("keyboard wiring replaces a wire", output_view(1).value_labels[0].text, "5")
 	expect("blame spreads to what it feeds", output_view(1).input_ports[0].is_blame, true)
 
 	key_wire(part, part.input_ports[1])
 	expect("a keyboard loop is refused with a reason", board.status.text.contains("loop"), true)
 
-	reach(input_view(0).output_port)
+	reach(input_view(0).output_ports[0])
 	player.press(KEY_ENTER)
 	player.press(KEY_ESCAPE)
 	expect("Escape lets go of a wire", board.picked, null)
 
 	reach(output_view(1).input_ports[0])
 	player.press(KEY_DELETE)
-	expect("Delete removes a wire", output_view(1).value_label.text, "–")
+	expect("Delete removes a wire", output_view(1).value_labels[0].text, "–")
 
 	reach(part)
 	player.press(KEY_DELETE)
@@ -721,11 +851,11 @@ func check_solving() -> void:
 	expect("changing the wiring clears the last result", level.message.text, "")
 
 	player.click(player.center(card(2)))
-	expect("choosing a case puts it on the board", output_view(1).value_label.text, "4.5")
+	expect("choosing a case puts it on the board", output_view(1).value_labels[0].text, "4.5")
 	player.click(player.center(level.run_button))
 	expect("a wrong part names the case and both values", level.message.text.begins_with(
 		"Case 1: raising a by 1 changes the error by 10, but your board says 7."), true)
-	expect("the failing case is on the board", output_view(0).value_label.text, "7")
+	expect("the failing case is on the board", output_view(0).value_labels[0].text, "7")
 	expect("the failing case is marked in words", card(0).text.begins_with("Case 1: wrong"), true)
 	expect("only the failing case is selected", card(0).button_pressed and not card(2).button_pressed, true)
 
@@ -758,7 +888,7 @@ func check_unseen_case() -> void:
 	drag_wire(input_view(0), honest.input_ports[0])
 	drag_wire(input_view(2), honest.input_ports[1])
 	drag_wire(honest, output_view(1).input_ports[0])
-	expect("the lucky wiring fits the visible case", output_view(0).value_label.text, "10")
+	expect("the lucky wiring fits the visible case", output_view(0).value_labels[0].text, "10")
 
 	for attempt in 2:
 		player.click(player.center(level.run_button))
@@ -769,7 +899,7 @@ func check_unseen_case() -> void:
 	expect("the generated case is on the board", card(1).button_pressed, true)
 	expect(
 		"the message gives the board's value for the generated case",
-		level.message.text.contains("your board says %s." % output_view(0).value_label.text),
+		level.message.text.contains("your board says %s." % output_view(0).value_labels[0].text),
 		true
 	)
 
@@ -830,7 +960,7 @@ func check_progress() -> void:
 	expect("the toolbox is on the map", main.map.toolbox.text, "Your toolbox: Multiply ×")
 	await picture("map")
 	await choose_level(1)
-	expect("wiring survives a restart", output_view(0).value_label.text, "15")
+	expect("wiring survives a restart", output_view(0).value_labels[0].text, "15")
 	var restored: PartView = board.parts.get_child(0)
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("a smaller window moves the part", restored.position == place, false)
@@ -947,6 +1077,16 @@ func levels_with_curves() -> Dictionary[String, String]:
 	return texts
 
 
+func levels_with_blame() -> Dictionary[String, String]:
+	var texts: Dictionary[String, String] = {}
+	for number in [3, 4, 5, 4]:
+		var text := FileAccess.get_file_as_string("res://levels/2-0%d.toml" % number)
+		texts["1-0%d.toml" % (texts.size() + 1)] = text.replace(
+			"parts = []\nfewest_parts = 1", 'parts = ["dial", "multiply", "add"]\nfewest_parts = 1'
+		)
+	return texts
+
+
 func list_lengths() -> Array:
 	return board.wire_layer.wires.map(func(wire: WireLayer.Wire) -> int: return wire.list_length)
 
@@ -977,7 +1117,7 @@ func open_only_level(text: String) -> void:
 
 func open_two_levels() -> void:
 	var text := FileAccess.get_file_as_string(LEVEL)
-	var first := text.replace("unlocks = []", 'unlocks = ["multiply"]')
+	var first := text.replace('"multiply_backward"', '"multiply"')
 	var second := text.replace('"multiply", "add"', '"add"').replace("Blame the inputs", "Second")
 	await start_game(write_levels({"1-01.toml": first, "1-02.toml": second}), new_save_path())
 
@@ -1081,13 +1221,13 @@ func output_view(index: int) -> NodeView:
 	return board.outputs.get_child(index)
 
 
-func drag_wire(source: NodeView, target: Port) -> void:
+func drag_wire(source: NodeView, target: Port, slot := 0) -> void:
 	var end := player.center(target) if target else player.center(board.surface) + Vector2(0, 200)
-	player.drag(player.center(source.output_port), end)
+	player.drag(player.center(source.output_ports[slot]), end)
 
 
-func key_wire(source: NodeView, target: Port) -> void:
-	reach(source.output_port)
+func key_wire(source: NodeView, target: Port, slot := 0) -> void:
+	reach(source.output_ports[slot])
 	player.press(KEY_ENTER)
 	reach(target)
 	player.press(KEY_ENTER)

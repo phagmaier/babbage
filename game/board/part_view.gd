@@ -37,13 +37,13 @@ static func create(id: int, part_title: String, input_count: int) -> PartView:
 func build(id: int, part_title: String, input_count: int) -> void:
 	prepare_part(id, part_title, EXTENT)
 	title_label.position = Vector2(TITLE_LEFT, 8)
-	value_label.position = Vector2(TITLE_LEFT, 44)
+	value_labels[0].position = Vector2(TITLE_LEFT, 44)
 	for slot in input_count:
 		add_input_port(
 			"%s input of %s" % [ORDINALS[slot], part_title],
 			Vector2(-PORT_OVERHANG, FIRST_INPUT_TOP + slot * INPUT_SPACING)
 		)
-	add_output_port(Vector2(EXTENT.x - PORT_OVERHANG, FIRST_INPUT_TOP + INPUT_SPACING))
+	add_output_port(part_title, Vector2(EXTENT.x - PORT_OVERHANG, FIRST_INPUT_TOP + INPUT_SPACING))
 	add_remove_button()
 
 

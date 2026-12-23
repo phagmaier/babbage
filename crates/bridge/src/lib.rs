@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use babbage_core::board::{self, NodeId, PartKind, Socket};
+use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
 use babbage_core::number_text::{number_text, typed_number};
 use babbage_core::value::{Shape, Value};
@@ -414,8 +414,8 @@ impl Report {
 struct Board {
     wiring: board::Board,
     inputs: BTreeMap<NodeId, Value>,
-    values: BTreeMap<NodeId, Value>,
-    shapes: BTreeMap<NodeId, Shape>,
+    values: BTreeMap<Outlet, Value>,
+    shapes: BTreeMap<Outlet, Shape>,
 }
 
 #[godot_api]
@@ -477,6 +477,11 @@ impl Board {
     }
 
     #[func]
+    fn output_names(&self, part: u32) -> PackedStringArray {
+        texts(self.kind(part).map_or(&[][..], PartKind::output_names))
+    }
+
+    #[func]
     fn dial_names(&self, part: u32) -> PackedStringArray {
         texts(self.kind(part).map_or(&[][..], PartKind::dial_names))
     }
@@ -530,8 +535,9 @@ impl Board {
     }
 
     #[func]
-    fn add_wire(&mut self, source: u32, node: u32, slot: u32) -> GString {
-        let attempt = self.wiring.connect(NodeId(source), socket(node, slot));
+    fn add_wire(&mut self, source: u32, source_slot: u32, node: u32, slot: u32) -> GString {
+        let source = outlet(source, source_slot);
+        let attempt = self.wiring.connect(source, socket(node, slot));
         self.settle();
         match attempt {
             Ok(()) => GString::new(),
@@ -549,7 +555,14 @@ impl Board {
     fn wire_source(&self, node: u32, slot: u32) -> i64 {
         self.wiring
             .source(socket(node, slot))
-            .map_or(Self::NOTHING, |source| source.0.into())
+            .map_or(Self::NOTHING, |source| source.node.0.into())
+    }
+
+    #[func]
+    fn wire_source_slot(&self, node: u32, slot: u32) -> i64 {
+        self.wiring
+            .source(socket(node, slot))
+            .map_or(Self::NOTHING, |source| source.slot as i64)
     }
 
     #[func]
@@ -563,20 +576,20 @@ impl Board {
     }
 
     #[func]
-    fn has_value(&self, node: u32) -> bool {
-        self.values.contains_key(&NodeId(node))
+    fn has_value(&self, node: u32, slot: u32) -> bool {
+        self.values.contains_key(&outlet(node, slot))
     }
 
     #[func]
-    fn value_text(&self, node: u32) -> GString {
+    fn value_text(&self, node: u32, slot: u32) -> GString {
         self.values
-            .get(&NodeId(node))
+            .get(&outlet(node, slot))
             .map_or_else(|| NO_VALUE.into(), |value| value.text().as_str().into())
     }
 
     #[func]
-    fn list_length(&self, node: u32) -> u32 {
-        match self.shapes.get(&NodeId(node)) {
+    fn list_length(&self, node: u32, slot: u32) -> u32 {
+        match self.shapes.get(&outlet(node, slot)) {
             Some(Shape::List(length)) => *length as u32,
             Some(Shape::Number) | None => 0,
         }
@@ -589,6 +602,13 @@ impl Board {
     fn settle(&mut self) {
         self.values = self.wiring.evaluate(&self.inputs);
         self.shapes = self.wiring.shapes().unwrap_or_default();
+    }
+}
+
+fn outlet(node: u32, slot: u32) -> Outlet {
+    Outlet {
+        node: NodeId(node),
+        slot: slot as usize,
     }
 }
 

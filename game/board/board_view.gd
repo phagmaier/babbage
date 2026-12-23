@@ -117,18 +117,13 @@ func adopt_part(id: int) -> PartView:
 
 
 func create_part(id: int) -> PartView:
-	var title := board.title_of(id)
-	var input_count := board.input_count(id)
-	var dial_count := board.dial_count(id)
 	if board.is_built_by_player(id):
-		var built := BuiltView.create_built(
-			id, title, input_count, board.input_names(id), dial_count, board.dial_names(id)
-		)
+		var built := BuiltView.create_built(board, id)
 		built.opening_requested.connect(opening_requested.emit)
 		return built
-	if dial_count:
-		return DialView.create_dial(id, title)
-	return PartView.create(id, title, input_count)
+	if board.dial_count(id):
+		return DialView.create_dial(id, board.title_of(id))
+	return PartView.create(id, board.title_of(id), board.input_count(id))
 
 
 func turn_dial(part: PartView, dial: int, towards: float) -> void:
@@ -165,7 +160,7 @@ func remove_part(part: PartView) -> void:
 
 
 func plug(target: Port) -> void:
-	var refusal := board.add_wire(picked.node_id, target.node_id, target.slot)
+	var refusal := board.add_wire(picked.node_id, picked.slot, target.node_id, target.slot)
 	drop_wire()
 	if refusal:
 		say(refusal)
@@ -287,21 +282,28 @@ func is_wired(port: Port) -> bool:
 
 
 func refresh() -> void:
-	empty_hint.visible = parts.get_child_count() == 0
 	for view: NodeView in views.values():
 		var id := view.node_id
-		var is_known := board.has_value(id)
 		var is_blame := board.carries_blame(id)
-		view.show_value(board.value_text(id), is_known, is_blame, board.list_length(id) > 0)
+		for slot in view.value_labels.size():
+			view.show_value(
+				slot,
+				board.value_text(id, slot),
+				board.has_value(id, slot),
+				is_blame,
+				board.list_length(id, slot) > 0
+			)
 		if view is PartView:
 			for dial: int in view.dials.size():
 				view.dials[dial].show_setting(board.setting_of(id, dial), board.setting_text(id, dial))
-		if view.output_port:
-			view.output_port.show_state(is_known, is_blame, view.output_port == picked, false)
+		for port in view.output_ports:
+			port.show_state(board.has_value(id, port.slot), is_blame, port == picked, false)
+		var is_end := view.output_ports.is_empty()
 		for port in view.input_ports:
 			var source := board.wire_source(id, port.slot)
 			var wired := source != Board.NOTHING
-			port.show_state(wired, wired and board.carries_blame(source), false, picked != null)
+			var takes_blame := is_blame if is_end else wired and board.carries_blame(source)
+			port.show_state(wired, takes_blame, false, picked != null)
 	refresh_wires()
 
 
@@ -311,7 +313,9 @@ func refresh_wires() -> void:
 		for port in view.input_ports:
 			var source := board.wire_source(port.node_id, port.slot)
 			if source != Board.NOTHING:
-				wires.append(wire_from(views[source].output_port, port.center_in(surface), port))
+				var outlet := views[source].output_ports[board.wire_source_slot(port.node_id, port.slot)]
+				wires.append(wire_from(outlet, port.center_in(surface), port))
+	empty_hint.visible = parts.get_child_count() == 0 and wires.is_empty()
 	var draft: WireLayer.Wire = null
 	if picked and loose_end.is_finite():
 		draft = wire_from(picked, loose_end, null)
@@ -324,8 +328,8 @@ func wire_from(source: Port, to: Vector2, target: Port) -> WireLayer.Wire:
 		to,
 		target,
 		board.carries_blame(source.node_id),
-		board.has_value(source.node_id),
-		board.list_length(source.node_id)
+		board.has_value(source.node_id, source.slot),
+		board.list_length(source.node_id, source.slot)
 	)
 
 

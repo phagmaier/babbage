@@ -12,7 +12,7 @@ hints = [
 parts = ["multiply", "add"]
 fewest_parts = 2
 backward_side_of = "multiply"
-unlocks = []
+unlocks = ["multiply_backward"]
 
 cases = [
   { a = 3, b = 5, "incoming blame" = 2 },

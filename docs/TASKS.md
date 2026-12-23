@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-014
-- Last done: BAB-013
+- Next: BAB-015
+- Last done: BAB-014
 
 M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change M3. M4 and M5 are outlined, because what M3 shows about training will change them.
 
@@ -18,19 +18,14 @@ M1 is done, and M2 only lacks its playtest. The user decided on 2026-12-23 that 
 
 ## M3: Chapter 2, where Babbage learns by itself
 
-Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself. Level 2.4 already exists, so it follows 2.2 until 2.3 is added.
-
-- [ ] BAB-014: Play levels 2.3 to 2.5 and keep the backward parts
-  - Spec: LEVELS.md 2.3 to 2.5, Reusing parts, Slope before blame, Expected blame
-  - Files: `crates/core/src/board.rs`, `crates/core/src/layout.rs`, `crates/bridge/`, `game/board/`, `game/levels/`
-  - Note: 2.3 has to introduce the word "blame" and its orange marks, since 2.1 and 2.2 only speak of a slope.
-  - Note: the riskiest change here. The backward sides of Add and Multiply each send out two results, but a wire can only name the part it comes from, not which output. Existing saves must still load, so a wire saved without an output means the first one. `unlocks` in 2.4 is empty and gains its part here.
-  - Done when: a part can have several outputs, each wired by mouse and keyboard; a save written before this change opens with nothing cleared; the player builds the backward sides of Add, Multiply, and Error, and each unlocks a part that can be placed and opened; a test compares each fast equivalent with nudges on generated inputs.
+Say "blame" in level text through 2.5. Level 2.6 introduces "gradient". The map finds new level files by itself.
 
 - [ ] BAB-015: Send blame through a whole Neuron in level 2.6
-  - Spec: LEVELS.md 2.6, Lists · Depends on: BAB-014
+  - Spec: LEVELS.md 2.6, Lists, Backward parts
   - Files: `crates/core/`, `game/levels/`
   - Note: the blame reaching a Neuron is one number, but the blame for its dials is a list, and a number is never stretched to fit a list. The plan is to supply Total's backward side here, as 1.6 supplied Total: it gives every place in the list the same blame. Level outputs only accept single numbers today and must accept lists.
+  - Note: Add, backward and Multiply, backward already take lists, but no level has shown them with any. `PartKind::output_shape` gives one shape for all of a part's outputs, and the Neuron's backward side needs one for each. A backward part has about 105 pixels for each value, so check how a list of 3 looks there.
+  - Note: opening a backward part that receives lists needs care. The boards from 2.3 and 2.4 have single-number inputs, so the wires inside wouldn't be drawn as lists, and a Dial in the player's wiring would cut a list down to its first number.
   - Done when: blame from Error reaches every dial and the start; a missing link names the dial that gets no blame; a test nudges every dial of the whole machine and matches the player's wiring and the fast equivalent; the level introduces "gradient" as the usual name for blame; the Neuron's backward side is unlocked.
 
 - [ ] BAB-016: Add up blame from two roads in level 2.7

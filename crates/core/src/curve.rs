@@ -50,9 +50,7 @@ impl Curve {
     }
 
     pub fn slope_at(&self, setting: f64) -> f64 {
-        PartKind::Nudge
-            .output(&self.errors_around_nudge(setting), &[])
-            .numbers()[0]
+        PartKind::Nudge.outputs(&self.errors_around_nudge(setting), &[])[0].numbers()[0]
     }
 
     pub fn points(&self) -> Vec<(f64, f64)> {

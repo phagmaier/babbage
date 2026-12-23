@@ -1,0 +1,281 @@
+version = 1
+
+[[levels.1-03.board.parts]]
+kind = "dial"
+at = [200.0, 56.0]
+setting = -1.0
+
+[[levels.1-03.board.parts]]
+kind = "multiply"
+at = [220.5, 180.0]
+
+[[levels.1-03.board.parts]]
+kind = "multiply"
+at = [400.0, 56.0]
+
+[[levels.1-03.board.parts]]
+kind = "add"
+at = [400.0, 180.0]
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 2
+
+[levels.1-03.board.wires.to]
+output = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+input = 1
+
+[levels.1-03.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 0
+
+[levels.1-03.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 3
+
+[levels.1-03.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 3
+
+[levels.1-03.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+input = 0
+
+[levels.1-03.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 1
+
+[levels.1-03.board.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-03.solution.parts]]
+kind = "dial"
+at = [200.0, 56.0]
+setting = -1.0
+
+[[levels.1-03.solution.parts]]
+kind = "multiply"
+at = [220.5, 180.0]
+
+[[levels.1-03.solution.parts]]
+kind = "multiply"
+at = [400.0, 56.0]
+
+[[levels.1-03.solution.parts]]
+kind = "add"
+at = [400.0, 180.0]
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 2
+
+[levels.1-03.solution.wires.to]
+output = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+input = 1
+
+[levels.1-03.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 0
+
+[levels.1-03.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 3
+
+[levels.1-03.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 3
+
+[levels.1-03.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+input = 0
+
+[levels.1-03.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 1
+
+[levels.1-03.solution.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.2-04.board.parts]]
+kind = "multiply"
+at = [300.0, 56.0]
+
+[[levels.2-04.board.parts]]
+kind = "multiply"
+at = [300.0, 180.0]
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+part = 0
+
+[levels.2-04.board.wires.to]
+output = 0
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+part = 1
+
+[levels.2-04.board.wires.to]
+output = 1
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 1
+
+[levels.2-04.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 2
+
+[levels.2-04.board.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 0
+
+[levels.2-04.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 2
+
+[levels.2-04.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-04.solution.parts]]
+kind = "multiply"
+at = [300.0, 56.0]
+
+[[levels.2-04.solution.parts]]
+kind = "multiply"
+at = [300.0, 180.0]
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+part = 0
+
+[levels.2-04.solution.wires.to]
+output = 0
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+part = 1
+
+[levels.2-04.solution.wires.to]
+output = 1
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 1
+
+[levels.2-04.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 2
+
+[levels.2-04.solution.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 0
+
+[levels.2-04.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 2
+
+[levels.2-04.solution.wires.to.part]
+index = 1
+slot = 1
+
+# end of save

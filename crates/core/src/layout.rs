@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::board::{Board, NodeId, PartKind, Socket};
+use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 
 pub type Place = (f32, f32);
 
@@ -47,8 +47,14 @@ impl Setting {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Wire {
+    #[serde(default, skip_serializing_if = "is_first")]
+    from_output: usize,
     from: Source,
     to: Target,
+}
+
+fn is_first(output: &usize) -> bool {
+    *output == 0
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -84,9 +90,9 @@ impl Layout {
             wires: board
                 .wires()
                 .filter_map(|(source, socket)| {
-                    let from = index_in(&inputs, source)
+                    let from = index_in(&inputs, source.node)
                         .map(Source::Input)
-                        .or_else(|| index_in(&parts, source).map(Source::Part))?;
+                        .or_else(|| index_in(&parts, source.node).map(Source::Part))?;
                     let to = index_in(&outputs, socket.node)
                         .map(Target::Output)
                         .or_else(|| {
@@ -95,7 +101,11 @@ impl Layout {
                                 slot: socket.slot,
                             })
                         })?;
-                    Some(Wire { from, to })
+                    Some(Wire {
+                        from_output: source.slot,
+                        from,
+                        to,
+                    })
                 })
                 .collect(),
         }
@@ -124,7 +134,7 @@ impl Layout {
             places.push(part.at);
         }
         for wire in &self.wires {
-            let source = match wire.from {
+            let node = match wire.from {
                 Source::Input(index) => *inputs.get(index)?,
                 Source::Part(index) => *parts.get(index)?,
             };
@@ -137,6 +147,10 @@ impl Layout {
                     node: *parts.get(index)?,
                     slot,
                 },
+            };
+            let source = Outlet {
+                node,
+                slot: wire.from_output,
             };
             board.connect(source, socket).ok()?;
         }
