@@ -1,0 +1,113 @@
+use crate::random::Random;
+use std::collections::BTreeMap;
+
+pub const SYMBOLS: usize = 27;
+pub const END_MARK: u8 = 0;
+
+pub type Name = Vec<u8>;
+
+pub fn parse_names(text: &str) -> Result<Vec<Name>, String> {
+    text.lines()
+        .enumerate()
+        .map(|(index, line)| {
+            if line.is_empty() || !line.bytes().all(|byte| byte.is_ascii_lowercase()) {
+                return Err(format!(
+                    "line {}: \"{line}\" must contain only the letters a to z",
+                    index + 1
+                ));
+            }
+            Ok(line.bytes().map(|byte| byte - b'a' + 1).collect())
+        })
+        .collect()
+}
+
+pub fn spell(name: &[u8]) -> String {
+    name.iter()
+        .map(|symbol| match *symbol {
+            END_MARK => '.',
+            letter => char::from(b'a' + letter - 1),
+        })
+        .collect()
+}
+
+pub struct SplitNames {
+    pub training: Vec<Name>,
+    pub held_out: Vec<Name>,
+}
+
+pub fn hold_out_tenth(mut names: Vec<Name>, random: &mut Random) -> SplitNames {
+    random.shuffle(&mut names);
+    let held_out = names.split_off(names.len() - names.len() / 10);
+    SplitNames {
+        training: names,
+        held_out,
+    }
+}
+
+pub struct ContextCounts {
+    pub context: Vec<u8>,
+    pub next: [f64; SYMBOLS],
+}
+
+pub fn count_contexts(names: &[Name], context_length: usize) -> Vec<ContextCounts> {
+    let mut counts: BTreeMap<Vec<u8>, [f64; SYMBOLS]> = BTreeMap::new();
+    for name in names {
+        let mut context = vec![END_MARK; context_length];
+        for &symbol in name.iter().chain([&END_MARK]) {
+            counts.entry(context.clone()).or_insert([0.0; SYMBOLS])[usize::from(symbol)] += 1.0;
+            context.rotate_left(1);
+            context[context_length - 1] = symbol;
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(context, next)| ContextCounts { context, next })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unusable_line_is_reported_with_its_number() {
+        assert_eq!(
+            parse_names("ada\nZoë\n").unwrap_err(),
+            "line 2: \"Zoë\" must contain only the letters a to z"
+        );
+    }
+
+    #[test]
+    fn contexts_start_from_end_marks_and_finish_with_one() {
+        let names = parse_names("ada\nad\n").unwrap();
+        let seen: Vec<(String, String)> = count_contexts(&names, 2)
+            .iter()
+            .map(|counts| {
+                let next = (0..SYMBOLS as u8)
+                    .filter(|symbol| counts.next[usize::from(*symbol)] > 0.0)
+                    .map(|symbol| {
+                        format!("{}{}", spell(&[symbol]), counts.next[usize::from(symbol)])
+                    })
+                    .collect();
+                (spell(&counts.context), next)
+            })
+            .collect();
+        let expected = [("..", "a2"), (".a", "d2"), ("ad", ".1a1"), ("da", ".1")]
+            .map(|(context, next)| (context.to_string(), next.to_string()));
+        assert_eq!(seen, expected);
+    }
+
+    #[test]
+    fn held_out_names_are_never_in_training() {
+        let names =
+            parse_names(&('a'..='z').map(|c| format!("{c}\n")).collect::<String>()).unwrap();
+        let split = hold_out_tenth(names, &mut Random::from_seed(3));
+        assert_eq!((split.training.len(), split.held_out.len()), (24, 2));
+        assert!(
+            split
+                .held_out
+                .iter()
+                .all(|name| !split.training.contains(name))
+        );
+    }
+}

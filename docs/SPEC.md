@@ -102,7 +102,9 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Renderer:** Godot's Compatibility renderer, because the game is 2D and must run without a dedicated graphics card.
 - **Levels as data:** level text, parts, cases, and hints live in data files, so most levels need no new code.
 - **Player code language:** Starlark is the first choice because its syntax follows Python and it has no file or network access by default. How to stop long-running code in its Rust version is unconfirmed. If it can't be stopped safely, choose another embedded language.
-- **Names data:** US Social Security national baby names, published as CC0.
+- **Names data:** US Social Security national baby names, published as CC0. The game uses the 7,618 names with at least 2,000 uses, each once. See [data/names](../data/names/README.md).
+- **Letter models:** the one-letter model has no hidden layer. The three-letter model has 128 hidden neurons whose bend is `max(0, x)`, for 13,979 dials. Every step uses the average error over all training names, so chapter 3 needs nothing from chapters 4 and 5. Identical contexts are counted once and weighted, which gives the same result faster. Settings are in `crates/core/src/bin/train_names.rs`, results under [Measurements](#measurements).
+- **Overfitting in 3.11:** train on 500 names there. With the full list, held-out error levels off instead of climbing, so the player wouldn't see memorizing happen.
 - **"Blame" first:** the plain word comes before the technical one.
 
 ## Acceptance for the first version
@@ -145,6 +147,21 @@ Matrix multiplication (192x192, 32-bit floats) on an Intel i5-9400 with 6 cores 
 | Native, AVX2 | 110 GFLOP/s | 600 GFLOP/s |
 | WebAssembly, relaxed SIMD | 40 GFLOP/s | 239 GFLOP/s |
 | WebAssembly, standard SIMD | 29 GFLOP/s | 170 GFLOP/s |
+
+### Letter models
+
+Same computer, 2026-12-22, one thread, release build, seed 1, one name in ten held out. Error is the average surprise per letter, using natural logarithms. Rerun with `nix develop -c cargo run --release -p babbage-core --bin train_names`, adding settings such as `-- seed=2 hidden=64`.
+
+| Model | Steps | Step size | Time | Training error | Held-out error |
+| --- | --- | --- | --- | --- | --- |
+| One letter | 100,000 | 5 | 1.4 s | 2.3941 | 2.4050 |
+| Three letters, 128 hidden | 1,300 | 2 | 16.4 s | 1.9930 | 2.0961 |
+
+- The count table's training error is 2.3939. No chance in the one-letter model differs from the table by more than 0.0013.
+- Seeds 2 and 3 gave the three-letter model held-out errors of 2.041 and 2.082.
+- With 64 hidden neurons, held-out error stayed near 2.09 to 2.11 even after 36 s. With 32 it stayed near 2.12.
+- With 500 training names, training error fell to 1.21 while held-out error rose from 2.47 to 3.87 in 20 s, and most invented names were real ones.
+- The 20 names from the three-letter model: raci, gardona, lannishannacklynnaya, donnylen, isha, acheliver, shari, kally, strinza, glie, ckandlyn, lynn, croyathyla, slollynn, zella, conson, ezwahla, jailyn, cla, tabyailasarco. Isha, shari, lynn, zella, and jailyn are real. Most of the rest read as names, a few are too long or hard to say, and they are far better than the one-letter model's (ondevarie, th, q, ldiacrya).
 
 ## References
 

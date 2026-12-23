@@ -1,3 +1,7 @@
+pub mod letter_model;
+pub mod names;
+pub mod random;
+
 pub fn guess(input: f64, dial: f64) -> f64 {
     input * dial
 }

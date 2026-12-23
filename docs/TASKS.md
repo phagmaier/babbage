@@ -4,18 +4,12 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-002
-- Last done: BAB-001
+- Next: BAB-003
+- Last done: BAB-002
 
 M1 and M2 are detailed. Later milestones are outlined, because what M1 and M2 show about the board and the difficulty will change them.
 
 ## M1: One real level, and proof the ending works
-
-- [ ] BAB-002: Train a name model in Rust and choose its size
-  - Spec: Training, Acceptance (3.9 to 3.12) · Depends on: BAB-001
-  - Files: `crates/core/`, `data/names/`
-  - An investigation that ends in a decision. It comes early because the first version's ending depends on it.
-  - Done when: a command-line run trains the one-letter and three-letter models on the CC0 names data and prints training time, error on held-out names, and 20 generated names. Gradients match small nudges in a test. The chosen model size, settings, name list, and results are recorded in SPEC.md, and the three-letter model trains in under a minute on the i5-9400. If the names aren't convincing or training is too slow, record what must change in chapter 3.
 
 - [ ] BAB-003: Wire a board and watch values move
   - Spec: Playing a level · Depends on: BAB-001
@@ -76,7 +70,7 @@ Outcomes: slope and step levels with a visible error curve; backward sides for A
 
 ## M4: Chapter 3 (outline)
 
-Goal: Babbage speaks. Spec: Code levels, Story, LEVELS.md chapter 3. Uses the model settings from BAB-002.
+Goal: Babbage speaks. Spec: Code levels, Story, LEVELS.md chapter 3. Uses the letter models, settings, and names already in `crates/core` and `data/names`.
 
 Outcomes: letter input and count tables; a choice of player code language, with proof that endless code can be stopped; code levels 3.3 and 3.12; surprise, entropy, softmax, and cross-entropy parts; the comparison between the trained model and the counts; the three-letter model; held-out names; the first-words scene; the probability and entropy skip challenges.
 
