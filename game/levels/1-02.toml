@@ -1,0 +1,34 @@
+title = "A head start"
+story = [
+  "This runner didn’t begin at the starting line. At 0 seconds they were already some meters ahead.",
+  "Multiplying can’t produce that head start, because 0 times any dial is still 0. It has to be added. A dial that is added like this is called a bias.",
+]
+goal = "Add a second dial to the guess. Then turn both dials until the guess matches the answer in every case."
+hints = [
+  "At 0 seconds the runner hasn’t moved yet. What does the answer in that case tell you?",
+  "The guess is seconds × one dial + the other dial. The answer at 0 seconds is the head start alone. How much the answer grows with each second is the speed.",
+  "Wire seconds and one Dial into a Multiply. Wire the Multiply and a second Dial into an Add, and the Add to “guess”. At 0 seconds the answer is 4, so set the second dial to 4. Over the first 2 seconds the answer grows from 4 to 7, which is 1.5 each second, so set the first dial to 1.5.",
+]
+parts = ["add"]
+fewest_parts = 4
+unlocks = ["add"]
+
+cases = [
+  { seconds = 2 },
+  { seconds = 0 },
+  { seconds = 6 },
+  { seconds = 10 },
+]
+
+[pattern]
+weights = { seconds = 1.5 }
+start = 4
+
+[[inputs]]
+name = "seconds"
+signal = "forward"
+lowest = 0
+highest = 20
+
+[[outputs]]
+name = "guess"

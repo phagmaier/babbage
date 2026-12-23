@@ -1,0 +1,35 @@
+title = "One dial"
+story = [
+  "This is Babbage, a machine with nothing inside yet. You are going to build it, piece by piece.",
+  "A runner keeps a steady speed. Babbage gets the seconds that have passed and has to guess how many meters the runner has covered. Each case under the board is one example, with the real answer.",
+  "A dial holds a number you can change. The usual name for it is a weight.",
+]
+goal = "Multiply the seconds by a dial. Then turn the dial until the guess matches the answer in every case."
+hints = [
+  "Pick one case. Which number, multiplied by its seconds, gives its answer?",
+  "The guess is seconds × dial. In case 1 the answer after 2 seconds is 5, so the dial must be whatever turns 2 into 5. One runner has one speed, so the same number has to work in every case.",
+  "Add a Dial and a Multiply. Wire seconds and the Dial into the Multiply, then wire the Multiply to “guess”. Because 5 ÷ 2 = 2.5, set the dial to 2.5: drag its knob, press the arrow keys, or type the number.",
+]
+parts = ["dial", "multiply"]
+fewest_parts = 2
+unlocks = ["dial", "multiply"]
+
+cases = [
+  { seconds = 2 },
+  { seconds = 4 },
+  { seconds = 7 },
+  { seconds = 10 },
+]
+
+[pattern]
+weights = { seconds = 2.5 }
+start = 0
+
+[[inputs]]
+name = "seconds"
+signal = "forward"
+lowest = 0
+highest = 20
+
+[[outputs]]
+name = "guess"

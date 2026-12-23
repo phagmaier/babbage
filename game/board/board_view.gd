@@ -1,8 +1,8 @@
 class_name BoardView
 extends VBoxContainer
 
-signal wiring_changed
-signal parts_moved
+signal changed
+signal settled
 
 const END_EDGE := 16.0
 const DROP_REACH := 30.0
@@ -16,6 +16,8 @@ const PLACES_TO_TRY := 24
 const NO_PICK_MESSAGE := "Take a wire from a filled dot first, then choose this one."
 const HELP_START := "Tab reaches every part and dot."
 const HELP_PART := "Arrow keys move this part. Delete removes it."
+const HELP_KNOB := "Drag or use arrow keys. Shift is finer, Page keys are faster."
+const HELP_FIELD := "Type a number and press Enter."
 const HELP_OUTPUT := "Press Enter to take a wire from here."
 const HELP_PICKED := "Go to a hollow dot and press Enter. Escape cancels."
 const HELP_CONNECT := "Press Enter to connect here. Escape cancels."
@@ -88,13 +90,35 @@ func add_part(kind: String, hide_focus: bool) -> void:
 
 
 func adopt_part(id: int) -> PartView:
-	var part := PartView.create(id, board.title_of(id), board.input_count(id))
+	var part := create_part(id)
 	adopt(part, parts)
 	part.grabbed.connect(func(_part: PartView) -> void: drop_wire())
 	part.moved.connect(func(_part: PartView) -> void: refresh_wires())
-	part.settled.connect(func(_part: PartView) -> void: parts_moved.emit())
+	part.settled.connect(func(_part: PartView) -> void: settled.emit())
 	part.removal_requested.connect(remove_part)
 	return part
+
+
+func create_part(id: int) -> PartView:
+	if not board.is_dial(id):
+		return PartView.create(id, board.title_of(id), board.input_count(id))
+	var dial := DialView.create_dial(id, board.title_of(id))
+	dial.turned.connect(turn_dial)
+	dial.typed.connect(type_dial)
+	return dial
+
+
+func turn_dial(dial: DialView, towards: float) -> void:
+	board.turn_dial(dial.node_id, towards)
+	show_change()
+
+
+func type_dial(dial: DialView, text: String) -> void:
+	var refusal := board.type_dial(dial.node_id, text)
+	if refusal:
+		say(refusal)
+	else:
+		accept_change()
 
 
 func places() -> PackedVector2Array:
@@ -221,9 +245,14 @@ func follow_focus(control: Control) -> void:
 
 
 func accept_change() -> void:
+	show_change()
+	settled.emit()
+
+
+func show_change() -> void:
 	say("")
 	refresh()
-	wiring_changed.emit()
+	changed.emit()
 
 
 func say(message: String) -> void:
@@ -241,6 +270,8 @@ func refresh() -> void:
 		var is_known := board.has_value(id)
 		var is_blame := board.carries_blame(id)
 		view.show_value(board.value_text(id), is_known, is_blame)
+		if view is DialView:
+			view.show_setting(board.setting_of(id), board.value_text(id))
 		if view.output_port:
 			view.output_port.show_state(is_known, is_blame, view.output_port == picked, false)
 		for port in view.input_ports:
@@ -282,6 +313,10 @@ func help_for(control: Control) -> String:
 		return HELP_START
 	if control is PartView:
 		return HELP_PART
+	if control is DialKnob:
+		return HELP_KNOB
+	if control is LineEdit:
+		return HELP_FIELD
 	if control is not Port:
 		return HELP_START
 	var port: Port = control

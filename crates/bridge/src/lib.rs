@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use babbage_core::board::{self, NodeId, PartKind, Socket};
 use babbage_core::layout::Place;
-use babbage_core::number_text::number_text;
+use babbage_core::number_text::{number_text, typed_number};
 use babbage_core::{campaign, level};
 use godot::prelude::*;
 
@@ -199,6 +199,18 @@ impl Level {
     }
 
     #[func]
+    fn comparison_text(&self, board: Gd<Board>, case: u32) -> GString {
+        let wiring = &board.bind().wiring;
+        self.contents
+            .comparison(wiring, case as usize)
+            .map_or_else(GString::new, |comparison| {
+                let guess = value_text(comparison.guess);
+                let answer = number_text(comparison.answer);
+                format!("answer {answer}\nguess {guess}").as_str().into()
+            })
+    }
+
+    #[func]
     fn show_case(&self, mut board: Gd<Board>, case: u32) {
         let mut board = board.bind_mut();
         board.inputs = self.contents.values_on(&board.wiring, case as usize);
@@ -227,6 +239,11 @@ struct Board {
 impl Board {
     #[constant]
     const NOTHING: i64 = -1;
+
+    #[func]
+    fn dial_limit() -> f64 {
+        board::DIAL_LIMIT
+    }
 
     #[func]
     fn part_title(kind: GString) -> GString {
@@ -259,6 +276,37 @@ impl Board {
     #[func]
     fn add_part(&mut self, kind: GString) -> i64 {
         part_kind(&kind).map_or(Self::NOTHING, |kind| self.wiring.add_part(kind).0.into())
+    }
+
+    #[func]
+    fn is_dial(&self, part: u32) -> bool {
+        self.dial_setting(part).is_some()
+    }
+
+    #[func]
+    fn setting_of(&self, dial: u32) -> f64 {
+        self.dial_setting(dial).unwrap_or_default()
+    }
+
+    #[func]
+    fn turn_dial(&mut self, dial: u32, towards: f64) {
+        self.wiring.turn_dial(NodeId(dial), towards);
+        self.settle();
+    }
+
+    #[func]
+    fn type_dial(&mut self, dial: u32, text: GString) -> GString {
+        let Some(setting) = typed_number(&text.to_string()) else {
+            return "A dial needs a number, such as 2.5.".into();
+        };
+        if setting.abs() > board::DIAL_LIMIT {
+            let limit = number_text(board::DIAL_LIMIT);
+            return format!("A dial only goes from −{limit} to {limit}.")
+                .as_str()
+                .into();
+        }
+        self.turn_dial(dial, setting);
+        GString::new()
     }
 
     #[func]
@@ -307,14 +355,22 @@ impl Board {
 
     #[func]
     fn value_text(&self, node: u32) -> GString {
-        self.values
-            .get(&NodeId(node))
-            .map_or_else(|| "–".into(), |value| number_text(*value).as_str().into())
+        value_text(self.values.get(&NodeId(node)).copied())
+            .as_str()
+            .into()
+    }
+
+    fn dial_setting(&self, part: u32) -> Option<f64> {
+        self.wiring.dial_setting(NodeId(part))
     }
 
     fn settle(&mut self) {
         self.values = self.wiring.evaluate(&self.inputs);
     }
+}
+
+fn value_text(value: Option<f64>) -> String {
+    value.map_or_else(|| "–".to_owned(), number_text)
 }
 
 fn socket(node: u32, slot: u32) -> Socket {

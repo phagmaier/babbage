@@ -3,6 +3,7 @@ class_name GameTheme
 const NODE_TITLE := &"NodeTitle"
 const NODE_VALUE := &"NodeValue"
 const MUTED_LABEL := &"MutedLabel"
+const DIAL_FIELD := &"DialField"
 const PART_PANEL := &"PartPanel"
 const END_PANEL := &"EndPanel"
 const TITLE := &"TitleLabel"
@@ -28,6 +29,7 @@ static func build() -> Theme:
 	theme.set_font(&"font", GOAL, bold_font())
 	add_panel(theme, PART_PANEL, Palette.PART_EDGE)
 	add_panel(theme, END_PANEL, Palette.LINE)
+	add_dial_field(theme)
 	add_buttons(theme)
 	add_primary_button(theme)
 	add_case_card(theme, CASE_CARD, Palette.TEXT, Palette.LINE)
@@ -46,6 +48,21 @@ static func add_label(theme: Theme, variation: StringName, font_size: int, color
 static func add_panel(theme: Theme, variation: StringName, edge: Color) -> void:
 	theme.set_type_variation(variation, &"Panel")
 	theme.set_stylebox(&"panel", variation, box(Palette.PANEL, edge, 1))
+
+
+static func add_dial_field(theme: Theme) -> void:
+	theme.set_type_variation(DIAL_FIELD, &"LineEdit")
+	theme.set_font(&"font", DIAL_FIELD, value_font())
+	theme.set_font_size(&"font_size", DIAL_FIELD, 18)
+	theme.set_color(&"font_color", DIAL_FIELD, Palette.FORWARD)
+	theme.set_color(&"font_selected_color", DIAL_FIELD, Palette.TEXT)
+	theme.set_color(&"selection_color", DIAL_FIELD, Palette.PART_EDGE)
+	theme.set_color(&"caret_color", DIAL_FIELD, Palette.TEXT)
+	theme.set_constant(&"minimum_character_width", DIAL_FIELD, 0)
+	var normal := box(Palette.INK, Palette.LINE, 1)
+	normal.set_content_margin_all(5)
+	theme.set_stylebox(&"normal", DIAL_FIELD, normal)
+	theme.set_stylebox(&"focus", DIAL_FIELD, box(Color.TRANSPARENT, Palette.TEXT, 2))
 
 
 static func add_buttons(theme: Theme) -> void:

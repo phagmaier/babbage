@@ -4,21 +4,16 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-007
-- Last done: BAB-006
+- Next: BAB-008
+- Last done: BAB-007
 
 M1 is done and M2 is detailed. Later milestones are outlined, because what M2 shows about the board and the difficulty will change them.
 
 ## M2: Chapter 1 playable from start to finish
 
-- [ ] BAB-007: Play levels 1.1 and 1.2
-  - Spec: LEVELS.md 1.1 and 1.2
-  - Files: `game/board/`, `game/levels/`
-  - Note: 2.4 is the only level file so far, so it opens first. Once 1.1 exists it locks until the level before it is solved. List what each new level gives in its `unlocks`.
-  - Done when: a dial can be turned by mouse, keyboard, or typing a number; guesses and answers for all examples are visible while turning; both levels can be solved and a wrong setting explains which example misses and by how much.
-
 - [ ] BAB-008: Play levels 1.3 to 1.5
-  - Spec: LEVELS.md 1.3 to 1.5 · Depends on: BAB-007
+  - Spec: LEVELS.md 1.3 to 1.5
+  - Note: 2.4 opens after the last level before it, so it locks again until 1.5 is solved. List what each new level gives in its `unlocks`.
   - Files: `crates/core/`, `game/levels/`
   - Done when: the player builds Error, Average, and a three-input weighted sum; an Error part that lets positive and negative misses cancel fails with a case that shows it; the solved Error part is reused in 1.4 and can be opened to show the player's own wiring.
 

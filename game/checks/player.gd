@@ -53,6 +53,14 @@ func press(key: Key, with_shift := false) -> void:
 		window.push_input(event)
 
 
+func type(text: String) -> void:
+	for character in text:
+		var event := InputEventKey.new()
+		event.unicode = character.unicode_at(0)
+		event.pressed = true
+		window.push_input(event)
+
+
 func tab_to(control: Control) -> bool:
 	for attempt in 100:
 		if window.gui_get_focus_owner() == control:

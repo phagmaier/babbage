@@ -27,19 +27,23 @@ var home := Vector2.ZERO
 
 static func create(id: int, part_title: String, input_count: int) -> PartView:
 	var view := PartView.new()
-	view.prepare(id, part_title, EXTENT, GameTheme.PART_PANEL)
-	view.focus_mode = Control.FOCUS_ALL
-	view.mouse_default_cursor_shape = Control.CURSOR_MOVE
-	view.title_label.position = Vector2(TITLE_LEFT, 8)
-	view.value_label.position = Vector2(TITLE_LEFT, 44)
+	view.build(id, part_title, input_count)
+	return view
+
+
+func build(id: int, part_title: String, input_count: int) -> void:
+	prepare(id, part_title, EXTENT, GameTheme.PART_PANEL)
+	focus_mode = Control.FOCUS_ALL
+	mouse_default_cursor_shape = Control.CURSOR_MOVE
+	title_label.position = Vector2(TITLE_LEFT, 8)
+	value_label.position = Vector2(TITLE_LEFT, 44)
 	for slot in input_count:
-		view.add_input_port(
+		add_input_port(
 			"%s input of %s" % [ORDINALS[slot], part_title],
 			Vector2(-PORT_OVERHANG, FIRST_INPUT_TOP + slot * INPUT_SPACING)
 		)
-	view.add_output_port(Vector2(EXTENT.x - PORT_OVERHANG, FIRST_INPUT_TOP + INPUT_SPACING))
-	view.add_remove_button()
-	return view
+	add_output_port(Vector2(EXTENT.x - PORT_OVERHANG, FIRST_INPUT_TOP + INPUT_SPACING))
+	add_remove_button()
 
 
 func add_remove_button() -> void:
@@ -89,6 +93,8 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion and is_grabbed:
 		accept_event()
 		place(position + event.position - grab_offset)
+	elif not has_focus():
+		return
 	elif event is InputEventKey and event.pressed:
 		respond_to_key(event)
 	elif DIRECTIONS.keys().any(func(action: StringName) -> bool: return event.is_action_released(action)):

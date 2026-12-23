@@ -16,6 +16,8 @@ pub struct Layout {
 struct PlacedPart {
     kind: String,
     at: Place,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    setting: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,9 +51,10 @@ impl Layout {
             parts: board
                 .parts()
                 .enumerate()
-                .map(|(index, (_, kind))| PlacedPart {
+                .map(|(index, (id, kind))| PlacedPart {
                     kind: kind.name().to_owned(),
                     at: places.get(index).copied().unwrap_or_default(),
+                    setting: board.dial_setting(id),
                 })
                 .collect(),
             wires: board
@@ -84,7 +87,13 @@ impl Layout {
             if !(x.is_finite() && y.is_finite()) {
                 return None;
             }
-            parts.push(board.add_part(PartKind::from_name(&part.kind)?));
+            let id = board.add_part(PartKind::from_name(&part.kind)?);
+            match (board.dial_setting(id), part.setting) {
+                (Some(_), Some(setting)) if setting.is_finite() => board.set_dial(id, setting),
+                (None, None) => {}
+                _ => return None,
+            }
+            parts.push(id);
             places.push(part.at);
         }
         for wire in &self.wires {

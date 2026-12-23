@@ -40,9 +40,9 @@ func _ready() -> void:
 	next_button.pressed.connect(func() -> void: level_requested.emit(index + 1))
 	reset.confirmed.connect(start_over)
 	reset.question_shown.connect(brief.ensure_control_visible)
-	board_view.wiring_changed.connect(forget_results)
-	board_view.wiring_changed.connect(keep_board)
-	board_view.parts_moved.connect(keep_board)
+	board_view.changed.connect(forget_results)
+	board_view.changed.connect(compare_guesses)
+	board_view.settled.connect(keep_board)
 
 
 func open(for_campaign: Campaign, at_index: int) -> void:
@@ -99,6 +99,7 @@ func offer_next_level() -> void:
 func add_card(case_index: int) -> CaseCard:
 	var card := CaseCard.create(case_index, level.case_text(case_index), case_group)
 	card.pressed.connect(func() -> void: show_case(case_index))
+	card.show_comparison(level.comparison_text(board_view.board, case_index))
 	cases.add_child(card)
 	return card
 
@@ -140,6 +141,11 @@ func forget_results() -> void:
 	message.text = ""
 	for card: CaseCard in cases.get_children():
 		card.show_verdict(CaseCard.Verdict.UNTESTED)
+
+
+func compare_guesses() -> void:
+	for card: CaseCard in cases.get_children():
+		card.show_comparison(level.comparison_text(board_view.board, card.case_index))
 
 
 func show_next_hint() -> void:

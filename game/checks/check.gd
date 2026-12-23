@@ -20,6 +20,9 @@ func _initialize() -> void:
 		return
 	OS.add_logger(errors)
 	player = CheckPlayer.new(root)
+	await check_turning_dials()
+	await check_typing_dials()
+	await check_head_start()
 	await check_mouse()
 	await check_keyboard()
 	await check_solving()
@@ -34,6 +37,120 @@ func _initialize() -> void:
 	if failures == 0:
 		print("Game check passed")
 	quit(mini(failures, 1))
+
+
+func check_turning_dials() -> void:
+	await open_first_levels()
+	expect("the first level opens first", level.title.text, "1.1 One dial")
+	expect("answers are visible before wiring", card(3).text.ends_with("answer 25\nguess –"), true)
+	var dial: DialView = add_with_mouse(0)
+	var product := add_with_mouse(1)
+	drag_wire(input_view(0), product.input_ports[0])
+	drag_wire(dial, product.input_ports[1])
+	drag_wire(product, output_view(0).input_ports[0])
+	expect("a new dial starts at zero", guesses(), ["0", "0", "0", "0"])
+
+	var place := dial.position
+	var grip := player.center(dial.knob)
+	player.move_mouse(grip)
+	player.set_button(grip, true)
+	player.move_mouse(grip + Vector2(0, -80), true)
+	expect("every guess follows the dial while it turns", guesses(), ["4", "8", "14", "20"])
+	expect("the turned value travels the wires", output_view(0).value_label.text, "4")
+	expect("a half-turned dial is not saved yet", main.campaign.board(0).setting_of(dial.node_id), 0.0)
+	player.set_button(grip + Vector2(0, -80), false)
+	expect("letting go saves the dial", main.campaign.board(0).setting_of(dial.node_id), 2.0)
+	expect("turning a dial does not move its part", dial.position, place)
+
+	player.click(player.center(level.run_button))
+	expect("a wrong setting names the case and the distance", level.message.text,
+		"Case 1: the answer is 5, but your guess is 4. That is 1 too low.")
+	reach(dial.knob)
+	player.press(KEY_PAGEUP)
+	expect("Page Up turns by one", dial.field.text, "3")
+	expect("turning a dial clears the last result", level.message.text, "")
+	player.press(KEY_DOWN)
+	player.press(KEY_LEFT)
+	player.press(KEY_UP, true)
+	expect("arrow keys turn in small steps", dial.field.text, "2.81")
+	expect("arrow keys leave the part in place", dial.position, place)
+	expect("arrow keys save the dial", main.campaign.board(0).setting_of(dial.node_id), 2.81)
+	player.drag(grip, grip + Vector2(0, -2000))
+	expect("a dial stops at its limit", dial.field.text, "10")
+
+
+func check_typing_dials() -> void:
+	await open_first_levels()
+	var dial: DialView = add_with_mouse(0)
+	var product := add_with_mouse(1)
+	drag_wire(input_view(0), product.input_ports[0])
+	drag_wire(dial, product.input_ports[1])
+	drag_wire(product, output_view(0).input_ports[0])
+
+	reach(dial.field)
+	player.type("-2.5")
+	player.press(KEY_ENTER)
+	expect("a typed number turns the dial", guesses(), ["−5", "−10", "−17.5", "−25"])
+	player.type("25")
+	player.press(KEY_ENTER)
+	expect("a number out of reach is refused with a reason", board.status.text,
+		"A dial only goes from −10 to 10.")
+	expect("a refused number changes nothing", dial.field.text, "−2.5")
+	player.type("x")
+	player.press(KEY_ESCAPE)
+	expect("Escape restores the number", dial.field.text, "−2.5")
+	player.press(KEY_BACKSPACE)
+	player.press(KEY_ESCAPE)
+	player.press(KEY_ESCAPE)
+	player.press(KEY_BACKSPACE)
+	expect("Backspace in the number keeps the part", board.parts.get_child_count(), 2)
+
+	player.click(player.center(dial.field))
+	for key: Key in [KEY_END, KEY_BACKSPACE, KEY_BACKSPACE, KEY_BACKSPACE, KEY_BACKSPACE]:
+		player.press(key)
+	player.type("2.5")
+	player.click(player.center(level.run_button))
+	expect("a number still being typed counts when tests run", level.message.text.begins_with(
+		"All 24 cases pass"), true)
+	expect("solving unlocks the dial", level.message.text.contains("Dial is now in your toolbox"), true)
+	await restart()
+	await choose_level(0)
+	expect("a dial survives a restart", guesses(), ["5", "10", "17.5", "25"])
+
+
+func check_head_start() -> void:
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("the second level opens next", level.title.text, "1.2 A head start")
+	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	expect("the second level offers the unlocked parts", titles, ["Add +", "Dial", "Multiply ×"])
+	var speed: DialView = add_with_mouse(1)
+	var product := add_with_mouse(2)
+	var sum := add_with_mouse(0)
+	drag_wire(input_view(0), product.input_ports[0])
+	drag_wire(speed, product.input_ports[1])
+	drag_wire(product, sum.input_ports[0])
+	drag_wire(sum, output_view(0).input_ports[0])
+	player.press(KEY_TAB)
+	reach(board.part_buttons.get_child(1))
+	player.press(KEY_ENTER)
+	var start: DialView = board.parts.get_child(3)
+	key_wire(start, sum.input_ports[1])
+	type_setting(speed, "1.5")
+	type_setting(start, "3")
+	player.click(player.center(level.run_button))
+	expect("a wrong head start is explained", level.message.text,
+		"Case 1: the answer is 7, but your guess is 6. That is 1 too low.")
+	type_setting(start, "4")
+	reach(level.run_button)
+	player.press(KEY_ENTER)
+	await resize_game(Main.SMALLEST_WINDOW)
+	board.type_dial(speed, "25")
+	reach(speed.knob)
+	await process_frame
+	expect("the longest help fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("both dials together solve it", main.campaign.is_solved(1), true)
+	expect("the last chapter opens after it", main.campaign.is_open(2), true)
 
 
 func check_mouse() -> void:
@@ -318,9 +435,13 @@ func check_damaged_save() -> void:
 	expect("the damaged save is kept", FileAccess.get_file_as_string(kept), "version = ")
 
 
-func open_board() -> void:
+func open_first_levels() -> void:
 	await start_game("res://levels", new_save_path())
 	await choose_level(0)
+
+
+func open_board() -> void:
+	await open_only_level(FileAccess.get_file_as_string(LEVEL))
 
 
 func open_only_level(text: String) -> void:
@@ -397,6 +518,18 @@ func solve_with_mouse() -> void:
 
 func card(index: int) -> CaseCard:
 	return level.cases.get_child(index)
+
+
+func guesses() -> Array:
+	return level.cases.get_children().map(
+		func(shown: CaseCard) -> String: return shown.text.get_slice("guess ", 1)
+	)
+
+
+func type_setting(dial: DialView, text: String) -> void:
+	reach(dial.field)
+	player.type(text)
+	player.press(KEY_ENTER)
 
 
 func add_with_mouse(button_index: int) -> PartView:

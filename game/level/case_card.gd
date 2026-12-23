@@ -14,9 +14,12 @@ const HEADINGS: Dictionary[Verdict, String] = {
 	Verdict.MISSED: "Case %d: wrong",
 }
 const HEIGHT := 78.0
+const HEIGHT_WITH_COMPARISON := 102.0
 
 var case_index: int
 var values_text: String
+var comparison_text: String
+var verdict := Verdict.UNTESTED
 
 
 static func create(index: int, values: String, group: ButtonGroup) -> CaseCard:
@@ -28,11 +31,22 @@ static func create(index: int, values: String, group: ButtonGroup) -> CaseCard:
 	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.custom_minimum_size.y = HEIGHT
-	card.show_verdict(Verdict.UNTESTED)
+	card.refresh()
 	return card
 
 
-func show_verdict(verdict: Verdict) -> void:
+func show_verdict(new_verdict: Verdict) -> void:
+	verdict = new_verdict
+	refresh()
+
+
+func show_comparison(new_text: String) -> void:
+	comparison_text = new_text
+	refresh()
+
+
+func refresh() -> void:
 	theme_type_variation = LOOKS[verdict]
-	text = "%s\n%s" % [HEADINGS[verdict] % (case_index + 1), values_text]
+	custom_minimum_size.y = HEIGHT_WITH_COMPARISON if comparison_text else HEIGHT
+	var lines := [HEADINGS[verdict] % (case_index + 1), values_text, comparison_text]
+	text = "\n".join(lines).strip_edges()

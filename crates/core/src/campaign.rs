@@ -376,6 +376,27 @@ mod tests {
     }
 
     #[test]
+    fn dial_settings_survive_a_restart() {
+        let mut player = Player::new();
+        let mut board = player.campaign.board(FIRST).0;
+        let dial = board.add_part(PartKind::Dial);
+        board.turn_dial(dial, -2.75);
+        player.campaign.keep_board(FIRST, &board, &[(40.0, 50.0)]);
+        let sound = player.save_text();
+        player.restart();
+        let (board, _) = player.campaign.board(FIRST);
+        let (dial, _) = board.parts().next().unwrap();
+        assert_eq!(board.dial_setting(dial), Some(-2.75));
+
+        for broken in ["setting = nan", ""] {
+            player.overwrite_save(sound.replacen("setting = -2.75", broken, 1));
+            player.restart();
+            assert!(player.campaign.notice.is_some());
+            assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
+        }
+    }
+
+    #[test]
     fn changing_a_solved_board_keeps_the_level_solved_and_its_last_solution() {
         let mut player = Player::new();
         player.solve(FIRST);

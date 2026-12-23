@@ -22,6 +22,11 @@ pub fn number_text(value: f64) -> String {
     }
 }
 
+pub fn typed_number(text: &str) -> Option<f64> {
+    let value: f64 = text.trim().replace('−', "-").parse().ok()?;
+    value.is_finite().then_some(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,6 +49,16 @@ mod tests {
         ];
         for (value, text) in examples {
             assert_eq!(number_text(value), text);
+        }
+    }
+
+    #[test]
+    fn typed_numbers_may_use_either_minus_sign() {
+        for text in ["-1.5", "−1.5", " -1.50 "] {
+            assert_eq!(typed_number(text), Some(-1.5));
+        }
+        for text in ["", "−", "two", "inf", "nan"] {
+            assert_eq!(typed_number(text), None);
         }
     }
 }

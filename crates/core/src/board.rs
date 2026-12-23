@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+pub const DIAL_LIMIT: f64 = 10.0;
+const DIAL_STEPS_PER_UNIT: f64 = 100.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NodeId(pub u32);
 
@@ -18,12 +21,13 @@ pub enum Signal {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PartKind {
+    Dial,
     Multiply,
     Add,
 }
 
 impl PartKind {
-    const ALL: [Self; 2] = [Self::Multiply, Self::Add];
+    const ALL: [Self; 3] = [Self::Dial, Self::Multiply, Self::Add];
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
@@ -31,6 +35,7 @@ impl PartKind {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Dial => "dial",
             Self::Multiply => "multiply",
             Self::Add => "add",
         }
@@ -38,6 +43,7 @@ impl PartKind {
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Dial => "Dial",
             Self::Multiply => "Multiply ×",
             Self::Add => "Add +",
         }
@@ -45,14 +51,16 @@ impl PartKind {
 
     pub fn input_count(self) -> usize {
         match self {
+            Self::Dial => 0,
             Self::Multiply | Self::Add => 2,
         }
     }
 
-    pub fn output(self, inputs: &[f64]) -> f64 {
+    pub fn output(self, values: &[f64]) -> f64 {
         match self {
-            Self::Multiply => inputs.iter().product(),
-            Self::Add => inputs.iter().sum(),
+            Self::Dial => values[0],
+            Self::Multiply => values.iter().product(),
+            Self::Add => values.iter().sum(),
         }
     }
 }
@@ -97,6 +105,7 @@ impl Node {
 pub struct Board {
     nodes: BTreeMap<NodeId, Node>,
     wires: BTreeMap<Socket, NodeId>,
+    dial_settings: BTreeMap<NodeId, f64>,
     nodes_ever_added: u32,
 }
 
@@ -110,12 +119,32 @@ impl Board {
     }
 
     pub fn add_part(&mut self, kind: PartKind) -> NodeId {
-        self.add(Node::Part(kind))
+        let part = self.add(Node::Part(kind));
+        if kind == PartKind::Dial {
+            self.dial_settings.insert(part, 0.0);
+        }
+        part
+    }
+
+    pub fn dial_setting(&self, part: NodeId) -> Option<f64> {
+        self.dial_settings.get(&part).copied()
+    }
+
+    pub fn set_dial(&mut self, dial: NodeId, setting: f64) {
+        if let Some(current) = self.dial_settings.get_mut(&dial) {
+            *current = setting;
+        }
+    }
+
+    pub fn turn_dial(&mut self, dial: NodeId, towards: f64) {
+        let step = (towards * DIAL_STEPS_PER_UNIT).round() / DIAL_STEPS_PER_UNIT;
+        self.set_dial(dial, step.clamp(-DIAL_LIMIT, DIAL_LIMIT));
     }
 
     pub fn remove_part(&mut self, part: NodeId) {
         if let Some(Node::Part(_)) = self.nodes.get(&part) {
             self.nodes.remove(&part);
+            self.dial_settings.remove(&part);
             self.wires
                 .retain(|socket, source| socket.node != part && *source != part);
         }
@@ -200,6 +229,7 @@ impl Board {
         let arriving: Option<Vec<f64>> = self
             .sources(id, node)
             .map(|source| self.settle(source?, inputs, settled))
+            .chain(self.dial_setting(id).map(Some))
             .collect();
         let value = match node {
             Node::Input(_) => inputs.get(&id).copied(),
@@ -304,6 +334,24 @@ mod tests {
         example.wire(product, example.blame_for_b, 0);
         assert_eq!(example.value(product), None);
         assert_eq!(example.value(example.blame_for_b), None);
+    }
+
+    #[test]
+    fn a_dial_sends_out_its_setting_and_stays_within_reach() {
+        let mut example = example();
+        let dial = example.board.add_part(PartKind::Dial);
+        example.wire(dial, example.blame_for_b, 0);
+        assert_eq!(example.value(example.blame_for_b), Some(0.0));
+        for (towards, setting) in [(2.5, 2.5), (-1.2345, -1.23), (0.1 + 0.2, 0.3), (99.0, 10.0)] {
+            example.board.turn_dial(dial, towards);
+            assert_eq!(example.value(example.blame_for_b), Some(setting));
+        }
+        example.board.turn_dial(example.a, 4.0);
+        assert_eq!(example.board.dial_setting(example.a), None);
+        assert_eq!(
+            example.board.connect(example.a, socket(dial, 0)),
+            Err(WiringError::NoSuchInput)
+        );
     }
 
     #[test]
