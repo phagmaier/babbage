@@ -1,0 +1,582 @@
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use crate::board::{Board, PartKind};
+use crate::layout::{Layout, Place};
+use crate::level::{Level, LevelProblem, Report};
+use crate::save_file::{Opened, Progress, SaveFile};
+
+pub struct Stage {
+    id: String,
+    pub chapter: u32,
+    number: u32,
+    pub level: Result<Rc<Level>, LevelProblem>,
+}
+
+pub struct Campaign {
+    pub stages: Vec<Stage>,
+    pub notice: Option<String>,
+    pub save_problem: Option<String>,
+    progress: Progress,
+    save_file: SaveFile,
+}
+
+impl Stage {
+    fn read(file_name: &str, text: &str) -> Self {
+        let id = file_name.strip_suffix(".toml").unwrap_or(file_name);
+        let position = id
+            .split_once('-')
+            .and_then(|(chapter, number)| Some((chapter.parse().ok()?, number.parse().ok()?)));
+        let (chapter, number) = position.unwrap_or_default();
+        let level = match position {
+            Some(_) => Level::parse(file_name, text).map(Rc::new),
+            None => Err(LevelProblem::new(
+                file_name,
+                "the name should look like 2-04.toml".to_owned(),
+            )),
+        };
+        Self {
+            id: id.to_owned(),
+            chapter,
+            number,
+            level,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        format!("{}.{}", self.chapter, self.number)
+    }
+}
+
+impl Campaign {
+    pub fn open<'a>(
+        save_path: PathBuf,
+        level_files: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        let mut stages: Vec<Stage> = level_files
+            .into_iter()
+            .map(|(file_name, text)| Stage::read(file_name, text))
+            .collect();
+        stages.sort_by_key(|stage| (stage.chapter, stage.number));
+        let Opened {
+            file,
+            progress,
+            notice,
+        } = SaveFile::open(save_path);
+        let mut campaign = Self {
+            stages,
+            notice,
+            save_problem: None,
+            progress,
+            save_file: file,
+        };
+        campaign.clear_what_no_longer_fits();
+        campaign
+    }
+
+    pub fn is_solved(&self, index: usize) -> bool {
+        self.solution(index).is_some()
+    }
+
+    pub fn is_open(&self, index: usize) -> bool {
+        index < self.stages.len()
+            && (index == 0 || self.is_solved(index - 1) || self.is_solved(index))
+    }
+
+    pub fn toolbox(&self) -> Vec<PartKind> {
+        self.unlocked_before(self.stages.len())
+    }
+
+    pub fn parts_for(&self, index: usize) -> Vec<PartKind> {
+        let supplied = self.level(index).map_or(&[][..], |level| &level.parts);
+        without_repeats(supplied.iter().copied().chain(self.unlocked_before(index)))
+    }
+
+    pub fn board(&self, index: usize) -> (Board, Vec<Place>) {
+        let Some(level) = self.level(index) else {
+            return Default::default();
+        };
+        self.progress
+            .levels
+            .get(&self.stages[index].id)
+            .and_then(|progress| progress.board.restore(level.empty_board()))
+            .unwrap_or_else(|| (level.empty_board(), Vec::new()))
+    }
+
+    pub fn keep_board(&mut self, index: usize, board: &Board, places: &[Place]) {
+        let id = self.stages[index].id.clone();
+        self.progress.levels.entry(id).or_default().board = Layout::of(board, places);
+        self.save();
+    }
+
+    pub fn test(&mut self, index: usize, board: &Board, places: &[Place]) -> Option<Report> {
+        let mut report = self.level(index)?.test(board);
+        if !report.missed.is_empty() {
+            return Some(report);
+        }
+        let known = self.toolbox();
+        let id = self.stages[index].id.clone();
+        self.progress.levels.entry(id).or_default().solution = Some(Layout::of(board, places));
+        for part in self.toolbox() {
+            if !known.contains(&part) {
+                report.message += &format!(" {} is now in your toolbox.", part.title());
+            }
+        }
+        self.keep_board(index, board, places);
+        Some(report)
+    }
+
+    pub fn reset_level(&mut self, index: usize) {
+        let mut remaining = self.progress.clone();
+        remaining.levels.remove(&self.stages[index].id);
+        self.replace_progress(remaining);
+    }
+
+    pub fn reset_everything(&mut self) {
+        self.replace_progress(Progress::default());
+    }
+
+    fn replace_progress(&mut self, progress: Progress) {
+        let previous = std::mem::replace(&mut self.progress, progress);
+        self.save();
+        if self.save_problem.is_some() {
+            self.progress = previous;
+        }
+    }
+
+    fn save(&mut self) {
+        self.save_problem = self.save_file.write(&self.progress).err();
+    }
+
+    fn level(&self, index: usize) -> Option<&Level> {
+        self.stages.get(index)?.level.as_deref().ok()
+    }
+
+    fn solution(&self, index: usize) -> Option<&Layout> {
+        let progress = self.progress.levels.get(&self.stages.get(index)?.id)?;
+        progress.solution.as_ref()
+    }
+
+    fn unlocked_before(&self, end: usize) -> Vec<PartKind> {
+        without_repeats(
+            (0..end)
+                .filter(|index| self.is_solved(*index))
+                .filter_map(|index| self.level(index))
+                .flat_map(|level| level.unlocks.iter().copied()),
+        )
+    }
+
+    fn clear_what_no_longer_fits(&mut self) {
+        let mut cleared = Vec::new();
+        for stage in &self.stages {
+            let (Ok(level), Some(progress)) = (&stage.level, self.progress.levels.get(&stage.id))
+            else {
+                continue;
+            };
+            let fits = [Some(&progress.board), progress.solution.as_ref()]
+                .into_iter()
+                .flatten()
+                .all(|layout| layout.restore(level.empty_board()).is_some());
+            if !fits {
+                self.progress.levels.remove(&stage.id);
+                cleared.push(stage.label());
+            }
+        }
+        if self.save_file.is_left_alone() {
+            return;
+        }
+        if !cleared.is_empty() {
+            self.notice = Some(self.save_file.set_aside(&format!(
+                "Your saved work no longer fits these levels, so they start over: {}.",
+                cleared.join(", ")
+            )));
+        }
+        if self.notice.is_some() {
+            self.save();
+        }
+    }
+}
+
+fn without_repeats(parts: impl IntoIterator<Item = PartKind>) -> Vec<PartKind> {
+    let mut kept = Vec::new();
+    for part in parts {
+        if !kept.contains(&part) {
+            kept.push(part);
+        }
+    }
+    kept
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::board::{NodeId, Socket};
+
+    const LEVEL: &str = include_str!("../../../game/levels/2-04.toml");
+    const FIRST: usize = 0;
+    const SECOND: usize = 1;
+    const THIRD: usize = 2;
+
+    struct Player {
+        folder: TempDir,
+        campaign: Campaign,
+    }
+
+    fn open_in(folder: &TempDir) -> Campaign {
+        let unlocks = |part| LEVEL.replace("unlocks = []", &format!("unlocks = [\"{part}\"]"));
+        let only_add = LEVEL.replace("\"multiply\", \"add\"", "\"add\"");
+        let files = [
+            ("1-10.toml", LEVEL.to_owned()),
+            ("1-02.toml", only_add),
+            ("1-01.toml", unlocks("multiply")),
+        ];
+        Campaign::open(
+            folder.path().join("saves/progress.toml"),
+            files.iter().map(|(name, text)| (*name, text.as_str())),
+        )
+    }
+
+    fn values(board: &Board) -> Vec<Option<f64>> {
+        let inputs = board.inputs().zip([3.0, 5.0, 2.0]).collect();
+        let values = board.evaluate(&inputs);
+        board
+            .outputs()
+            .map(|output| values.get(&output).copied())
+            .collect()
+    }
+
+    impl Player {
+        fn new() -> Self {
+            let folder = TempDir::new().unwrap();
+            let campaign = open_in(&folder);
+            Self { folder, campaign }
+        }
+
+        fn restart(&mut self) {
+            let elsewhere = self.folder.path().join("elsewhere/progress.toml");
+            drop(std::mem::replace(
+                &mut self.campaign,
+                Campaign::open(elsewhere, []),
+            ));
+            self.campaign = open_in(&self.folder);
+        }
+
+        fn save_text(&self) -> String {
+            fs::read_to_string(self.folder.path().join("saves/progress.toml")).unwrap()
+        }
+
+        fn overwrite_save(&self, text: impl AsRef<[u8]>) {
+            fs::create_dir_all(self.folder.path().join("saves")).unwrap();
+            fs::write(self.folder.path().join("saves/progress.toml"), text).unwrap();
+        }
+
+        fn kept_aside(&self, number: usize) -> String {
+            let name = format!("saves/progress.damaged-{number}.toml");
+            fs::read_to_string(self.folder.path().join(name)).unwrap()
+        }
+
+        fn solved_board(&self) -> Board {
+            let level = self.campaign.level(FIRST).unwrap();
+            let mut board = level.empty_board();
+            let spare = board.add_part(PartKind::Add);
+            let inputs: Vec<NodeId> = board.inputs().collect();
+            let outputs: Vec<NodeId> = board.outputs().collect();
+            for (value, output) in [(inputs[1], outputs[0]), (inputs[0], outputs[1])] {
+                let part = board.add_part(PartKind::Multiply);
+                for (slot, source) in [value, inputs[2]].into_iter().enumerate() {
+                    board.connect(source, Socket { node: part, slot }).unwrap();
+                }
+                let socket = Socket {
+                    node: output,
+                    slot: 0,
+                };
+                board.connect(part, socket).unwrap();
+            }
+            board.remove_part(spare);
+            board
+        }
+
+        fn solve(&mut self, index: usize) -> Report {
+            let board = self.solved_board();
+            let places = [(120.5, 56.0), (300.0, 180.25)];
+            let report = self.campaign.test(index, &board, &places).unwrap();
+            assert_eq!(self.campaign.save_problem, None);
+            assert_eq!(report.missed, []);
+            report
+        }
+    }
+
+    #[test]
+    fn levels_are_in_curriculum_order_whatever_order_the_files_come_in() {
+        let labels: Vec<String> = Player::new()
+            .campaign
+            .stages
+            .iter()
+            .map(Stage::label)
+            .collect();
+        assert_eq!(labels, ["1.1", "1.2", "1.10"]);
+    }
+
+    #[test]
+    fn solving_a_level_opens_only_the_next_and_adds_its_part_to_the_toolbox() {
+        let mut player = Player::new();
+        assert!(player.campaign.is_open(FIRST));
+        assert!(!player.campaign.is_open(SECOND));
+        assert_eq!(player.campaign.parts_for(SECOND), [PartKind::Add]);
+
+        let report = player.solve(FIRST);
+        assert!(
+            report
+                .message
+                .ends_with("Multiply × is now in your toolbox.")
+        );
+        assert!(player.campaign.is_open(SECOND));
+        assert!(!player.campaign.is_open(THIRD));
+        assert_eq!(player.campaign.toolbox(), [PartKind::Multiply]);
+        assert_eq!(
+            player.campaign.parts_for(SECOND),
+            [PartKind::Add, PartKind::Multiply]
+        );
+
+        assert!(!player.solve(FIRST).message.contains("toolbox"));
+    }
+
+    #[test]
+    fn a_failed_test_opens_nothing() {
+        let mut player = Player::new();
+        let board = player.campaign.board(FIRST).0;
+        let report = player.campaign.test(FIRST, &board, &[]).unwrap();
+        assert!(!report.missed.is_empty());
+        assert!(!player.campaign.is_solved(FIRST));
+    }
+
+    #[test]
+    fn progress_wiring_and_places_survive_a_restart() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        let mut unfinished = player.campaign.board(SECOND).0;
+        unfinished.add_part(PartKind::Add);
+        player
+            .campaign
+            .keep_board(SECOND, &unfinished, &[(40.0, 50.0)]);
+
+        player.restart();
+        assert_eq!(player.campaign.notice, None);
+        assert!(player.campaign.is_solved(FIRST));
+        let (board, places) = player.campaign.board(FIRST);
+        assert_eq!(values(&board), [Some(10.0), Some(6.0)]);
+        assert_eq!(places, [(120.5, 56.0), (300.0, 180.25)]);
+        let (board, places) = player.campaign.board(SECOND);
+        assert_eq!(board.part_count(), 1);
+        assert_eq!(places, [(40.0, 50.0)]);
+    }
+
+    #[test]
+    fn changing_a_solved_board_keeps_the_level_solved_and_its_last_solution() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        let solution = player.campaign.solution(FIRST).cloned();
+        let empty = player.campaign.stages[FIRST]
+            .level
+            .as_ref()
+            .unwrap()
+            .empty_board();
+        player.campaign.keep_board(FIRST, &empty, &[]);
+        assert!(
+            !player
+                .campaign
+                .test(FIRST, &empty, &[])
+                .unwrap()
+                .missed
+                .is_empty()
+        );
+
+        player.restart();
+        assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
+        assert!(player.campaign.is_open(SECOND));
+        assert_eq!(player.campaign.solution(FIRST).cloned(), solution);
+    }
+
+    #[test]
+    fn a_damaged_save_is_kept_aside_and_reported_once() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        let sound = player.save_text();
+        let half = &sound[..sound.len() / 2];
+        let later_version = sound.replace("version = 1", "version = 2");
+        for (index, damaged) in ["", half, "version = 1\n", &later_version]
+            .into_iter()
+            .enumerate()
+        {
+            player.overwrite_save(damaged);
+            player.restart();
+            let notice = player.campaign.notice.clone().unwrap();
+            assert!(notice.contains("damaged"), "{notice}");
+            assert!(notice.contains(&format!("progress.damaged-{}.toml", index + 1)));
+            assert_eq!(player.kept_aside(index + 1), damaged);
+            assert!(!player.campaign.is_solved(FIRST));
+            player.restart();
+            assert_eq!(player.campaign.notice, None);
+        }
+        player.overwrite_save([0xff, 0xfe, 0x00]);
+        player.restart();
+        assert!(player.campaign.notice.is_some());
+    }
+
+    #[test]
+    fn work_that_cannot_be_put_back_on_its_level_is_cleared_and_kept_aside() {
+        let breakages = [
+            ("input = 1\n", "input = 9\n"),
+            ("output = 0\n", "output = 7\n"),
+            ("slot = 1", "slot = 5"),
+            ("kind = \"multiply\"", "kind = \"divide\""),
+            ("120.5", "nan"),
+        ];
+        for (sound, broken) in breakages {
+            let mut player = Player::new();
+            player.solve(FIRST);
+            player.solve(SECOND);
+            let text = player.save_text();
+            assert!(text.contains(sound), "{sound} is not in:\n{text}");
+            let damaged = text.replacen(sound, broken, 1);
+            player.overwrite_save(&damaged);
+            player.restart();
+            let notice = player.campaign.notice.clone().unwrap();
+            assert!(notice.contains("start over: 1.1."), "{notice}");
+            assert_eq!(player.kept_aside(1), damaged);
+            assert!(!player.campaign.is_solved(FIRST));
+            assert!(player.campaign.is_solved(SECOND));
+        }
+    }
+
+    #[test]
+    fn a_save_that_cannot_be_opened_is_reported_and_left_alone() {
+        let folder = TempDir::new().unwrap();
+        let blocked = folder.path().join("saves/progress.toml");
+        fs::create_dir_all(&blocked).unwrap();
+        let mut campaign = open_in(&folder);
+        let notice = campaign.notice.clone().unwrap();
+        assert!(
+            notice.contains("nothing you do now will be saved"),
+            "{notice}"
+        );
+        campaign.reset_everything();
+        assert_eq!(campaign.save_problem, None);
+        assert!(blocked.is_dir());
+    }
+
+    #[test]
+    fn a_failed_save_is_reported_until_one_works_and_never_harms_the_last_one() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        let sound = player.save_text();
+        let obstacle = player.folder.path().join("saves/progress.unfinished");
+        fs::create_dir(&obstacle).unwrap();
+        let board = player.solved_board();
+
+        player.campaign.keep_board(SECOND, &board, &[]);
+        let problem = player.campaign.save_problem.clone().unwrap();
+        assert!(problem.starts_with("Your progress could not be saved"));
+        let empty = player.campaign.board(THIRD).0;
+        player.campaign.test(THIRD, &empty, &[]).unwrap();
+        assert_eq!(player.campaign.save_problem, Some(problem));
+        assert_eq!(player.save_text(), sound);
+
+        fs::remove_dir(&obstacle).unwrap();
+        player.campaign.keep_board(SECOND, &board, &[]);
+        assert_eq!(player.campaign.save_problem, None);
+        assert_ne!(player.save_text(), sound);
+    }
+
+    #[test]
+    fn a_reset_that_cannot_be_saved_changes_nothing() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        let obstacle = player.folder.path().join("saves/progress.unfinished");
+        fs::create_dir(&obstacle).unwrap();
+        player.campaign.reset_level(FIRST);
+        assert!(player.campaign.save_problem.is_some());
+        assert!(player.campaign.is_solved(FIRST));
+        player.campaign.reset_everything();
+        assert!(player.campaign.is_solved(FIRST));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_damaged_save_that_cannot_be_copied_is_never_overwritten() {
+        let mut player = Player::new();
+        player.overwrite_save("damaged");
+        let saves = player.folder.path().join("saves");
+        let original = fs::metadata(&saves).unwrap().permissions();
+        let mut read_only = original.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&saves, read_only).unwrap();
+        player.restart();
+        fs::set_permissions(&saves, original).unwrap();
+
+        let notice = player.campaign.notice.clone().unwrap();
+        assert!(
+            notice.contains("nothing you do now will be saved"),
+            "{notice}"
+        );
+        player.solve(FIRST);
+        assert_eq!(player.save_text(), "damaged");
+    }
+
+    #[test]
+    fn a_second_open_game_cannot_overwrite_the_first() {
+        let mut player = Player::new();
+        let mut second = open_in(&player.folder);
+        let notice = second.notice.clone().unwrap();
+        assert!(notice.contains("already open"), "{notice}");
+        player.solve(FIRST);
+        let empty = second.board(FIRST).0;
+        second.keep_board(FIRST, &empty, &[]);
+        second.reset_everything();
+        drop(second);
+        player.restart();
+        assert_eq!(player.campaign.notice, None);
+        assert!(player.campaign.is_solved(FIRST));
+    }
+
+    #[test]
+    fn resetting_one_level_leaves_the_others_as_they_were() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        player.solve(SECOND);
+        player.campaign.reset_level(FIRST);
+        player.restart();
+        assert!(!player.campaign.is_solved(FIRST));
+        assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
+        assert_eq!(player.campaign.toolbox(), []);
+        assert!(player.campaign.is_open(SECOND));
+        assert_eq!(player.campaign.board(SECOND).0.part_count(), 2);
+    }
+
+    #[test]
+    fn resetting_everything_starts_over() {
+        let mut player = Player::new();
+        player.solve(FIRST);
+        player.solve(SECOND);
+        player.campaign.reset_everything();
+        player.restart();
+        assert!(!player.campaign.is_open(SECOND));
+        assert_eq!(player.campaign.board(FIRST).0.part_count(), 0);
+        assert_eq!(player.campaign.notice, None);
+    }
+
+    #[test]
+    fn a_level_file_with_an_unusable_name_or_text_is_a_stage_with_a_problem() {
+        let folder = TempDir::new().unwrap();
+        let files = [("intro.toml", LEVEL), ("1-02.toml", "title = 3")];
+        let campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        for (stage, name) in campaign.stages.iter().zip(["intro.toml", "1-02.toml"]) {
+            let problem = stage.level.as_ref().unwrap_err().to_string();
+            assert!(problem.contains(name), "{problem}");
+        }
+    }
+}

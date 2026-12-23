@@ -3,6 +3,7 @@ extends NodeView
 
 signal grabbed(part: PartView)
 signal moved(part: PartView)
+signal settled(part: PartView)
 signal removal_requested(part: PartView)
 
 const EXTENT := Vector2(144, 84)
@@ -21,6 +22,7 @@ const ORDINALS: Array[String] = ["First", "Second", "Third"]
 var remove_button := Button.new()
 var grab_offset := Vector2.ZERO
 var is_grabbed := false
+var home := Vector2.ZERO
 
 
 static func create(id: int, part_title: String, input_count: int) -> PartView:
@@ -60,9 +62,18 @@ func draw_cross() -> void:
 
 
 func place(at: Vector2) -> void:
-	var room: Vector2 = get_parent_control().size - EXTENT - MARGIN
-	position = at.min(room).max(MARGIN)
+	home = within_board(at)
+	position = home
 	moved.emit(self)
+
+
+func fit_to_board() -> void:
+	position = within_board(home)
+
+
+func within_board(at: Vector2) -> Vector2:
+	var room: Vector2 = get_parent_control().size - EXTENT - MARGIN
+	return at.min(room).max(MARGIN)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -73,11 +84,15 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			move_to_front()
 			grabbed.emit(self)
+		else:
+			settled.emit(self)
 	elif event is InputEventMouseMotion and is_grabbed:
 		accept_event()
 		place(position + event.position - grab_offset)
 	elif event is InputEventKey and event.pressed:
 		respond_to_key(event)
+	elif DIRECTIONS.keys().any(func(action: StringName) -> bool: return event.is_action_released(action)):
+		settled.emit(self)
 
 
 func respond_to_key(event: InputEventKey) -> void:

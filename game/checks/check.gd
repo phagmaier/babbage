@@ -1,13 +1,16 @@
 extends SceneTree
 
 const LEVEL := "res://levels/2-04.toml"
+const ROOMY_WINDOW := Vector2(1280, 720)
 
 var player: CheckPlayer
-var main: Node
+var main: Main
 var level: LevelView
 var board: BoardView
 var failures := 0
 var errors := ErrorCounter.new()
+var scratch := DirAccess.create_temp("babbage-check")
+var games_started := 0
 
 
 func _initialize() -> void:
@@ -23,6 +26,10 @@ func _initialize() -> void:
 	await check_unseen_case()
 	await check_hints()
 	await check_broken_files()
+	await check_progress()
+	await check_resets()
+	await check_failed_save()
+	await check_damaged_save()
 	expect("nothing reports an error while playing", errors.count, 0)
 	if failures == 0:
 		print("Game check passed")
@@ -148,7 +155,7 @@ func check_solving() -> void:
 func check_unseen_case() -> void:
 	var one_case := RegEx.create_from_string("(?m)^  \\{ a = (4|-1.5|0),.*\n")
 	var text := one_case.sub(FileAccess.get_file_as_string(LEVEL), "", true)
-	await open_level("one-case.toml", text)
+	await open_only_level(text)
 	expect("the shortened level shows one case", level.cases.get_child_count(), 1)
 	var first := add_with_mouse(1)
 	var lucky := add_with_mouse(1)
@@ -191,44 +198,201 @@ func check_hints() -> void:
 
 func check_broken_files() -> void:
 	var broken := FileAccess.get_file_as_string(LEVEL).replace("fewest_parts = 2", "fewest_parts = two")
-	await open_level("broken.toml", broken)
-	expect("a malformed level is named", level.problem.text.begins_with("The level file broken.toml, line 13:"), true)
+	await open_only_level(broken)
+	expect("a malformed level is named", level.problem.text.begins_with("The level file 1-01.toml, line 13:"), true)
 	expect("a malformed level hides the board", level.problem.visible and not board.is_visible_in_tree(), true)
-	await open_bare_level()
-	level.open("res://levels/missing.toml")
-	expect("a missing level is named", level.problem.text.contains("missing.toml"), true)
+	player.click(player.center(level.map_button))
+	expect("a malformed level can be left", main.map.is_visible_in_tree(), true)
+
+
+func check_progress() -> void:
+	await open_two_levels()
+	expect("the second level starts locked", main.map.cards[1].disabled, true)
+	expect("a locked level says what to solve", main.map.cards[1].text.contains("solve 1.1 first"), true)
+	player.click(player.center(main.map.cards[1]))
+	expect("a locked level does not open", main.level, null)
+
+	await choose_level(0)
+	expect("there is no way on before solving", level.next_button.visible, false)
+	solve_with_mouse()
+	expect("solving names the new part", level.message.text.contains("Multiply × is now in your toolbox"), true)
+	reach(level.next_button)
+	player.press(KEY_ENTER)
+	await enter_level()
+	expect("the next level opens", level.title.text, "1.2 Second")
+	expect("the unlocked part is offered", board.part_buttons.get_child_count(), 2)
+
+	await resize_game(ROOMY_WINDOW)
+	var part := add_with_mouse(1)
+	drag_wire(input_view(0), part.input_ports[0])
+	drag_wire(input_view(1), part.input_ports[1])
+	drag_wire(part, output_view(0).input_ports[0])
+	var grip := player.center(part)
+	player.drag(grip, grip + Vector2(250, 90))
+	expect("dragging a part saves its place", main.campaign.places(1)[0], part.position)
+	reach(part)
+	player.press(KEY_RIGHT)
+	var place := part.position
+
+	await restart()
+	expect("a sound save needs no notice", main.map.notice.visible, false)
+	expect("a solved level stays solved", main.map.cards[0].text.contains("Solved"), true)
+	expect("the toolbox is on the map", main.map.toolbox.text, "Your toolbox: Multiply ×")
+	await choose_level(1)
+	expect("wiring survives a restart", output_view(0).value_label.text, "15")
+	var restored: PartView = board.parts.get_child(0)
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("a smaller window moves the part", restored.position == place, false)
+	expect("a smaller window keeps the part in view", board.surface.get_global_rect().encloses(
+		restored.get_global_rect()), true)
+	await resize_game(ROOMY_WINDOW)
+	expect("parts return to where they were put", restored.position, place)
+
+
+func check_resets() -> void:
+	await open_two_levels()
+	await choose_level(0)
+	solve_with_mouse()
+	await resize_game(Main.SMALLEST_WINDOW)
+	reach(level.reset.ask_button)
+	player.press(KEY_ENTER)
+	await process_frame
+	await process_frame
+	expect("both answers fit in the smallest window", level.brief.get_global_rect().encloses(
+		level.reset.choices.get_global_rect()), true)
+	expect("resetting a level asks first", board.parts.get_child_count(), 2)
+	expect("the safe answer is focused", root.gui_get_focus_owner(), level.reset.cancel_button)
+	reach(level.reset.confirm_button)
+	player.press(KEY_ENTER)
+	await enter_level()
+	expect("resetting a level clears its board", board.parts.get_child_count(), 0)
+	expect("resetting a level locks the next", level.next_button.visible, false)
+
+	solve_with_mouse()
+	player.click(player.center(level.map_button))
+	await process_frame
+	var reset := main.map.reset
+	reach(reset.ask_button)
+	player.press(KEY_ENTER)
+	player.press(KEY_ESCAPE)
+	expect("Escape keeps all progress", main.campaign.is_solved(0), true)
+	expect("Escape returns to the button", root.gui_get_focus_owner(), reset.ask_button)
+	player.press(KEY_ENTER)
+	expect("resetting everything asks first", main.campaign.is_solved(0), true)
+	reach(reset.confirm_button)
+	player.press(KEY_ENTER)
+	expect("the map shows the reset", main.map.cards[1].disabled, true)
+	await restart()
+	expect("a full reset survives a restart", main.map.cards[1].disabled, true)
+
+
+func check_failed_save() -> void:
+	await open_two_levels()
+	await choose_level(0)
+	var obstacle := main.save_path.get_basename() + ".unfinished"
+	DirAccess.make_dir_absolute(obstacle)
+	solve_with_mouse()
+	expect("a failed save is reported in the level", board.status.text.contains("could not be saved"), true)
+	level.reset.confirmed.emit()
+	expect("a reset that can't be saved keeps the board", board.parts.get_child_count(), 2)
+	player.click(player.center(level.map_button))
+	await process_frame
+	expect("a failed save is reported on the map", main.map.notice.text.contains("could not be saved"), true)
+	DirAccess.remove_absolute(obstacle)
+	await choose_level(0)
+	add_with_mouse(0)
+	expect("the report goes once saving works", board.status.text, "")
+
+
+func check_damaged_save() -> void:
+	await open_two_levels()
+	await choose_level(0)
+	solve_with_mouse()
+	var file := FileAccess.open(main.save_path, FileAccess.WRITE)
+	file.store_string("version = ")
+	file.close()
+	await restart()
+	expect("a damaged save is reported", main.map.notice.is_visible_in_tree(), true)
+	var kept := main.save_path.get_basename() + ".damaged-1.toml"
+	expect("the notice says where the save went", main.map.notice.text.contains(kept), true)
+	expect("the damaged save is kept", FileAccess.get_file_as_string(kept), "version = ")
 
 
 func open_board() -> void:
-	var opened: Node = load("res://main.tscn").instantiate()
-	await enter(opened, opened.get_node("Level"))
+	await start_game("res://levels", new_save_path())
+	await choose_level(0)
 
 
-func open_level(file_name: String, text: String) -> void:
-	await open_bare_level()
-	level.read(file_name, text)
-	await process_frame
+func open_only_level(text: String) -> void:
+	await start_game(write_levels({"1-01.toml": text}), new_save_path())
+	await choose_level(0)
 
 
-func open_bare_level() -> void:
-	var opened := MarginContainer.new()
-	opened.theme = GameTheme.build()
-	var bare: LevelView = load("res://level/level.tscn").instantiate()
-	opened.add_child(bare)
-	await enter(opened, bare)
+func open_two_levels() -> void:
+	var text := FileAccess.get_file_as_string(LEVEL)
+	var first := text.replace("unlocks = []", 'unlocks = ["multiply"]')
+	var second := text.replace('"multiply", "add"', '"add"').replace("Blame the inputs", "Second")
+	await start_game(write_levels({"1-01.toml": first, "1-02.toml": second}), new_save_path())
 
 
-func enter(opened: Control, opened_level: LevelView) -> void:
+func write_levels(texts: Dictionary[String, String]) -> String:
+	var folder := scratch.get_current_dir().path_join("levels-%d" % games_started)
+	DirAccess.make_dir_absolute(folder)
+	for file_name in texts:
+		var file := FileAccess.open(folder.path_join(file_name), FileAccess.WRITE)
+		file.store_string(texts[file_name])
+		file.close()
+	return folder
+
+
+func new_save_path() -> String:
+	return scratch.get_current_dir().path_join("save-%d/progress.toml" % games_started)
+
+
+func restart() -> void:
+	await start_game(main.levels_folder, main.save_path)
+
+
+func start_game(levels_folder: String, save_path: String) -> void:
 	if main:
 		main.queue_free()
 		await process_frame
-	main = opened
-	level = opened_level
+	games_started += 1
+	main = load("res://main.tscn").instantiate()
+	main.levels_folder = levels_folder
+	main.save_path = save_path
 	root.add_child(main)
 	main.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await process_frame
 	await process_frame
+
+
+func resize_game(extent: Vector2) -> void:
+	main.size = extent
+	await process_frame
+	await process_frame
+
+
+func choose_level(index: int) -> void:
+	player.click(player.center(main.map.cards[index]))
+	await enter_level()
+
+
+func enter_level() -> void:
+	await process_frame
+	await process_frame
+	level = main.level
 	board = level.board_view
+
+
+func solve_with_mouse() -> void:
+	for output in 2:
+		var part := add_with_mouse(0)
+		drag_wire(input_view(1 - output), part.input_ports[0])
+		drag_wire(input_view(2), part.input_ports[1])
+		drag_wire(part, output_view(output).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("the level is solved", main.campaign.is_solved(level.index), true)
 
 
 func card(index: int) -> CaseCard:

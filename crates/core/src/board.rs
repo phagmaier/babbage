@@ -151,9 +151,19 @@ impl Board {
         self.nodes_where(|node| matches!(node, Node::Output))
     }
 
+    pub fn parts(&self) -> impl Iterator<Item = (NodeId, PartKind)> {
+        self.nodes.iter().filter_map(|(id, node)| match node {
+            Node::Part(kind) => Some((*id, *kind)),
+            Node::Input(_) | Node::Output => None,
+        })
+    }
+
+    pub fn wires(&self) -> impl Iterator<Item = (NodeId, Socket)> {
+        self.wires.iter().map(|(socket, source)| (*source, *socket))
+    }
+
     pub fn part_count(&self) -> usize {
-        self.nodes_where(|node| matches!(node, Node::Part(_)))
-            .count()
+        self.parts().count()
     }
 
     pub fn input_count(&self, node: NodeId) -> usize {

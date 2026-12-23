@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 use babbage_core::board::{self, NodeId, PartKind, Socket};
-use babbage_core::level;
+use babbage_core::layout::Place;
 use babbage_core::number_text::number_text;
+use babbage_core::{campaign, level};
 use godot::prelude::*;
 
 struct BabbageExtension;
@@ -12,35 +14,146 @@ unsafe impl ExtensionLibrary for BabbageExtension {}
 
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
-struct LevelFile {
-    #[var(no_set)]
-    problem: GString,
-    #[var(no_set)]
-    level: Option<Gd<Level>>,
+struct Campaign {
+    contents: campaign::Campaign,
 }
 
 #[godot_api]
-impl LevelFile {
+impl Campaign {
     #[func]
-    fn read(file_name: GString, text: GString) -> Gd<Self> {
-        let outcome = level::Level::parse(&file_name.to_string(), &text.to_string());
-        Gd::from_object(match outcome {
-            Ok(contents) => Self {
-                problem: GString::new(),
-                level: Some(Gd::from_object(Level { contents })),
-            },
-            Err(problem) => Self {
-                problem: problem.to_string().as_str().into(),
-                level: None,
-            },
+    fn open(
+        save_path: GString,
+        level_files: PackedStringArray,
+        level_texts: PackedStringArray,
+    ) -> Gd<Self> {
+        let files = strings(&level_files);
+        let texts = strings(&level_texts);
+        let pairs = files.iter().zip(&texts);
+        Gd::from_object(Self {
+            contents: campaign::Campaign::open(
+                save_path.to_string().into(),
+                pairs.map(|(file, text)| (file.as_str(), text.as_str())),
+            ),
         })
+    }
+
+    #[func]
+    fn notice(&self) -> GString {
+        self.contents.notice.as_deref().unwrap_or_default().into()
+    }
+
+    #[func]
+    fn level_count(&self) -> u32 {
+        self.contents.stages.len() as u32
+    }
+
+    #[func]
+    fn chapter(&self, index: u32) -> u32 {
+        self.contents.stages[index as usize].chapter
+    }
+
+    #[func]
+    fn label(&self, index: u32) -> GString {
+        self.contents.stages[index as usize].label().as_str().into()
+    }
+
+    #[func]
+    fn problem(&self, index: u32) -> GString {
+        match &self.contents.stages[index as usize].level {
+            Ok(_) => GString::new(),
+            Err(problem) => problem.to_string().as_str().into(),
+        }
+    }
+
+    #[func]
+    fn level(&self, index: u32) -> Option<Gd<Level>> {
+        let level = self.contents.stages[index as usize].level.as_ref().ok()?;
+        Some(Gd::from_object(Level {
+            contents: Rc::clone(level),
+        }))
+    }
+
+    #[func]
+    fn is_open(&self, index: u32) -> bool {
+        self.contents.is_open(index as usize)
+    }
+
+    #[func]
+    fn is_solved(&self, index: u32) -> bool {
+        self.contents.is_solved(index as usize)
+    }
+
+    #[func]
+    fn toolbox_titles(&self) -> PackedStringArray {
+        texts(self.contents.toolbox().iter().map(|kind| kind.title()))
+    }
+
+    #[func]
+    fn parts_for(&self, index: u32) -> PackedStringArray {
+        let parts = self.contents.parts_for(index as usize);
+        texts(parts.iter().map(|kind| kind.name()))
+    }
+
+    #[func]
+    fn board(&self, index: u32) -> Gd<Board> {
+        Gd::from_object(Board {
+            wiring: self.contents.board(index as usize).0,
+            inputs: BTreeMap::new(),
+            values: BTreeMap::new(),
+        })
+    }
+
+    #[func]
+    fn places(&self, index: u32) -> PackedVector2Array {
+        let (_, places) = self.contents.board(index as usize);
+        places.iter().map(|(x, y)| Vector2::new(*x, *y)).collect()
+    }
+
+    #[func]
+    fn save_problem(&self) -> GString {
+        let problem = self.contents.save_problem.as_deref();
+        problem.unwrap_or_default().into()
+    }
+
+    #[func]
+    fn keep_board(&mut self, index: u32, board: Gd<Board>, places: PackedVector2Array) {
+        let wiring = &board.bind().wiring;
+        self.contents
+            .keep_board(index as usize, wiring, &pairs(&places));
+    }
+
+    #[func]
+    fn test(
+        &mut self,
+        index: u32,
+        board: Gd<Board>,
+        places: PackedVector2Array,
+    ) -> Option<Gd<Report>> {
+        let wiring = &board.bind().wiring;
+        let report = self
+            .contents
+            .test(index as usize, wiring, &pairs(&places))?;
+        Some(Gd::from_object(Report {
+            message: report.message.as_str().into(),
+            missed: report.missed.iter().map(|case| *case as i32).collect(),
+        }))
+    }
+
+    #[func]
+    fn reset_level(&mut self, index: u32) {
+        self.contents.reset_level(index as usize);
+    }
+
+    #[func]
+    fn reset_everything(&mut self) {
+        self.contents.reset_everything();
     }
 }
 
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 struct Level {
-    contents: level::Level,
+    contents: Rc<level::Level>,
 }
 
 #[godot_api]
@@ -66,11 +179,6 @@ impl Level {
     }
 
     #[func]
-    fn parts(&self) -> PackedStringArray {
-        texts(self.contents.parts.iter().map(|kind| kind.name()))
-    }
-
-    #[func]
     fn input_names(&self) -> PackedStringArray {
         texts(self.contents.inputs.iter().map(|input| &input.name))
     }
@@ -91,28 +199,10 @@ impl Level {
     }
 
     #[func]
-    fn empty_board(&self) -> Gd<Board> {
-        Gd::from_object(Board {
-            wiring: self.contents.empty_board(),
-            inputs: BTreeMap::new(),
-            values: BTreeMap::new(),
-        })
-    }
-
-    #[func]
     fn show_case(&self, mut board: Gd<Board>, case: u32) {
         let mut board = board.bind_mut();
         board.inputs = self.contents.values_on(&board.wiring, case as usize);
         board.settle();
-    }
-
-    #[func]
-    fn test(&self, board: Gd<Board>) -> Gd<Report> {
-        let report = self.contents.test(&board.bind().wiring);
-        Gd::from_object(Report {
-            message: report.message.as_str().into(),
-            missed: report.missed.iter().map(|case| *case as i32).collect(),
-        })
     }
 }
 
@@ -151,6 +241,19 @@ impl Board {
     #[func]
     fn output_nodes(&self) -> PackedInt32Array {
         self.wiring.outputs().map(|node| node.0 as i32).collect()
+    }
+
+    #[func]
+    fn part_nodes(&self) -> PackedInt32Array {
+        self.wiring.parts().map(|(node, _)| node.0 as i32).collect()
+    }
+
+    #[func]
+    fn title_of(&self, part: u32) -> GString {
+        self.wiring
+            .parts()
+            .find(|(node, _)| node.0 == part)
+            .map_or_else(GString::new, |(_, kind)| kind.title().into())
     }
 
     #[func]
@@ -226,6 +329,15 @@ fn texts(lines: impl IntoIterator<Item = impl AsRef<str>>) -> PackedStringArray 
         .into_iter()
         .map(|line| GString::from(line.as_ref()))
         .collect()
+}
+
+fn strings(lines: &PackedStringArray) -> Vec<String> {
+    lines.as_slice().iter().map(GString::to_string).collect()
+}
+
+fn pairs(places: &PackedVector2Array) -> Vec<Place> {
+    let places = places.as_slice().iter();
+    places.map(|place| (place.x, place.y)).collect()
 }
 
 fn part_kind(name: &GString) -> Option<PartKind> {

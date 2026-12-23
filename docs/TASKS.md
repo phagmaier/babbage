@@ -4,21 +4,17 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-006
-- Last done: BAB-005
+- Next: BAB-007
+- Last done: BAB-006
 
 M1 is done and M2 is detailed. Later milestones are outlined, because what M2 shows about the board and the difficulty will change them.
 
 ## M2: Chapter 1 playable from start to finish
 
-- [ ] BAB-006: Move between levels and keep progress
-  - Spec: Saving, Reusing parts
-  - Files: `crates/core/`, `game/map/`
-  - Done when: solving a level unlocks the next and adds its part to the toolbox; progress and wiring survive a restart; a damaged save is kept aside and reported; one level or all progress can be reset, with confirmation for all.
-
 - [ ] BAB-007: Play levels 1.1 and 1.2
-  - Spec: LEVELS.md 1.1 and 1.2 · Depends on: BAB-006
+  - Spec: LEVELS.md 1.1 and 1.2
   - Files: `game/board/`, `game/levels/`
+  - Note: 2.4 is the only level file so far, so it opens first. Once 1.1 exists it locks until the level before it is solved. List what each new level gives in its `unlocks`.
   - Done when: a dial can be turned by mouse, keyboard, or typing a number; guesses and answers for all examples are visible while turning; both levels can be solved and a wrong setting explains which example misses and by how much.
 
 - [ ] BAB-008: Play levels 1.3 to 1.5
@@ -50,7 +46,7 @@ M1 is done and M2 is detailed. Later milestones are outlined, because what M2 sh
 
 Goal: Babbage learns by itself. Spec: Training, LEVELS.md chapter 2.
 
-Outcomes: slope and step levels with a visible error curve; backward sides for Add, Multiply, Error, and Split; whole-machine blame checked by nudging; a training loop built by ordering steps; training that can be paused and handles runaway error; Babbage beating the player's 1.7 result; the bend and hidden layers; the slopes skip challenge.
+Outcomes: slope and step levels with a visible error curve; backward sides for Add, Multiply, Error, and Split, each added to the `unlocks` of its level (empty in 2.4 until such parts exist); whole-machine blame checked by nudging; a training loop built by ordering steps; training that can be paused and handles runaway error; Babbage beating the player's 1.7 result; the bend and hidden layers; the slopes skip challenge.
 
 ## M4: Chapter 3 (outline)
 

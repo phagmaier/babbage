@@ -20,6 +20,7 @@ pub struct Level {
     pub goal: String,
     pub hints: [String; 3],
     pub parts: Vec<PartKind>,
+    pub unlocks: Vec<PartKind>,
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
     fewest_parts: usize,
@@ -53,6 +54,16 @@ pub struct LevelProblem {
     file_name: String,
     line: Option<usize>,
     problem: String,
+}
+
+impl LevelProblem {
+    pub(crate) fn new(file_name: &str, problem: String) -> Self {
+        Self {
+            file_name: file_name.to_owned(),
+            line: None,
+            problem,
+        }
+    }
 }
 
 impl fmt::Display for LevelProblem {
@@ -125,11 +136,8 @@ impl Level {
             line: error.span().map(|span| line_at(text, span.start)),
             problem: error.message().to_owned(),
         })?;
-        file.into_level().map_err(|problem| LevelProblem {
-            file_name: file_name.to_owned(),
-            line: None,
-            problem,
-        })
+        file.into_level()
+            .map_err(|problem| LevelProblem::new(file_name, problem))
     }
 
     pub fn empty_board(&self) -> Board {
@@ -243,6 +251,7 @@ struct LevelFile {
     goal: String,
     hints: [String; 3],
     parts: Vec<String>,
+    unlocks: Vec<String>,
     fewest_parts: usize,
     backward_side_of: String,
     cases: Vec<BTreeMap<String, f64>>,
@@ -275,11 +284,8 @@ struct OutputEntry {
 
 impl LevelFile {
     fn into_level(self) -> Result<Level, String> {
-        let parts = self
-            .parts
-            .iter()
-            .map(|name| part_named(name))
-            .collect::<Result<_, _>>()?;
+        let parts = parts_named(&self.parts)?;
+        let unlocks = parts_named(&self.unlocks)?;
         let inputs = self
             .inputs
             .into_iter()
@@ -319,6 +325,7 @@ impl LevelFile {
             goal: self.goal,
             hints: self.hints,
             parts,
+            unlocks,
             inputs,
             outputs,
             fewest_parts: self.fewest_parts,
@@ -369,6 +376,10 @@ impl OutputEntry {
 
 fn part_named(name: &str) -> Result<PartKind, String> {
     PartKind::from_name(name).ok_or_else(|| format!("there is no part called “{name}”"))
+}
+
+fn parts_named(names: &[String]) -> Result<Vec<PartKind>, String> {
+    names.iter().map(|name| part_named(name)).collect()
 }
 
 fn refuse_repeats<'a>(names: impl Iterator<Item = &'a String>) -> Result<(), String> {

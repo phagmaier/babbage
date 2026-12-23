@@ -1,26 +1,34 @@
 class_name LevelView
 extends HBoxContainer
 
+signal left
+signal level_requested(index: int)
+
 const NO_CASE := -1
 const FIRST_HINT := "Show a hint"
 const NEXT_HINT := "Show the next hint"
 const NO_MORE_HINTS := "No more hints"
 
+var campaign: Campaign
+var index: int
 var level: Level
 var extra_card: CaseCard
 var case_group := ButtonGroup.new()
 
 @onready var brief: Brief = %Brief
+@onready var map_button: Button = %MapButton
 @onready var title: Label = %Title
 @onready var story: VBoxContainer = %Story
 @onready var goal: Label = %Goal
 @onready var hints: VBoxContainer = %Hints
 @onready var hint_button: Button = %HintButton
+@onready var reset: ConfirmButton = %ResetLevel
 @onready var work: VBoxContainer = %Work
 @onready var board_view: BoardView = %Board
 @onready var cases: HBoxContainer = %Cases
 @onready var message: Label = %Message
 @onready var run_button: Button = %RunButton
+@onready var next_button: Button = %NextButton
 @onready var problem: Label = %Problem
 
 
@@ -28,63 +36,84 @@ func _ready() -> void:
 	hint_button.text = FIRST_HINT
 	hint_button.pressed.connect(show_next_hint)
 	run_button.pressed.connect(run_tests)
+	map_button.pressed.connect(left.emit)
+	next_button.pressed.connect(func() -> void: level_requested.emit(index + 1))
+	reset.confirmed.connect(start_over)
+	reset.question_shown.connect(brief.ensure_control_visible)
 	board_view.wiring_changed.connect(forget_results)
+	board_view.wiring_changed.connect(keep_board)
+	board_view.parts_moved.connect(keep_board)
 
 
-func open(path: String) -> void:
-	var text := FileAccess.get_file_as_string(path)
-	var failure := FileAccess.get_open_error()
-	if failure == OK:
-		read(path.get_file(), text)
+func open(for_campaign: Campaign, at_index: int) -> void:
+	campaign = for_campaign
+	index = at_index
+	var mistake := campaign.problem(index)
+	if mistake:
+		show_problem(mistake)
 	else:
-		show_problem("The level file %s could not be opened: %s." % [path.get_file(), error_string(failure)])
-
-
-func read(file_name: String, text: String) -> void:
-	var file := LevelFile.read(file_name, text)
-	if file.problem:
-		show_problem(file.problem)
-	else:
-		start(file.level)
+		start()
 
 
 func show_problem(text: String) -> void:
-	brief.hide()
+	title.text = "Level %s" % campaign.label(index)
+	goal.hide()
+	hint_button.hide()
+	reset.hide()
 	work.hide()
 	problem.text = text
 	problem.show()
 
 
-func start(new_level: Level) -> void:
-	level = new_level
-	title.text = level.title()
+func start() -> void:
+	level = campaign.level(index)
+	title.text = "%s %s" % [campaign.label(index), level.title()]
 	goal.text = level.goal()
 	for paragraph in level.story():
 		story.add_child(paragraph_label(paragraph))
-	board_view.open(level)
-	for index in level.visible_cases():
-		add_card(index)
+	board_view.open(level, campaign.parts_for(index), campaign.board(index), campaign.places(index))
+	for case_index in level.visible_cases():
+		add_card(case_index)
 	show_case(0)
+	offer_next_level()
 
 
-func add_card(index: int) -> CaseCard:
-	var card := CaseCard.create(index, level.case_text(index), case_group)
-	card.pressed.connect(func() -> void: show_case(index))
+func start_over() -> void:
+	campaign.reset_level(index)
+	if campaign.save_problem():
+		board_view.say(campaign.save_problem())
+	else:
+		level_requested.emit(index)
+
+
+func keep_board() -> void:
+	campaign.keep_board(index, board_view.board, board_view.places())
+	board_view.say(campaign.save_problem())
+
+
+func offer_next_level() -> void:
+	next_button.visible = campaign.is_open(index + 1)
+	run_button.theme_type_variation = &"" if next_button.visible else GameTheme.PRIMARY_BUTTON
+
+
+func add_card(case_index: int) -> CaseCard:
+	var card := CaseCard.create(case_index, level.case_text(case_index), case_group)
+	card.pressed.connect(func() -> void: show_case(case_index))
 	cases.add_child(card)
 	return card
 
 
-func show_case(index: int) -> void:
+func show_case(case_index: int) -> void:
 	for card: CaseCard in cases.get_children():
-		card.set_pressed_no_signal(card.case_index == index)
-	level.show_case(board_view.board, index)
+		card.set_pressed_no_signal(card.case_index == case_index)
+	level.show_case(board_view.board, case_index)
 	board_view.refresh()
 
 
 func run_tests() -> void:
 	board_view.drop_wire()
-	board_view.say("")
-	var report := level.test(board_view.board)
+	var report := campaign.test(index, board_view.board, board_view.places())
+	board_view.say(campaign.save_problem())
 	var first_missed := NO_CASE if report.missed.is_empty() else report.missed[0]
 	if first_missed >= level.visible_cases():
 		replace_extra_card(first_missed)
@@ -97,13 +126,14 @@ func run_tests() -> void:
 	message.add_theme_color_override(
 		&"font_color", Palette.PASS if first_missed == NO_CASE else Palette.FAIL
 	)
+	offer_next_level()
 
 
-func replace_extra_card(index: int) -> void:
+func replace_extra_card(case_index: int) -> void:
 	if extra_card:
 		cases.remove_child(extra_card)
 		extra_card.queue_free()
-	extra_card = add_card(index)
+	extra_card = add_card(case_index)
 
 
 func forget_results() -> void:

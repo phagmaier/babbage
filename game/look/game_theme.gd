@@ -7,6 +7,7 @@ const PART_PANEL := &"PartPanel"
 const END_PANEL := &"EndPanel"
 const TITLE := &"TitleLabel"
 const GOAL := &"GoalLabel"
+const HEADING := &"HeadingLabel"
 const PRIMARY_BUTTON := &"PrimaryButton"
 const CASE_CARD := &"CaseCard"
 const PASSED_CASE := &"PassedCase"
@@ -22,6 +23,7 @@ static func build() -> Theme:
 	add_label(theme, NODE_VALUE, 20, Palette.MUTED)
 	theme.set_font(&"font", NODE_VALUE, value_font())
 	add_label(theme, TITLE, 28, Palette.TEXT)
+	add_label(theme, HEADING, 20, Palette.TEXT)
 	add_label(theme, GOAL, 16, Palette.TEXT)
 	theme.set_font(&"font", GOAL, bold_font())
 	add_panel(theme, PART_PANEL, Palette.PART_EDGE)

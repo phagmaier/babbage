@@ -2,6 +2,7 @@ class_name BoardView
 extends VBoxContainer
 
 signal wiring_changed
+signal parts_moved
 
 const END_EDGE := 16.0
 const DROP_REACH := 30.0
@@ -46,12 +47,17 @@ func _ready() -> void:
 	help.text = HELP_START
 
 
-func open(level: Level) -> void:
-	board = level.empty_board()
-	for kind in level.parts():
+func open(
+	level: Level, kinds: PackedStringArray, restored: Board, places: PackedVector2Array
+) -> void:
+	board = restored
+	for kind in kinds:
 		offer_part(kind)
 	add_ends(board.input_nodes(), level.input_names(), NodeView.create_input, inputs)
 	add_ends(board.output_nodes(), level.output_names(), NodeView.create_output, outputs)
+	var nodes := board.part_nodes()
+	for index in nodes.size():
+		adopt_part(nodes[index]).home = places[index]
 	arrange()
 
 
@@ -74,15 +80,28 @@ func add_part(kind: String, hide_focus: bool) -> void:
 	var id := board.add_part(kind)
 	if id == Board.NOTHING:
 		return
-	var part := PartView.create(id, Board.part_title(kind), board.input_count(id))
 	var place := free_place()
-	adopt(part, parts)
-	part.grabbed.connect(func(_part: PartView) -> void: drop_wire())
-	part.moved.connect(func(_part: PartView) -> void: refresh_wires())
-	part.removal_requested.connect(remove_part)
+	var part := adopt_part(id)
 	part.place(place)
 	part.grab_focus(hide_focus)
 	accept_change()
+
+
+func adopt_part(id: int) -> PartView:
+	var part := PartView.create(id, board.title_of(id), board.input_count(id))
+	adopt(part, parts)
+	part.grabbed.connect(func(_part: PartView) -> void: drop_wire())
+	part.moved.connect(func(_part: PartView) -> void: refresh_wires())
+	part.settled.connect(func(_part: PartView) -> void: parts_moved.emit())
+	part.removal_requested.connect(remove_part)
+	return part
+
+
+func places() -> PackedVector2Array:
+	var homes := PackedVector2Array()
+	for id in board.part_nodes():
+		homes.append((views[id] as PartView).home)
+	return homes
 
 
 func remove_part(part: PartView) -> void:
@@ -277,7 +296,7 @@ func arrange() -> void:
 	spread(inputs, END_EDGE)
 	spread(outputs, surface.size.x - END_EDGE - NodeView.END_EXTENT.x)
 	for part: PartView in parts.get_children():
-		part.place(part.position)
+		part.fit_to_board()
 	refresh()
 
 
