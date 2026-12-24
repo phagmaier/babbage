@@ -94,6 +94,7 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Backpropagation by hand:** the player wires the backward side of each basic part once.
 - **Story:** the machine as the only character, named Babbage. A full plot costs more and can get in the way of the teaching.
 - **Levels:** the list in LEVELS.md.
+- **Name, price, and licence:** the game is called Babbage, like its character, and it is free. Its code is under the MIT licence. Decided on 2026-12-24.
 - **The Godot level replaces the prototype:** after playing both on 2026-12-23, the user found the Godot version of 2.4 good, straightforward, and helpful, and liked its look. They didn't miss the prototype's "Raise a by 1" buttons or its "Use your part" learning demo, so both stay out.
 
 ### Delegated to the agent
@@ -105,6 +106,7 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Linux download:** a compressed folder with Godot's official release template, the levels and scripts in one file, and the Rust library beside them. Nix builds it from the files Git tracks, so the user's computer and GitHub make the same one. Only the random ids that Godot gives scene nodes on export differ, so the checksums do too. It needs 64-bit Linux with glibc 2.35 or newer, as in Ubuntu 22.04. The library carries no paths into `/nix/store`. `godot-ffi`, which only holds tables of Godot's functions, is compiled without optimization, because optimizing it takes over 5 minutes and training doesn't use it.
 - **Windows download:** a zip file with the same contents, for 64-bit Windows 10 or newer. Nix builds it on Linux too, compiling the library with MinGW, so nobody needs a Windows computer to make it. The library uses only files that are part of Windows, and the build fails if that changes. Where the graphics driver lacks OpenGL 3.3, Godot switches to Direct3D 11 by itself.
 - **Checking the downloads:** Godot's release templates ignore `--script`, but still read an `override.cfg` beside the game. The check uses one to load a script into the unchanged download, in an Ubuntu 22.04 container with a virtual display and on GitHub's Windows machine. It compares every level with the one in the project, passes 1.1, and opens the game again to see that it is still solved. It then opens a second copy, which must leave the save alone, cuts the save short, which must be noticed and kept aside, and trains 3.10 below its limit. The Rust tests also run on GitHub's Windows machine, with the same kind of compiler as the download.
+- **Notices in the downloads:** each download holds the game's own licence and a `licences` folder with the notices of everything it is made of: Godot and its parts, godot-rust with a link to its source code, the other Rust libraries, Rust's standard library, GCC, and on Windows also MinGW-w64. `licences/collect.sh` gathers them from the sources that Nix builds with, so they follow every update. The build fails if a Rust library has a licence the script doesn't know, and the download checks fail if a notice is missing. A linker map of the Windows library on 2026-12-24 showed no other library in it.
 - **No macOS in the first version:** macOS blocks downloaded apps that aren't signed and approved through a paid Apple developer account, and the game has never been tried on a Mac. The acceptance below asks for Linux and Windows only. Look at it again if players ask for it.
 - **Sound:** short effects without music. Code in `game/sound` makes them when the game starts, in about 40 ms, so there are no sound files and no licences for them. The effects are struck bars, like a marimba: one note for a wire, two low knocks for a refused one, four rising notes for passing, and two falling ones for failing. Adding or moving parts, turning a dial, and training are silent, because they happen too often or last too long. Training sounds once, when it ends, and leaving the level in the middle of it is silent.
 - **Babbage's voice as sound:** each letter from a to z is a short hum with its own pitch, so a name sounds the same every time. Vowels open the mouth and last longer. It is heard only in the chapter 3 ending.
@@ -246,8 +248,6 @@ A draft, to be detailed after the first version has been played.
 None of these block chapter 1.
 
 - Whether newcomers find the difficulty right. The user found 2.4 straightforward, but had already seen its puzzle in the prototype. Needs playtests.
-- Whether the game itself is also called Babbage.
-- Whether it will be sold. Assumed to be a free hobby project.
 - How long the chapter 7 model takes to train on an ordinary processor, and how good its stories are. Settle this before designing chapters 4 to 8.
 
 ## Measurements

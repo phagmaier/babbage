@@ -24,6 +24,12 @@
         godot4 --headless --path game --import
       '';
       windowsPkgs = pkgs.pkgsCross.mingw-msvcrt-x86_64;
+      rustSource = pkgs.lib.fileset.unions [
+        ./Cargo.toml
+        ./Cargo.lock
+        ./crates
+        ./data/names/names.txt
+      ];
       libraryFor =
         platform: options:
         platform.rustPlatform.buildRustPackage (
@@ -31,12 +37,7 @@
             name = "babbage-bridge";
             src = pkgs.lib.fileset.toSource {
               root = ./.;
-              fileset = pkgs.lib.fileset.unions [
-                ./Cargo.toml
-                ./Cargo.lock
-                ./crates
-                ./data/names/names.txt
-              ];
+              fileset = rustSource;
             };
             cargoLock.lockFile = ./Cargo.lock;
             cargoBuildFlags = [
@@ -51,11 +52,38 @@
         postFixup = "patchelf --remove-rpath $out/lib/libbabbage_bridge.so";
       };
       windowsLibrary = libraryFor windowsPkgs { stripAllList = [ "bin" ]; };
+      noticesFor =
+        rustTarget: options:
+        pkgs.stdenvNoCC.mkDerivation (
+          {
+            name = "babbage-notices";
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.union rustSource ./licences;
+            };
+            inherit rustTarget;
+            cargoDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
+            nativeBuildInputs = [
+              pkgs.cargo
+              pkgs.rustc
+              pkgs.rustPlatform.cargoSetupHook
+            ];
+            godotSource = pkgs.godot_4_7.src;
+            godotVersion = pkgs.godot_4_7.version;
+            rustLibrarySource = pkgs.rustPlatform.rustLibSrc;
+            licenceTexts = "${pkgs.spdx-license-list-data.text}/text";
+            buildPhase = ''crateSources="$cargoDeps" bash licences/collect.sh "$out"'';
+            dontInstall = true;
+            dontFixup = true;
+          }
+          // options
+        );
       downloadFor =
         {
           preset,
           program,
           library,
+          notices,
           archive,
           pack,
           packTools ? [ ],
@@ -82,6 +110,8 @@
             godot4 --headless --path game --import
             godot4 --headless --path game --export-release ${preset} "$PWD/Babbage/${program}"
             test -f Babbage/${baseNameOf library}
+            install -m 644 ${./LICENSE} Babbage/LICENSE.txt
+            install -m 644 -D -t Babbage/licences ${notices}/*
           '';
           installPhase = ''
             mkdir "$out"
@@ -94,6 +124,7 @@
         preset = "Linux";
         program = "Babbage.x86_64";
         library = "${linuxLibrary}/lib/libbabbage_bridge.so";
+        notices = noticesFor "x86_64-unknown-linux-gnu" { };
         archive = linuxArchive;
         pack = ''
           tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner --mode=u+w -c Babbage \
@@ -113,6 +144,9 @@
         preset = "Windows";
         program = "Babbage.exe";
         library = "${windowsLibrary}/bin/babbage_bridge.dll";
+        notices = noticesFor "x86_64-pc-windows-gnu" {
+          mingwSource = windowsPkgs.windows.mingw_w64.src;
+        };
         archive = "babbage-windows-x86_64.zip";
         packTools = [
           pkgs.zip

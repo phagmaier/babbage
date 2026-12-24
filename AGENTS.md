@@ -27,6 +27,7 @@ GitHub runs the same check on every push to `main`, makes and plays both downloa
 - `game/ending`: the scene that closes a chapter.
 - `game/sound`: the sound effects, which code makes when the game starts, and the volume.
 - `game/levels`: one TOML file per level or skip challenge. Godot reads the text and `core` parses and checks it.
+- `licences/collect.sh`: gathers the licence notices that go into both downloads. If you add something to a download that isn't a Rust library, such as a font or a sound, add its notice there and to the list in `play_download.sh`.
 
 `play` and `check` write `game/.godot/extension_list.cfg` before importing. Without it, Godot 4.7.2 crashes on the first headless import because it finds the extension partway through.
 

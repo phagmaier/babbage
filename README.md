@@ -69,6 +69,7 @@ The game's logic is a Rust library that knows nothing about Godot, so wiring, te
 | `crates/bridge` | The layer between `core` and Godot |
 | `game` | The Godot project |
 | `game/levels` | One TOML file for each level or skip challenge |
+| `licences` | The script that collects licence notices for the downloads |
 | `data/names` | The names Babbage learns from |
 | `docs` | The spec, level list, and tasks |
 
@@ -86,6 +87,10 @@ Run these from the repository root:
 | `nix develop` | Opens a shell with the same tools |
 
 To learn more, read the [spec](docs/SPEC.md) for how the game should behave and why, the [level list](docs/LEVELS.md) for what each level teaches, and the [tasks](docs/TASKS.md) for what comes next.
+
+## Licence
+
+Babbage is free, and its code is under the [MIT licence](LICENSE). The downloads also contain the work of others, such as Godot and godot-rust. Their notices are in the `licences` folder of each download.
 
 ## Credits
 
