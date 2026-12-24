@@ -1,7 +1,7 @@
 use crate::names::{ContextCounts, END_MARK, Name, SYMBOLS};
 use crate::random::Random;
 
-const LONGEST_NAME: usize = 20;
+pub const LONGEST_NAME: usize = 20;
 
 #[derive(Clone)]
 struct Layer {
@@ -121,6 +121,13 @@ impl LetterModel {
         let mut signals = self.quiet_signals();
         self.guess(context, &mut signals);
         signals.chances
+    }
+
+    pub fn chances_at(&self, context: &[u8], temperature: f64) -> [f64; SYMBOLS] {
+        let chances = self.chances(context);
+        let mut scores = chances.map(|chance| chance.ln() / temperature);
+        softmax(&mut scores);
+        scores
     }
 
     pub fn error(&self, examples: &[ContextCounts]) -> f64 {
@@ -392,6 +399,24 @@ mod tests {
     fn hidden_layer_blame_matches_nudges() {
         let mut random = Random::from_seed(5);
         assert_blame_matches_nudges(LetterModel::with_hidden_layer(3, 8, 0.5, &mut random));
+    }
+
+    #[test]
+    fn temperature_does_the_same_as_dividing_every_score() {
+        let mut random = Random::from_seed(5);
+        let model = LetterModel::with_hidden_layer(3, 8, 2.0, &mut random);
+        for temperature in [0.1, 0.5, 1.0, 2.0] {
+            let mut cooled = model.clone();
+            for dial in cooled.output.dials_mut() {
+                *dial /= temperature;
+            }
+            let expected = cooled.chances(&[0, 3, 1]);
+            let chances = model.chances_at(&[0, 3, 1], temperature);
+            assert!((chances.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+            for (chance, expected) in chances.iter().zip(expected) {
+                assert!((chance - expected).abs() < 1e-9, "{temperature}");
+            }
+        }
     }
 
     #[test]

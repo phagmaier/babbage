@@ -37,11 +37,11 @@ func read_against_counts(view: BoardView, level: Level, case_index: int) -> void
 	shade_list(view, outlet)
 
 
-func read_chances(level: Level, case_index: int, report: PickingReport) -> void:
+func read_chances(level: Level, case_index: int, report: CodeReport) -> void:
 	show()
 	var place := level.chances_place(case_index)
 	var texts := level.chances_by_symbol(case_index)
-	var has_counts := report != null and report.has_tally(case_index)
+	var has_counts := report != null and report.has_result(case_index)
 	if has_counts:
 		var tally := report.tally(case_index)
 		for letter in texts.size():

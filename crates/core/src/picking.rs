@@ -2,16 +2,18 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+use crate::code_trial::CodeReport;
 use crate::names::{SYMBOLS, pair_counts, symbol_name};
 use crate::number_text::{number_text, whole_number_text};
 use crate::player_code::{CodeValue, Mistake, Program, check_length};
 use crate::value::Value;
 
+pub const UNTRIED: &str = "picks –";
 const ROLLS: usize = 100;
-const PICK: &str = "pick";
+pub const PICK: &str = "pick";
 const LARGEST_GAP: f64 = 2.0;
 const MOST_STEPS_IN_ALL: usize = 50_000_000;
-const LONGEST_ADVANCE: Duration = Duration::from_millis(8);
+pub const LONGEST_ADVANCE: Duration = Duration::from_millis(8);
 const WHAT_A_LETTER_IS: &str =
     "A letter is a whole number here: 0 for the end mark, 1 for a, and so on up to 26 for z.";
 
@@ -67,6 +69,14 @@ impl Picking {
 
     pub fn place(&self, case: usize) -> String {
         place_after(self.letters[case])
+    }
+
+    pub fn case_text(&self, case: usize) -> String {
+        format!(
+            "chances {}\n{}",
+            self.place(case),
+            self.chances(case).text()
+        )
     }
 
     pub fn chances(&self, case: usize) -> Value {
@@ -127,16 +137,6 @@ pub struct Trial {
     cases: Vec<TriedCase>,
     steps: usize,
     trouble: Option<Trouble>,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct PickingReport {
-    pub is_solved: bool,
-    pub message: String,
-    pub line: Option<usize>,
-    pub case_to_show: Option<usize>,
-    pub missed: Vec<usize>,
-    pub tallies: Vec<Value>,
 }
 
 impl Trial {
@@ -229,7 +229,7 @@ impl Trial {
         };
     }
 
-    pub fn report(&self) -> PickingReport {
+    pub fn report(&self) -> CodeReport {
         let tried = self.tried();
         let gap = |case: usize| tried[case].worst().1;
         let is_missed = |case: &usize| {
@@ -242,13 +242,18 @@ impl Trial {
         let clearest = shown
             .max_by(|first, second| gap(*first).total_cmp(&gap(*second)))
             .or(missed.first().copied());
-        let mut report = PickingReport {
+        let tallies: Vec<Value> = tried.iter().map(TriedCase::tally).collect();
+        let results = tallies
+            .iter()
+            .map(|tally| format!("picks {}", tally.text()));
+        let mut report = CodeReport {
             is_solved: false,
             message: String::new(),
             line: None,
             case_to_show: clearest,
             missed,
-            tallies: tried.iter().map(TriedCase::tally).collect(),
+            results: results.collect(),
+            tallies,
         };
         match (clearest, &self.trouble) {
             (Some(case), _) => report.message = self.what_went_wrong(case),
@@ -266,7 +271,7 @@ impl Trial {
         report
     }
 
-    fn explain_trouble(&self, trouble: &Trouble, report: &mut PickingReport) {
+    fn explain_trouble(&self, trouble: &Trouble, report: &mut CodeReport) {
         let failed_case = match trouble {
             Trouble::Mistake { mistake, during } => {
                 report.line = mistake.line;
@@ -494,7 +499,7 @@ fn about(chance: f64) -> String {
     }
 }
 
-fn letter_in(returned: &CodeValue) -> Option<Option<usize>> {
+pub fn letter_in(returned: &CodeValue) -> Option<Option<usize>> {
     match returned {
         CodeValue::Nothing => Some(None),
         CodeValue::Number(number) => (0..SYMBOLS)
@@ -504,7 +509,7 @@ fn letter_in(returned: &CodeValue) -> Option<Option<usize>> {
     }
 }
 
-fn returned_text(returned: &CodeValue) -> String {
+pub fn returned_text(returned: &CodeValue) -> String {
     match returned {
         CodeValue::Nothing => "nothing".to_owned(),
         CodeValue::Truth(true) => "True".to_owned(),
@@ -535,7 +540,7 @@ def pick(chances, roll):
         level.picking.unwrap()
     }
 
-    fn try_out(code: &str) -> PickingReport {
+    fn try_out(code: &str) -> CodeReport {
         let mut trial = Trial::begin(&lesson(), code);
         while !trial.is_over() {
             trial.advance();
@@ -798,7 +803,7 @@ def pick(chances, roll):
             (
                 "[picking]",
                 "[training_loop]\nclue = 2\nanswer = 10\nfirst_setting = 0\nstep_size = 0.1\nrounds = 6\nerror_limit = 1\n[picking]",
-                "both a training_loop and picking",
+                "only have one of training_loop, picking, and speaking",
             ),
         ] {
             assert!(ROLL_THE_DICE.contains(sound), "{sound}");

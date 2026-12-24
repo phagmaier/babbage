@@ -2,11 +2,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
+use babbage_core::code_trial;
 use babbage_core::layout::Place;
 use babbage_core::mix_map::{self, Mix};
 use babbage_core::names::{symbol_label, symbol_name};
 use babbage_core::number_text::{number_text, typed_number, whole_number_text};
-use babbage_core::picking;
+use babbage_core::speaking::{self, Occasion};
 use babbage_core::training::{self, letters};
 use babbage_core::training_loop::{self, LoopStep, StepResult};
 use babbage_core::value::{Shape, Value};
@@ -257,19 +258,52 @@ impl Campaign {
     }
 
     #[func]
-    fn begin_picking(&self, index: u32, code: GString) -> Option<Gd<PickingTrial>> {
-        let trial = self
+    fn begin_code_trial(&self, index: u32, code: GString) -> Gd<CodeStart> {
+        let attempt = self
             .contents
-            .begin_picking(index as usize, &code.to_string())?;
-        Some(Gd::from_object(PickingTrial { contents: trial }))
+            .begin_code_trial(index as usize, &code.to_string());
+        Gd::from_object(match attempt {
+            Ok(trial) => CodeStart {
+                refusal: GString::new(),
+                trial: Some(Gd::from_object(CodeTrial { contents: trial })),
+            },
+            Err(refusal) => CodeStart {
+                refusal: refusal.as_str().into(),
+                trial: None,
+            },
+        })
     }
 
     #[func]
-    fn end_picking(&mut self, index: u32, trial: Gd<PickingTrial>) -> Gd<PickingReport> {
+    fn end_code_trial(&mut self, index: u32, trial: Gd<CodeTrial>) -> Gd<CodeReport> {
         let trial = &trial.bind().contents;
-        Gd::from_object(PickingReport {
-            contents: self.contents.end_picking(index as usize, trial),
+        Gd::from_object(CodeReport {
+            contents: self.contents.end_code_trial(index as usize, trial),
         })
+    }
+
+    #[func]
+    fn voice(&self) -> Gd<Voice> {
+        Gd::from_object(match self.contents.voice() {
+            Ok(voice) => Voice {
+                refusal: GString::new(),
+                contents: Some(Rc::new(voice)),
+            },
+            Err(refusal) => Voice {
+                refusal: refusal.as_str().into(),
+                contents: None,
+            },
+        })
+    }
+
+    #[func]
+    fn temperature(&self, index: u32) -> f64 {
+        self.contents.temperature(index as usize)
+    }
+
+    #[func]
+    fn keep_temperature(&mut self, index: u32, temperature: f64) {
+        self.contents.keep_temperature(index as usize, temperature);
     }
 
     #[func]
@@ -428,7 +462,22 @@ impl Level {
 
     #[func]
     fn has_code(&self) -> bool {
-        self.contents.picking.is_some()
+        self.contents.has_code()
+    }
+
+    #[func]
+    fn speaks(&self) -> bool {
+        self.contents.speaking.is_some()
+    }
+
+    #[func]
+    fn code_case_text(&self, case: u32) -> GString {
+        self.contents.code_case_text(case as usize).as_str().into()
+    }
+
+    #[func]
+    fn untried_text(&self) -> GString {
+        self.contents.untried_text().into()
     }
 
     #[func]
@@ -438,12 +487,6 @@ impl Level {
             .map_or_else(String::new, |lesson| lesson.place(case as usize))
             .as_str()
             .into()
-    }
-
-    #[func]
-    fn chances_text(&self, case: u32) -> GString {
-        let chances = self.chances(case);
-        chances.map_or_else(GString::new, |chances| chances.text().as_str().into())
     }
 
     #[func]
@@ -916,12 +959,24 @@ impl Training {
 
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
-struct PickingTrial {
-    contents: picking::Trial,
+struct CodeStart {
+    #[var(no_set)]
+    refusal: GString,
+    #[var(no_set)]
+    trial: Option<Gd<CodeTrial>>,
 }
 
 #[godot_api]
-impl PickingTrial {
+impl CodeStart {}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct CodeTrial {
+    contents: code_trial::CodeTrial,
+}
+
+#[godot_api]
+impl CodeTrial {
     #[func]
     fn advance(&mut self) {
         self.contents.advance();
@@ -935,12 +990,12 @@ impl PickingTrial {
 
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
-struct PickingReport {
-    contents: picking::PickingReport,
+struct CodeReport {
+    contents: code_trial::CodeReport,
 }
 
 #[godot_api]
-impl PickingReport {
+impl CodeReport {
     #[constant]
     const NOWHERE: i64 = -1;
 
@@ -972,8 +1027,8 @@ impl PickingReport {
     }
 
     #[func]
-    fn has_tally(&self, case: u32) -> bool {
-        self.contents.tallies.len() > case as usize
+    fn has_result(&self, case: u32) -> bool {
+        self.contents.results.len() > case as usize
     }
 
     #[func]
@@ -982,12 +1037,85 @@ impl PickingReport {
     }
 
     #[func]
-    fn tally_text(&self, case: u32) -> GString {
-        let tally = self.contents.tallies.get(case as usize);
-        tally
-            .map_or_else(|| NO_VALUE.to_owned(), Value::text)
-            .as_str()
-            .into()
+    fn result_text(&self, case: u32) -> GString {
+        self.contents.results[case as usize].as_str().into()
+    }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct Voice {
+    #[var(no_set)]
+    refusal: GString,
+    contents: Option<Rc<speaking::Voice>>,
+}
+
+#[godot_api]
+impl Voice {
+    #[func]
+    fn lowest_temperature() -> f64 {
+        speaking::LOWEST_TEMPERATURE
+    }
+
+    #[func]
+    fn highest_temperature() -> f64 {
+        speaking::HIGHEST_TEMPERATURE
+    }
+
+    #[func]
+    fn sample(&self, temperature: f64, seed: i64) -> Option<Gd<Speech>> {
+        self.speak(temperature, seed, Occasion::Sample)
+    }
+
+    #[func]
+    fn finale(&self, temperature: f64, seed: i64) -> Option<Gd<Speech>> {
+        self.speak(temperature, seed, Occasion::Finale)
+    }
+
+    fn speak(&self, temperature: f64, seed: i64, occasion: Occasion) -> Option<Gd<Speech>> {
+        let voice = Rc::clone(self.contents.as_ref()?);
+        Some(Gd::from_object(Speech {
+            contents: speaking::Speech::begin(voice, temperature, seed as u64, occasion),
+        }))
+    }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct Speech {
+    contents: speaking::Speech,
+}
+
+#[godot_api]
+impl Speech {
+    #[func]
+    fn advance(&mut self) {
+        self.contents.advance();
+    }
+
+    #[func]
+    fn is_over(&self) -> bool {
+        self.contents.is_over()
+    }
+
+    #[func]
+    fn trouble(&self) -> GString {
+        self.contents.trouble().unwrap_or_default().into()
+    }
+
+    #[func]
+    fn names(&self) -> PackedStringArray {
+        texts(self.contents.said().iter().map(|said| &said.name))
+    }
+
+    #[func]
+    fn is_new(&self, place: u32) -> bool {
+        self.contents.said()[place as usize].is_new
+    }
+
+    #[func]
+    fn times(&self, place: u32) -> u32 {
+        self.contents.said()[place as usize].times as u32
     }
 }
 

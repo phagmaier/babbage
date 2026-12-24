@@ -27,6 +27,20 @@ const RIGHT_PICKER: Array[String] = [
 	"        if roll < total:",
 	"            return letter",
 ]
+const RIGHT_LOOP: Array[String] = [
+	"def make_name():",
+	"    last = [0, 0, 0]",
+	"    name = []",
+	"    while True:",
+	"        letter = pick(guess(last), roll())",
+	"        if letter == 0:",
+	"            return name",
+	"        name.append(letter)",
+	"        last = [last[1], last[2], letter]",
+]
+const PICKING := 1
+const MODEL_THAT_SPEAKS := 2
+const SPEAKING := 3
 const LONGEST_FRAME_IN_MILLISECONDS := 250
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 const PARTS_BEFORE_CHAPTER_3 := (
@@ -3025,6 +3039,253 @@ func check_slow_code() -> void:
 		"Your code was stopped after 50,000,000 steps in all"), true)
 	expect("the code can be changed again", [code.editor.editable, level.reset.ask_button.disabled], [true, false])
 	expect("the last right picker stays", main.campaign.is_solved(0), true)
+
+
+func check_first_words() -> void:
+	await open_speaking()
+	var voice := level.voice_panel
+	expect("the level opens with code to start from", [level.title.text, level.code.editor.get_line(0)],
+		["3.12 First words", RIGHT_LOOP[0]])
+	expect("a case names what its machine knows", [card(0).text, card(2).text],
+		["Case 1\nknows ada\nmade –", "Case 3\nknows mia, mae, eva, ela\nmade –"])
+	expect("there is no list to read and no voice yet", [level.list_reader.visible, voice.visible], [false, false])
+	await run_code()
+	expect("the first code starts from the wrong letters", level.message.text.begins_with(
+		"Case 1: the first call of guess got [1, 1, 1], as if the name already had “aaa” in it."), true)
+	expect("a case shows what was made", [card(0).verdict, card(0).text],
+		[CaseCard.Verdict.MISSED, "Case 1: wrong\nknows ada\nmade only the end mark"])
+	await picture("words-start")
+	var still := RIGHT_LOOP.duplicate()
+	still[8] = "        pass"
+	await write_code(still)
+	expect("changing the code clears the cases", [level.message.text, card(0).text.ends_with("made –")], ["", true])
+	await run_code()
+	expect("letters that never move are explained", [level.message.text.begins_with(
+		"Case 1: guess got the same three letters over and over, [0, 0, 0]"), card(0).text.ends_with("never finished")],
+		[true, true])
+	var endless := RIGHT_LOOP.duplicate()
+	endless.remove_at(6)
+	endless.remove_at(5)
+	await write_code(endless)
+	await run_code()
+	expect("a loop that ignores the end mark is explained", level.message.text.begins_with(
+		"Case 1: Babbage picked the end mark after “ada”, but your code went on."), true)
+	var growing := RIGHT_LOOP.duplicate()
+	growing[8] = "        last.append(letter)"
+	await write_code(growing)
+	await run_code()
+	expect("four letters are refused on their line", [marked_lines(), card(0).verdict, card(1).verdict],
+		[[4], CaseCard.Verdict.MISSED, CaseCard.Verdict.UNTESTED])
+	expect("nothing is solved yet", [main.campaign.is_solved(SPEAKING), level.next_button.visible], [false, false])
+	var too_short := RIGHT_LOOP.duplicate()
+	too_short[3] = "    for turn in range(20):"
+	await write_code(too_short)
+	await run_code()
+	expect("an unseen case that fails joins the row", [card(3).button_pressed, card(3).verdict,
+		level.message.text.begins_with("Case 15: ")], [true, CaseCard.Verdict.MISSED, true])
+	await picture("words-unseen")
+
+	await write_code(RIGHT_LOOP)
+	await run_code()
+	expect("a right loop gives Babbage its voice", [main.campaign.is_solved(SPEAKING), voice.is_visible_in_tree(),
+		level.message.text.ends_with("Babbage’s voice is now in your toolbox.")], [true, true, true])
+	expect("every case shows its names", [card(0).text, card(2).text.ends_with("made all 4")],
+		["Case 1: passed\nknows ada\nmade ada", true])
+	expect("twelve names are sorted into new and known", names_heard().size(), 12)
+	expect("the counts add up", [voice.new_heading.text.ends_with(" of 12"), voice.known_heading.text.ends_with(" of 12")],
+		[true, true])
+	await picture("words-solved")
+	for extent: Vector2 in [LAPTOP_WINDOW, Vector2(Main.SMALLEST_WINDOW)]:
+		await resize_window(extent)
+		expect("the level fits at %s" % extent, main.size, extent)
+		for shown: Control in [voice.slider, voice.new_names, voice.known_names, voice.other_names]:
+			expect("the voice fits beside the code at %s" % extent,
+				main.get_global_rect().encloses(shown.get_global_rect()), true)
+	await picture("words-smallest")
+	await resize_window(ROOMY_WINDOW)
+
+
+func check_temperature() -> void:
+	var voice := level.voice_panel
+	expect("the temperature starts at 1", [voice.slider.value, voice.reading.text], [1.0, "1.0"])
+	var usual := names_heard()
+	var from := grabber_of(voice.slider)
+	var far_left := Vector2(voice.slider.get_global_rect().position.x - 20, from.y)
+	player.move_mouse(from)
+	player.set_button(from, true)
+	player.move_mouse(from.lerp(far_left, 0.5), true)
+	player.move_mouse(far_left, true)
+	await wait_for_names()
+	expect("turning it down changes the names at once", [voice.reading.text, names_heard() == usual], ["0.1", false])
+	var cold := names_heard()
+	expect("a turn is saved only once it ends", main.campaign.temperature(SPEAKING), 1.0)
+	player.set_button(far_left, false)
+	expect("letting go saves the temperature", main.campaign.temperature(SPEAKING), voice.slider.value)
+	await picture("words-cold")
+	reach(voice.other_names)
+	reach(voice.slider)
+	expect("the slider shows that it is focused", voice.slider.has_focus(true), true)
+	await picture("words-temperature-focus")
+	for step in 9:
+		player.press(KEY_RIGHT)
+	await wait_for_names()
+	expect("the same temperature brings the same names back", [voice.reading.text, names_heard()], ["1.0", usual])
+	for step in 12:
+		player.press(KEY_RIGHT)
+	await wait_for_names()
+	expect("turning it up changes them too", [voice.reading.text, names_heard() in [usual, cold]], ["2.0", false])
+	expect("keys save each step", main.campaign.temperature(SPEAKING), voice.slider.value)
+	var letters_at := func(names: Array) -> int: return "".join(names).length()
+	expect("a hot Babbage makes longer names than a cold one", letters_at.call(names_heard()) > letters_at.call(cold), true)
+	await picture("words-hot")
+	expect("the longest names still fit", main.get_global_rect().encloses(voice.other_names.get_global_rect()), true)
+	var hot := names_heard()
+	reach(voice.other_names)
+	player.press(KEY_ENTER)
+	await wait_for_names()
+	expect("other names can be asked for", names_heard() == hot, false)
+	await write_code(["def make_name("])
+	expect("changing the code leaves the voice as it is", [voice.visible, voice.trouble.visible], [true, false])
+	for step in 12:
+		player.press(KEY_LEFT)
+	voice.slider.value = 0.8
+	await restart()
+	await choose_level(SPEAKING)
+	voice = level.voice_panel
+	await wait_for_names()
+	expect("the voice and its temperature survive a restart", [voice.is_visible_in_tree(), voice.reading.text,
+		names_heard().size()], [true, "0.8", 12])
+
+
+func check_babbage_speaking() -> void:
+	expect("first words end the chapter", level.next_button.text, "End of chapter")
+	player.click(player.center(level.next_button))
+	await wait_for_ending()
+	var ending := main.ending
+	expect("the ending names chapter 3", ending.heading.text, "End of chapter 3")
+	var first_words := ending.words.text
+	expect("Babbage says five names", [ending.speech.names().size(), first_words],
+		[5, ", ".join(ending.speech.names())])
+	expect("the names appear letter by letter", ending.words.visible_characters < first_words.length(), true)
+	expect("the speaker has a voice", [ending.figure.has_voice, ending.figure.knobs.size()], [true, 16])
+	await create_timer(0.6).timeout
+	await picture("speaking-midway")
+	await wait_until_said()
+	expect("all of them can be read in the end", ending.words.visible_characters, first_words.length())
+	var new_names := range(5).filter(func(place: int) -> bool: return ending.speech.is_new(place))
+	expect("at least one is new", new_names.is_empty(), false)
+	expect("new names are told apart from known ones", ending.origin.text.begins_with(
+		"All of them are new" if new_names.size() == 5 else "Babbage trained on “"), true)
+	expect("the speaker rests", ending.figure.loudness, 0.0)
+	await picture("ending-3")
+	reach(ending.speak_button)
+	player.press(KEY_ENTER)
+	await wait_until_said()
+	expect("it can speak again with other names", ending.words.text == first_words, false)
+	var second_words := ending.words.text
+	for extent: Vector2 in [Vector2(Main.SMALLEST_WINDOW)]:
+		await resize_window(extent)
+		expect("the ending fits the smallest window", [main.size,
+			main.get_global_rect().encloses(ending.heading.get_global_rect()),
+			main.get_global_rect().encloses(ending.map_button.get_global_rect())], [extent, true, true])
+	await picture("ending-3-smallest")
+	player.click(player.center(ending.map_button))
+	await process_frame
+	expect("Babbage’s voice is in the toolbox", main.map.toolbox.text.ends_with("Babbage’s voice"), true)
+	await resize_window(ROOMY_WINDOW)
+	await choose_level(SPEAKING)
+	player.click(player.center(level.next_button))
+	await wait_for_ending()
+	expect("seeing the scene again gives other names", main.ending.words.text in [first_words, second_words], false)
+
+	main.campaign.reset_level(MODEL_THAT_SPEAKS)
+	player.click(player.center(main.ending.map_button))
+	await process_frame
+	await choose_level(SPEAKING)
+	var way_back := "Babbage speaks with your Name model. Solve 3.10 again to get it back."
+	expect("without its model Babbage says which level brings it back", [level.voice_panel.trouble.text,
+		level.voice_panel.controls.visible], [way_back, false])
+	await run_code()
+	expect("the loop can't run without the model either", [level.message.text, level.code.is_running(),
+		level.reset.ask_button.disabled], [way_back, false, false])
+	player.click(player.center(level.next_button))
+	await process_frame
+	await process_frame
+	expect("the ending says so too", [main.ending.origin.text, main.ending.speak_button.visible,
+		main.ending.words.visible], [way_back, false, false])
+	await picture("ending-3-without-model")
+
+	player.click(player.center(main.ending.map_button))
+	await process_frame
+	await choose_level(SPEAKING)
+	expect("the warning is about the voice", level.reset.warning_label.text, LevelView.VOICE_RESET_WARNING)
+	reach(level.reset.ask_button)
+	player.press(KEY_ENTER)
+	reach(level.reset.confirm_button)
+	player.press(KEY_ENTER)
+	await enter_level()
+	expect("a reset takes the voice and the code back", [level.voice_panel.visible,
+		main.campaign.is_solved(SPEAKING), level.code.editor.get_line(1), main.campaign.temperature(SPEAKING)],
+		[false, false, "    last = [1, 1, 1]", 1.0])
+
+
+func open_speaking() -> void:
+	await open_with_trainer({
+		"3-03.toml": FileAccess.get_file_as_string("res://levels/3-03.toml"),
+		"3-10.toml": names_level("3-10.toml", "2.05", "2.35"),
+		"3-12.toml": FileAccess.get_file_as_string("res://levels/3-12.toml"),
+	})
+	var trial := main.campaign.begin_code_trial(PICKING, "\n".join(RIGHT_PICKER)).trial
+	while not trial.is_over():
+		trial.advance()
+	main.campaign.end_code_trial(PICKING, trial)
+	main.map.refresh()
+	await process_frame
+	await choose_level(MODEL_THAT_SPEAKS)
+	await resize_window(DESKTOP_WINDOW)
+	wire_name_model()
+	player.click(player.center(level.training_panel.next_seed_button))
+	type_into(level.training_panel.step_size, "2")
+	type_into(level.training_panel.rounds, "150")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("the model that speaks is trained", main.campaign.is_solved(MODEL_THAT_SPEAKS), true)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	await resize_window(ROOMY_WINDOW)
+
+
+func names_heard() -> Array:
+	var speech := level.voice_panel.speech
+	var names := speech.names()
+	var heard := []
+	for place in names.size():
+		for time in speech.times(place):
+			heard.append(names[place])
+	return heard
+
+
+func wait_for_names() -> void:
+	while level.voice_panel.is_processing():
+		await process_frame
+	await process_frame
+
+
+func wait_for_ending() -> void:
+	while not main.ending or main.ending.is_processing():
+		await process_frame
+
+
+func wait_until_said() -> void:
+	await process_frame
+	while main.ending.is_processing() or main.ending.speaking.is_valid():
+		await process_frame
+
+
+func grabber_of(slider: HSlider) -> Vector2:
+	var track := slider.get_global_rect()
+	var grabber := slider.get_theme_icon(&"grabber").get_width()
+	return track.position + Vector2(grabber / 2.0 + slider.ratio * (track.size.x - grabber), track.size.y / 2)
 
 
 func write_code(lines: Array[String]) -> void:

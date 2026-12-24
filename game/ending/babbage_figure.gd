@@ -10,6 +10,9 @@ const LAMP_HEIGHT := 84.0
 const LAMP_SPREAD := 56.0
 const SPEAKER := Rect2(105, 128, 110, 44)
 const SLAT_COUNT := 4
+const LOUDEST := 6.0
+const SILENT := "Babbage, a machine with two lamps, a silent speaker, and your dials"
+const SPEAKING := "Babbage, a machine with two lamps, a speaker, and your dials"
 const DIALS := Rect2(24, 196, 272, 96)
 const DIAL_GAP := 16
 const MOST_LARGE_DIALS := 10
@@ -21,13 +24,18 @@ const WAKING_SECONDS := 2.4
 var settings := PackedFloat64Array()
 var knobs: Array[DialKnob] = []
 var wakefulness := 0.0
+var loudness := 0.0
+var has_voice := false:
+	set(has_it):
+		has_voice = has_it
+		accessibility_name = SPEAKING if has_it else SILENT
 var dial_rows := HFlowContainer.new()
 
 
 func _init() -> void:
 	custom_minimum_size = EXTENT
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	accessibility_name = "Babbage, a machine with two lamps, a silent speaker, and your dials"
+	accessibility_name = SILENT
 	dial_rows.position = DIALS.position
 	dial_rows.alignment = FlowContainer.ALIGNMENT_CENTER
 	make_dials_fit(DIAL_GAP, 1)
@@ -63,6 +71,16 @@ func show_wakefulness(amount: float) -> void:
 	queue_redraw()
 
 
+func say(letter: int) -> void:
+	loudness = LOUDEST * (0.4 + 0.6 * (letter % 7) / 6.0)
+	queue_redraw()
+
+
+func fall_silent() -> void:
+	loudness = 0.0
+	queue_redraw()
+
+
 func _draw() -> void:
 	draw_feet()
 	draw_style_box(GameTheme.box(Palette.PANEL, Palette.PART_EDGE, 3), CABINET)
@@ -90,9 +108,10 @@ func draw_speaker() -> void:
 	draw_style_box(GameTheme.box(Palette.INK, Palette.PART_EDGE, 2), SPEAKER)
 	for slat in SLAT_COUNT:
 		var height := SPEAKER.position.y + SPEAKER.size.y * (slat + 1) / (SLAT_COUNT + 1)
+		var reach := loudness if slat % 2 == 0 else -loudness
 		draw_line(
-			Vector2(SPEAKER.position.x + 12, height),
-			Vector2(SPEAKER.end.x - 12, height),
-			Palette.LINE,
+			Vector2(SPEAKER.position.x + 12 + reach, height),
+			Vector2(SPEAKER.end.x - 12 + reach, height),
+			Palette.FORWARD if loudness > 0 else Palette.LINE,
 			3
 		)

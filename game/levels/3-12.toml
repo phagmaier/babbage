@@ -1,0 +1,29 @@
+title = "First words"
+story = [
+  "Babbage can guess a letter from the three before it. If the letter you pick becomes one of the three for the next guess, a whole name comes out, one letter at a time. That is how every machine that writes text does it.",
+  "This time you write make_name. It takes nothing and returns a name: a list of letters’ numbers, such as [1, 4, 1] for “ada”. The end mark only says that the name is over, so it stays out of the list.",
+  "Three functions are ready for you. guess(last) takes a list of the last three letters and returns Babbage’s 27 chances. roll() returns a new random roll. pick(chances, roll) is your own Picker from 3.3.",
+  "The code that is already there picks a single letter. To pick more, you need a loop. The lines indented below while True: run over and over until a return ends them. name = [] makes an empty list, and name.append(letter) adds a letter at its end. A list can also be written out from pieces: [last[2], letter] has the third of the last letters and the new one.",
+  "The test uses small practice machines that know only one name, or four, so luck can’t decide. After any letters they have never seen, they are sure of the end mark. No name is longer than 20 letters.",
+  "Once your loop works, Babbage makes up names with your Name model, and you set how adventurous it is. Every score is divided by a number called the temperature before Softmax turns the scores into chances. Below 1, the scores move apart and the likeliest letters win even more often. Above 1, they move together and rare letters get their turn.",
+]
+goal = "Write make_name so that Babbage makes up whole names, then find a temperature you like."
+hints = [
+  "Go through “ada” by hand. Which three letters does guess get before the first letter? Which three does it get after the a, and which after the d? And what does Babbage pick after “ada”?",
+  "Everything that happens for each letter belongs in the loop: guess, roll, pick, add the letter to the name, and bring the last three up to date. If the letter is the end mark, return the name before you add anything. Before the first letter there are only end marks.",
+  "Start with last = [0, 0, 0] and name = []. Below while True: pick a letter as the code does now. Then write if letter == 0: and below that return name. After it come name.append(letter) and last = [last[1], last[2], letter]. For “ada”, last goes from [0, 0, 0] to [0, 0, 1], [0, 1, 4], and [1, 4, 1], and then the end mark comes up.",
+]
+ending = [
+  "Babbage has a voice. You wired its first dial, taught it to send blame back, and showed it 6,857 names. Then you wrote the loop that lets it speak.",
+  "Nobody typed these names in. Every letter was a roll against chances that come from your 13,979 dials.",
+  "It doesn’t know what a name is, or that anyone is listening. It knows which letter tends to follow the last three. The machines that write whole pages do the same thing with more dials, more text, and a longer memory.",
+]
+
+[speaking]
+knows = [["ada"], ["emma"], ["mia", "mae", "eva", "ela"]]
+starter = """
+def make_name():
+    last = [1, 1, 1]
+    letter = pick(guess(last), roll())
+    return [letter]
+"""

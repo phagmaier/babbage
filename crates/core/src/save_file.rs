@@ -27,6 +27,8 @@ pub struct Progress {
 pub struct LevelProgress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_error: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f64>,
     pub board: Work,
     pub solution: Option<Work>,
 }
@@ -440,17 +442,20 @@ mod tests {
         let order = Work::Loop(StepOrder::of(&LoopStep::ALL));
         let ordered = LevelProgress {
             best_error: None,
+            temperature: None,
             board: order.clone(),
             solution: Some(order),
         };
         let code = Work::of_code("def f():\n\treturn '''\"\"\" \\ é\u{202e}\r\n# end of save\n");
         let written = LevelProgress {
             best_error: None,
+            temperature: Some(0.7),
             board: code.clone(),
             solution: Some(code),
         };
         let solved = LevelProgress {
             best_error: Some(1.25),
+            temperature: None,
             board: layout.clone(),
             solution: Some(layout),
         };

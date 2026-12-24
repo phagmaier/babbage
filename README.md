@@ -2,7 +2,7 @@
 
 A desktop puzzle game where you build a language model piece by piece.
 
-You wire small parts together, watch numbers move through them, and turn dials until the machine's guesses come out right. The parts you build become the parts you build with: Multiply and Add make a Neuron, and Neurons go on to make a machine that learns by itself. By the end of chapter 3, that machine, Babbage, will speak names it invented using a model you made.
+You wire small parts together, watch numbers move through them, and turn dials until the machine's guesses come out right. The parts you build become the parts you build with: Multiply and Add make a Neuron, and Neurons go on to make a machine that learns by itself. By the end of chapter 3, that machine, Babbage, speaks names it invented using a model you made.
 
 It is inspired by [Turing Complete](https://store.steampowered.com/app/1444480/Turing_Complete), which does the same for computer architecture. You need high school algebra and very basic programming, such as loops and ifs. The game teaches everything else.
 
@@ -10,13 +10,13 @@ It is inspired by [Turing Complete](https://store.steampowered.com/app/1444480/T
 
 ## Status
 
-Babbage is in development. Twenty-five levels and two skip challenges can be played today, out of 29 levels planned for the first version.
+Babbage is in development. All 29 levels planned for the first version can be played today, along with two skip challenges.
 
 | Chapter | What you build | Playable now |
 | --- | --- | --- |
 | 1. Prediction machine | A neuron, tuned by hand | All 7 levels, and a challenge that skips 1.5 and 1.6 |
 | 2. Learning | A machine that turns its own dials | All 10 levels, and a challenge that skips 2.1 and 2.2 |
-| 3. Guessing the next letter | A model that invents names | The first 8 of 12 levels |
+| 3. Guessing the next letter | A model that invents names | All 12 levels |
 
 Later chapters are planned to cover tokenization, deeper networks, attention, the full transformer, and post-training.
 

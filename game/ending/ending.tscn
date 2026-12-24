@@ -28,6 +28,28 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"TitleLabel"
 
+[node name="Speech" type="VBoxContainer" parent="Text"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Words" type="Label" parent="Text/Speech"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+theme_type_variation = &"SpokenLabel"
+vertical_alignment = 1
+autowrap_mode = 3
+visible_characters_behavior = 1
+accessibility_live = 1
+
+[node name="Origin" type="Label" parent="Text/Speech"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+autowrap_mode = 3
+
 [node name="Paragraphs" type="VBoxContainer" parent="Text"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -47,6 +69,12 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"PrimaryButton"
 text = "Next level"
+
+[node name="SpeakButton" type="Button" parent="Text/Buttons"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+text = "Let it speak again"
 
 [node name="MapButton" type="Button" parent="Text/Buttons"]
 unique_name_in_owner = true

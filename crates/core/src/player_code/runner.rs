@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::parser::{Action, Comparison, Expression, Function, Kind, Operator, Statement, Target};
-use super::{Answer, CodeValue, Mistake};
+use super::{Answer, CodeValue, Mistake, Supplied, Supplier};
 use crate::number_text::{number_text, whole_number_text};
 
 const MOST_STEPS: usize = 1_000_000;
@@ -66,9 +66,15 @@ struct Run<'a> {
     depth: usize,
     waiting: usize,
     loops: Vec<Loop>,
+    supplier: &'a mut dyn Supplier,
 }
 
-pub fn call(functions: &Functions, name: &str, inputs: &[CodeValue]) -> Result<Answer, Mistake> {
+pub fn call(
+    functions: &Functions,
+    name: &str,
+    inputs: &[CodeValue],
+    supplier: &mut dyn Supplier,
+) -> Result<Answer, Mistake> {
     let Some(function) = functions.get(name) else {
         return Err(Mistake {
             line: None,
@@ -82,6 +88,7 @@ pub fn call(functions: &Functions, name: &str, inputs: &[CodeValue]) -> Result<A
         depth: 0,
         waiting: 0,
         loops: Vec::new(),
+        supplier,
     };
     let inputs = inputs.iter().map(|input| run.take_in(input)).collect();
     let result = run.call_function(name, function, inputs, function.line)?;
@@ -98,6 +105,15 @@ fn values_text(count: usize) -> String {
         1 => "1 value".to_owned(),
         _ => format!("{count} values"),
     }
+}
+
+fn check_input_count(name: &str, wanted: usize, given: usize, line: usize) -> Result<(), Mistake> {
+    if given == wanted {
+        return Ok(());
+    }
+    let [wanted, given] = [wanted, given].map(values_text);
+    let message = format!("“{name}” takes {wanted}, but it is given {given}.");
+    Err(Mistake::at(line, message))
 }
 
 impl<'a> Run<'a> {
@@ -206,14 +222,7 @@ impl<'a> Run<'a> {
         inputs: Vec<Held>,
         line: usize,
     ) -> Result<Held, Mistake> {
-        if inputs.len() != function.inputs {
-            let message = format!(
-                "“{name}” takes {}, but it is given {}.",
-                values_text(function.inputs),
-                values_text(inputs.len())
-            );
-            return Err(Mistake::at(line, message));
-        }
+        check_input_count(name, function.inputs, inputs.len(), line)?;
         self.waiting += 1;
         self.go_deeper(line)?;
         self.step(function.names.len(), line)?;
@@ -491,7 +500,10 @@ impl<'a> Run<'a> {
         }
         let name = &function.names[slot];
         let message = if self.is_function(name) {
-            format!("“{name}” is a function. To use it, put brackets after it, like “{name}(…)”.")
+            let inputs = if self.takes_nothing(name) { "" } else { "…" };
+            format!(
+                "“{name}” is a function. To use it, put brackets after it, like “{name}({inputs})”."
+            )
         } else {
             format!("Nothing is stored under the name “{name}” yet.")
         };
@@ -499,7 +511,55 @@ impl<'a> Run<'a> {
     }
 
     fn is_function(&self, name: &str) -> bool {
-        self.functions.contains_key(name) || BUILT_IN.contains(&name)
+        self.functions.contains_key(name)
+            || BUILT_IN.contains(&name)
+            || self.supplied(name).is_some()
+    }
+
+    fn unknown_function(&self, name: &str, is_value: bool) -> String {
+        if is_value {
+            return format!(
+                "“{name}” is a value, not a function. To look up a place in it, use square \
+                 brackets, like “{name}[0]”."
+            );
+        }
+        let supplied = self.supplier.functions().iter().map(|it| it.name);
+        let known: Vec<&str> = supplied.chain(BUILT_IN).collect();
+        let (last, others) = known.split_last().unwrap_or((&"", &[]));
+        format!(
+            "There is no function called “{name}”. Besides your own, there are {} and {last}.",
+            others.join(", ")
+        )
+    }
+
+    fn takes_nothing(&self, name: &str) -> bool {
+        let own = self.functions.get(name).map(|function| function.inputs);
+        own.or_else(|| Some(self.supplied(name)?.inputs)) == Some(0)
+    }
+
+    fn supplied(&self, name: &str) -> Option<Supplied> {
+        let mut functions = self.supplier.functions().iter();
+        functions.find(|supplied| supplied.name == name).copied()
+    }
+
+    fn call_supplied(
+        &mut self,
+        supplied: Supplied,
+        inputs: &[Held],
+        line: usize,
+    ) -> Result<Held, Mistake> {
+        check_input_count(supplied.name, supplied.inputs, inputs.len(), line)?;
+        let mut given = Vec::with_capacity(inputs.len());
+        for input in inputs {
+            given.push(self.hand_out(input, line, 0)?);
+        }
+        let answer = self.supplier.call(supplied.name, &given);
+        let answer = answer.map_err(|message| Mistake::at(line, message))?;
+        self.step(answer.steps, line)?;
+        if let CodeValue::List(items) = &answer.value {
+            self.step(items.len(), line)?;
+        }
+        Ok(self.take_in(&answer.value))
     }
 
     fn work_out(
@@ -542,10 +602,12 @@ impl<'a> Run<'a> {
                     self.call_function(name, called, inputs, line)?
                 } else if BUILT_IN.contains(&name.as_str()) {
                     self.call_built_in(name, &inputs, line)?
+                } else if let Some(supplied) = self.supplied(name) {
+                    self.call_supplied(supplied, &inputs, line)?
                 } else {
                     let slot = function.names.iter().position(|known| known == name);
                     let is_value = slot.is_some_and(|slot| names[slot].is_some());
-                    return Err(Mistake::at(line, unknown_function(name, is_value)));
+                    return Err(Mistake::at(line, self.unknown_function(name, is_value)));
                 }
             }
             Kind::Append(pair) => {
@@ -1062,18 +1124,4 @@ fn calculate(operator: Operator, left: f64, right: f64) -> Result<f64, String> {
         }
         Operator::Power => left.powf(right),
     })
-}
-
-fn unknown_function(name: &str, is_value: bool) -> String {
-    if is_value {
-        return format!(
-            "“{name}” is a value, not a function. To look up a place in it, use square brackets, \
-             like “{name}[0]”."
-        );
-    }
-    let (last, others) = BUILT_IN.split_last().unwrap_or((&"", &[]));
-    format!(
-        "There is no function called “{name}”. Besides your own, there are {} and {last}.",
-        others.join(", ")
-    )
 }

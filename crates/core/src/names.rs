@@ -1,5 +1,5 @@
 use crate::random::Random;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
 
 pub const SYMBOLS: usize = 27;
@@ -75,6 +75,12 @@ pub fn names_in_the_game() -> &'static SplitNames {
     &SPLIT
 }
 
+pub fn is_in_training(name: &Name) -> bool {
+    static TRAINING: LazyLock<HashSet<&Name>> =
+        LazyLock::new(|| names_in_the_game().training.iter().collect());
+    TRAINING.contains(name)
+}
+
 pub fn pair_counts() -> &'static [ContextCounts] {
     static COUNTS: LazyLock<Vec<ContextCounts>> =
         LazyLock::new(|| count_contexts(&names_in_the_game().training, 1));
@@ -105,10 +111,18 @@ pub fn counts_in_held_out_names() -> &'static [ContextCounts] {
 
 pub fn counts_after<'a>(letters: &[f64], counts: &'a [ContextCounts]) -> Option<&'a ContextCounts> {
     let context: Vec<u8> = letters.iter().map(|letter| *letter as u8).collect();
-    let place = counts.binary_search_by(|counted| counted.context.cmp(&context));
+    counts_after_context(&context, counts)
+}
+
+pub fn counts_after_context<'a>(
+    context: &[u8],
+    counts: &'a [ContextCounts],
+) -> Option<&'a ContextCounts> {
+    let place = counts.binary_search_by(|counted| counted.context.as_slice().cmp(context));
     place.ok().map(|place| &counts[place])
 }
 
+#[derive(Debug)]
 pub struct ContextCounts {
     pub context: Vec<u8>,
     pub next: [f64; SYMBOLS],

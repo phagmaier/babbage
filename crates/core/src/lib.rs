@@ -1,5 +1,6 @@
 pub mod board;
 pub mod campaign;
+pub mod code_trial;
 pub mod curve;
 pub mod dial_files;
 pub mod layout;
@@ -12,6 +13,7 @@ pub mod picking;
 pub mod player_code;
 pub mod random;
 pub mod save_file;
+pub mod speaking;
 pub mod training;
 pub mod training_loop;
 pub mod value;

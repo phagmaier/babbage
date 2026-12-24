@@ -11,6 +11,7 @@ const NODE_TITLE_SIZE := 14
 const TITLE := &"TitleLabel"
 const GOAL := &"GoalLabel"
 const HEADING := &"HeadingLabel"
+const SPOKEN := &"SpokenLabel"
 const PRIMARY_BUTTON := &"PrimaryButton"
 const SMALL_BUTTON := &"SmallButton"
 const CASE_CARD := &"CaseCard"
@@ -31,6 +32,7 @@ static func build() -> Theme:
 	theme.set_constant(&"line_spacing", NODE_LIST, -5)
 	add_label(theme, TITLE, 28, Palette.TEXT)
 	add_label(theme, HEADING, 20, Palette.TEXT)
+	add_label(theme, SPOKEN, 24, Palette.FORWARD)
 	add_label(theme, GOAL, 16, Palette.TEXT)
 	theme.set_font(&"font", GOAL, bold_font())
 	add_panel(theme, PART_PANEL, Palette.PART_EDGE)
@@ -44,6 +46,7 @@ static func build() -> Theme:
 	add_case_card(theme, MISSED_CASE, Palette.FAIL, Palette.FAIL)
 	add_item_list(theme)
 	add_code_edit(theme)
+	add_slider(theme)
 	theme.set_stylebox(&"focus", &"ScrollContainer", focus_box())
 	return theme
 
@@ -148,6 +151,15 @@ static func add_code_edit(theme: Theme) -> void:
 	theme.set_stylebox(&"normal", &"CodeEdit", page)
 	theme.set_stylebox(&"read_only", &"CodeEdit", page)
 	theme.set_stylebox(&"focus", &"CodeEdit", box(Color.TRANSPARENT, Palette.TEXT, 2))
+
+
+static func add_slider(theme: Theme) -> void:
+	var track := box(Palette.LINE, Palette.LINE, 1)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	theme.set_stylebox(&"slider", &"HSlider", track)
+	for state: StringName in [&"grabber_area", &"grabber_area_highlight"]:
+		theme.set_stylebox(state, &"HSlider", box(Palette.FORWARD, Palette.FORWARD, 1))
 
 
 static func set_button_text(theme: Theme, type: StringName, color: Color) -> void:

@@ -23,5 +23,6 @@
   "memorizing": ["check_memorizing"],
   "code": ["check_code_by_mouse", "check_code_restart"],
   "typing": ["check_code_by_keyboard", "check_slow_code"],
+  "speaking": ["check_first_words", "check_temperature", "check_babbage_speaking"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

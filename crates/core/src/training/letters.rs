@@ -95,6 +95,11 @@ impl LetterMachine {
     }
 }
 
+pub fn trained_name_model(board: &Board) -> Option<LetterModel> {
+    let parts = parts_that_learn(board, &NAME_MACHINE).ok()?;
+    Some(name_model(board, &parts))
+}
+
 fn name_model(board: &Board, parts: &Parts) -> LetterModel {
     let [hidden, output] = [1, 3].map(|layer| board.dial_settings(parts[layer].0));
     LetterModel::with_two_layers(hidden, output)

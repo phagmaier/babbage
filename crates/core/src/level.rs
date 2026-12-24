@@ -21,8 +21,9 @@ use crate::names::{
     counts_in_few_names, counts_in_held_out_names, pair_counts, symbol_name,
 };
 use crate::number_text::{number_text, score_text};
-use crate::picking::{Picking, PickingEntry};
+use crate::picking::{self, Picking, PickingEntry};
 use crate::random::Random;
+use crate::speaking::{self, Speaking, SpeakingEntry};
 use crate::training::letters::{Likeness, error_on_names, learned_and_counted};
 use crate::training::{Example, Settings};
 use crate::training_loop::TrainingLoop;
@@ -57,6 +58,7 @@ pub struct Level {
     pub outputs: Vec<Output>,
     pub training_loop: Option<TrainingLoop>,
     pub picking: Option<Picking>,
+    pub speaking: Option<Speaking>,
     pub contest: Option<Contest>,
     pub map: Option<MixMap>,
     fewest_parts: usize,
@@ -908,7 +910,31 @@ impl Level {
     }
 
     pub fn has_board(&self) -> bool {
-        self.training_loop.is_none() && self.picking.is_none()
+        self.training_loop.is_none() && !self.has_code()
+    }
+
+    pub fn has_code(&self) -> bool {
+        self.starter().is_some()
+    }
+
+    pub fn starter(&self) -> Option<&str> {
+        let picking = self.picking.as_ref().map(|lesson| &lesson.starter);
+        let speaking = self.speaking.as_ref().map(|lesson| &lesson.starter);
+        picking.or(speaking).map(String::as_str)
+    }
+
+    pub fn code_case_text(&self, case: usize) -> String {
+        let picking = self.picking.as_ref().map(|lesson| lesson.case_text(case));
+        let speaking = self.speaking.as_ref().map(|lesson| lesson.case_text(case));
+        picking.or(speaking).unwrap_or_default()
+    }
+
+    pub fn untried_text(&self) -> &'static str {
+        if self.speaking.is_some() {
+            speaking::UNTRIED
+        } else {
+            picking::UNTRIED
+        }
     }
 
     pub fn empty_board(&self) -> Board {
@@ -1708,8 +1734,11 @@ fn read_file<File: DeserializeOwned>(file_name: &str, text: &str) -> Result<File
 }
 
 fn is_solved_without_a_board(text: &str) -> bool {
-    toml::from_str::<BoardlessMark>(text)
-        .is_ok_and(|file| file.training_loop.is_some() || file.picking.is_some())
+    toml::from_str::<BoardlessMark>(text).is_ok_and(|file| {
+        [file.training_loop, file.picking, file.speaking]
+            .iter()
+            .any(Option::is_some)
+    })
 }
 
 fn line_at(text: &str, position: usize) -> usize {
@@ -1724,6 +1753,7 @@ fn line_at(text: &str, position: usize) -> usize {
 struct BoardlessMark {
     training_loop: Option<IgnoredAny>,
     picking: Option<IgnoredAny>,
+    speaking: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -1737,17 +1767,26 @@ struct BoardlessFile {
     hints: [String; 3],
     training_loop: Option<TrainingLoop>,
     picking: Option<PickingEntry>,
+    speaking: Option<SpeakingEntry>,
 }
 
 impl BoardlessFile {
     fn into_level(self) -> Result<Level, String> {
-        if self.training_loop.is_some() && self.picking.is_some() {
-            return Err("it can’t have both a training_loop and picking".to_owned());
+        let tasks = [
+            self.training_loop.is_some(),
+            self.picking.is_some(),
+            self.speaking.is_some(),
+        ];
+        if tasks.iter().filter(|is_there| **is_there).count() > 1 {
+            return Err("it can only have one of training_loop, picking, and speaking".to_owned());
         }
         if let Some(lesson) = &self.training_loop {
             lesson.check()?;
         }
         let picking = self.picking.map(PickingEntry::read).transpose()?;
+        let speaking = self.speaking.map(SpeakingEntry::read).transpose()?;
+        let visible_cases = picking.as_ref().map(Picking::visible_cases);
+        let visible_cases = visible_cases.or(speaking.as_ref().map(Speaking::visible_cases));
         Ok(Level {
             title: self.title,
             story: self.story,
@@ -1759,8 +1798,9 @@ impl BoardlessFile {
             inputs: Vec::new(),
             outputs: Vec::new(),
             training_loop: self.training_loop,
-            visible_cases: picking.as_ref().map_or(0, Picking::visible_cases),
+            visible_cases: visible_cases.unwrap_or_default(),
             picking,
+            speaking,
             contest: None,
             map: None,
             fewest_parts: 0,
@@ -1943,6 +1983,7 @@ impl LevelFile {
             inputs: puzzle.inputs,
             training_loop: None,
             picking: None,
+            speaking: None,
             contest,
             map,
             fewest_parts: self.fewest_parts,

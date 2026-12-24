@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
@@ -17,6 +17,8 @@
 [ext_resource type="Script" path="res://code/code_editor.gd" id="15"]
 [ext_resource type="Script" path="res://look/symbol_list.gd" id="16"]
 [ext_resource type="Script" path="res://training/letter_gaps.gd" id="17"]
+
+[ext_resource type="Script" path="res://code/voice_panel.gd" id="18"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -110,6 +112,74 @@ unique_name_in_owner = true
 layout_mode = 2
 auto_height = true
 script = ExtResource("16")
+
+[node name="Voice" type="VBoxContainer" parent="Side"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 8
+script = ExtResource("18")
+
+[node name="VoiceTrouble" type="Label" parent="Side/Voice"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.541176, 0.501961, 1)
+autowrap_mode = 3
+accessibility_live = 1
+
+[node name="VoiceControls" type="VBoxContainer" parent="Side/Voice"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="TemperatureRow" type="HBoxContainer" parent="Side/Voice/VoiceControls"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TemperatureLabel" type="Label" parent="Side/Voice/VoiceControls/TemperatureRow"]
+layout_mode = 2
+text = "Temperature"
+
+[node name="Temperature" type="HSlider" parent="Side/Voice/VoiceControls/TemperatureRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+focus_mode = 2
+accessibility_name = "Temperature"
+
+[node name="TemperatureReading" type="Label" parent="Side/Voice/VoiceControls/TemperatureRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 0)
+layout_mode = 2
+horizontal_alignment = 2
+
+[node name="NewHeading" type="Label" parent="Side/Voice/VoiceControls"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+
+[node name="NewNames" type="Label" parent="Side/Voice/VoiceControls"]
+unique_name_in_owner = true
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="KnownHeading" type="Label" parent="Side/Voice/VoiceControls"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+
+[node name="KnownNames" type="Label" parent="Side/Voice/VoiceControls"]
+unique_name_in_owner = true
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="OtherNames" type="Button" parent="Side/Voice/VoiceControls"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 0
+text = "Other names"
 
 [node name="Curve" type="VBoxContainer" parent="Side"]
 unique_name_in_owner = true

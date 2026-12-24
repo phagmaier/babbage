@@ -52,6 +52,29 @@ pub struct Answer {
     pub steps: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Supplied {
+    pub name: &'static str,
+    pub inputs: usize,
+}
+
+pub trait Supplier {
+    fn functions(&self) -> &'static [Supplied];
+    fn call(&mut self, name: &str, inputs: &[CodeValue]) -> Result<Answer, String>;
+}
+
+struct NothingSupplied;
+
+impl Supplier for NothingSupplied {
+    fn functions(&self) -> &'static [Supplied] {
+        &[]
+    }
+
+    fn call(&mut self, name: &str, _inputs: &[CodeValue]) -> Result<Answer, String> {
+        Err(format!("There is no function called “{name}”."))
+    }
+}
+
 #[derive(Debug)]
 pub struct Program {
     functions: BTreeMap<String, Function>,
@@ -80,6 +103,15 @@ impl Program {
     }
 
     pub fn call_and_count(&self, name: &str, inputs: &[CodeValue]) -> Result<Answer, Mistake> {
-        runner::call(&self.functions, name, inputs)
+        self.call_with(name, inputs, &mut NothingSupplied)
+    }
+
+    pub fn call_with(
+        &self,
+        name: &str,
+        inputs: &[CodeValue],
+        supplier: &mut dyn Supplier,
+    ) -> Result<Answer, Mistake> {
+        runner::call(&self.functions, name, inputs, supplier)
     }
 }

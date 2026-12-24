@@ -4,14 +4,19 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
+use crate::code_trial::{CodeReport, CodeTrial};
 use crate::layout::{Layout, Place};
+use crate::letter_model::LetterModel;
 use crate::level::{Level, LevelProblem, Report};
 use crate::names::SYMBOLS;
 use crate::number_text::{score_text, told_apart};
-use crate::picking::{PickingReport, Trial};
-use crate::player_code;
+use crate::picking::Trial;
+use crate::player_code::{self, Program};
 use crate::save_file::{LostDials, Opened, Progress, SaveFile, Work};
-use crate::training::letters::best_possible_error;
+use crate::speaking::{
+    HIGHEST_TEMPERATURE, LOWEST_TEMPERATURE, Rehearsal, USUAL_TEMPERATURE, Voice,
+};
+use crate::training::letters::{best_possible_error, trained_name_model};
 use crate::training::{Settings, Target, Training};
 use crate::training_loop::{LoopRun, LoopStep, StepOrder};
 use crate::value::Value;
@@ -21,6 +26,7 @@ const PICKER: &str = "Picker";
 const LETTER_MODEL: &str = "Letter model";
 const NAME_MODEL: &str = "Name model";
 const TEST_SPLIT: &str = "Test split";
+const VOICE: &str = "Babbage’s voice";
 const NO_ERROR_YET: &str = "–";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -253,12 +259,14 @@ impl Campaign {
         let has_letter_model = self.has_solved(Level::is_matched_with_counts);
         let has_name_model = self.has_solved(Level::learns_every_name);
         let has_test_split = self.has_solved(Level::holds_out_names);
+        let has_voice = self.has_solved(|level| level.speaking.is_some());
         parts
             .chain(self.trainer().map(|_| TRAINER))
             .chain(self.picker().map(|_| PICKER))
             .chain(has_letter_model.then_some(LETTER_MODEL))
             .chain(has_name_model.then_some(NAME_MODEL))
             .chain(has_test_split.then_some(TEST_SPLIT))
+            .chain(has_voice.then_some(VOICE))
             .collect()
     }
 
@@ -283,15 +291,18 @@ impl Campaign {
         if !level.holds_out_names() {
             return None;
         }
-        let trained = (0..self.stages.len())
-            .filter(|index| self.level(*index).is_some_and(Level::learns_every_name))
-            .find_map(|index| self.solution(index))?;
-        let (mut board, places) = trained.restore(level.empty_board())?;
+        let (mut board, places) = self.trained_on_every_name()?.restore(level.empty_board())?;
         let parts: Vec<NodeId> = board.parts().map(|(part, _)| part).collect();
         for part in parts {
             board.set_dials(part, &vec![0.0; board.dial_settings(part).len()]);
         }
         Some((board, places))
+    }
+
+    fn trained_on_every_name(&self) -> Option<&Layout> {
+        (0..self.stages.len())
+            .filter(|index| self.level(*index).is_some_and(Level::learns_every_name))
+            .find_map(|index| self.solution(index))
     }
 
     pub fn loop_steps(&self, index: usize) -> Vec<LoopStep> {
@@ -303,7 +314,7 @@ impl Campaign {
     }
 
     pub fn code(&self, index: usize) -> Option<&str> {
-        let starter = &self.level(index)?.picking.as_ref()?.starter;
+        let starter = self.level(index)?.starter()?;
         let progress = self.progress.levels.get(&self.stages[index].id);
         let written = progress.and_then(|progress| progress.board.code());
         Some(written.unwrap_or(starter))
@@ -424,6 +435,13 @@ impl Campaign {
     }
 
     pub fn solved_dials(&self, index: usize) -> Vec<f64> {
+        if self
+            .level(index)
+            .is_some_and(|level| level.speaking.is_some())
+        {
+            let model = self.model_to_speak_with();
+            return model.map_or_else(|_| Vec::new(), |model| model.dials().copied().collect());
+        }
         let solved = self
             .level(index)
             .zip(self.solution(index))
@@ -477,11 +495,21 @@ impl Campaign {
         Ok(())
     }
 
-    pub fn begin_picking(&self, index: usize, code: &str) -> Option<Trial> {
-        Some(Trial::begin(self.level(index)?.picking.as_ref()?, code))
+    pub fn begin_code_trial(&self, index: usize, code: &str) -> Result<CodeTrial, String> {
+        let level = self.level(index);
+        let nothing = || "There is no code to run in this level.".to_owned();
+        if let Some(speaking) = level.and_then(|level| level.speaking.as_ref()) {
+            let (picker, _) = (self.picker_to_speak_with()?, self.model_to_speak_with()?);
+            return Ok(CodeTrial::Speaking(Rehearsal::begin(
+                speaking, code, picker,
+            )));
+        }
+        let picking = level.and_then(|level| level.picking.as_ref());
+        let trial = Trial::begin(picking.ok_or_else(nothing)?, code);
+        Ok(CodeTrial::Picking(trial))
     }
 
-    pub fn end_picking(&mut self, index: usize, trial: &Trial) -> PickingReport {
+    pub fn end_code_trial(&mut self, index: usize, trial: &CodeTrial) -> CodeReport {
         let mut report = trial.report();
         if report.is_solved {
             let work = Work::of_code(trial.code());
@@ -491,6 +519,56 @@ impl Campaign {
             self.save();
         }
         report
+    }
+
+    pub fn voice(&self) -> Result<Voice, String> {
+        let is_speaking = |level: &Level| level.speaking.is_some();
+        let code = (0..self.stages.len())
+            .filter(|index| self.level(*index).is_some_and(is_speaking))
+            .find_map(|index| self.passing_work(index)?.code());
+        let make_name = code.and_then(|code| Program::parse(code).ok());
+        let make_name = make_name
+            .ok_or_else(|| self.how_to_get_back("Babbage speaks with", "loop", is_speaking))?;
+        let (picker, model) = (self.picker_to_speak_with()?, self.model_to_speak_with()?);
+        Ok(Voice::new(make_name, picker, model))
+    }
+
+    fn picker_to_speak_with(&self) -> Result<Program, String> {
+        let picker = self.picker().and_then(|code| Program::parse(code).ok());
+        picker.ok_or_else(|| {
+            self.how_to_get_back("Babbage speaks with", PICKER, |level| {
+                level.picking.is_some()
+            })
+        })
+    }
+
+    fn model_to_speak_with(&self) -> Result<LetterModel, String> {
+        let how_to_get_it =
+            || self.how_to_get_back("Babbage speaks with", NAME_MODEL, Level::learns_every_name);
+        let layout = self.trained_on_every_name().ok_or_else(how_to_get_it)?;
+        self.stages
+            .iter()
+            .filter_map(|stage| stage.level.as_ref().ok())
+            .find(|level| level.learns_every_name())
+            .and_then(|level| layout.restore(level.empty_board()))
+            .and_then(|(board, _)| trained_name_model(&board))
+            .ok_or_else(how_to_get_it)
+    }
+
+    pub fn temperature(&self, index: usize) -> f64 {
+        let stage = self.stages.get(index);
+        let progress = stage.and_then(|stage| self.progress.levels.get(&stage.id));
+        progress
+            .and_then(|progress| progress.temperature)
+            .filter(|kept| (LOWEST_TEMPERATURE..=HIGHEST_TEMPERATURE).contains(kept))
+            .unwrap_or(USUAL_TEMPERATURE)
+    }
+
+    pub fn keep_temperature(&mut self, index: usize, temperature: f64) {
+        if let Some(progress) = self.progress.levels.get_mut(&self.stages[index].id) {
+            progress.temperature = Some(temperature);
+            self.save();
+        }
     }
 
     pub fn target(&self, index: usize) -> Option<Target> {
@@ -602,16 +680,24 @@ impl Campaign {
     }
 
     fn how_to_get_the_trainer(&self) -> String {
-        let has_loop = |stage: &&Stage| {
-            let level = stage.level.as_ref();
-            level.is_ok_and(|level| level.training_loop.is_some())
-        };
-        let teacher = self.stages.iter().find(has_loop);
+        self.how_to_get_back("Training uses", TRAINER, |level| {
+            level.training_loop.is_some()
+        })
+    }
+
+    fn how_to_get_back(
+        &self,
+        use_of_it: &str,
+        title: &str,
+        teaches_it: fn(&Level) -> bool,
+    ) -> String {
+        let is_teacher = |stage: &&Stage| stage.level.as_ref().is_ok_and(|level| teaches_it(level));
+        let teacher = self.stages.iter().find(is_teacher);
         teacher.map_or_else(
-            || "Training needs the Trainer, and you don’t have it yet.".to_owned(),
+            || format!("{use_of_it} your {title}, and you don’t have it yet."),
             |stage| {
                 let label = stage.label();
-                format!("Training uses your Trainer. Solve {label} again to get it back.")
+                format!("{use_of_it} your {title}. Solve {label} again to get it back.")
             },
         )
     }
@@ -798,7 +884,7 @@ fn fits(level: &Level, work: &Work) -> bool {
     match work {
         Work::Wiring(layout) => level.has_board() && layout.restore(level.empty_board()).is_some(),
         Work::Loop(order) => level.training_loop.is_some() && order.restore().is_some(),
-        Work::Code(_) => level.picking.is_some(),
+        Work::Code(_) => level.has_code(),
     }
 }
 
@@ -821,6 +907,7 @@ mod tests {
 
     use super::*;
     use crate::board::{NodeId, Signal, Socket};
+    use crate::speaking::{Occasion, Said, Speech};
     use crate::value::Shape;
 
     const LEVEL: &str = include_str!("../../../game/levels/2-04.toml");
@@ -1711,12 +1798,12 @@ mod tests {
         Campaign::open(folder.path().join("progress.toml"), files)
     }
 
-    fn pick(campaign: &mut Campaign, code: &str) -> PickingReport {
-        let mut trial = campaign.begin_picking(PICKING, code).unwrap();
+    fn pick(campaign: &mut Campaign, code: &str) -> CodeReport {
+        let mut trial = campaign.begin_code_trial(PICKING, code).unwrap();
         while !trial.is_over() {
             trial.advance();
         }
-        campaign.end_picking(PICKING, &trial)
+        campaign.end_code_trial(PICKING, &trial)
     }
 
     #[test]
@@ -1758,6 +1845,130 @@ mod tests {
         assert_eq!(campaign.code(PICKING), Some(starter.as_str()));
         assert_eq!(campaign.picker(), None);
         assert!(!campaign.is_open(PICKING + 1));
+    }
+
+    const SPEAKING: usize = 3;
+    const RIGHT_LOOP: &str = "\
+def make_name():
+    last = [0, 0, 0]
+    name = []
+    while True:
+        letter = pick(guess(last), roll())
+        if letter == 0:
+            return name
+        name.append(letter)
+        last = [last[1], last[2], letter]
+";
+
+    fn open_with_speaking(folder: &TempDir) -> Campaign {
+        let names = include_str!("../../../game/levels/3-10.toml");
+        let easy = names.replace("error_limit = 2.05", EASY_LIMIT);
+        let files = [
+            ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+            ("3-10.toml", easy.as_str()),
+            ("3-11.toml", include_str!("../../../game/levels/3-03.toml")),
+            ("3-12.toml", include_str!("../../../game/levels/3-12.toml")),
+        ];
+        Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    fn run_code(campaign: &mut Campaign, index: usize, code: &str) -> CodeReport {
+        let mut trial = campaign.begin_code_trial(index, code).unwrap();
+        while !trial.is_over() {
+            trial.advance();
+        }
+        campaign.end_code_trial(index, &trial)
+    }
+
+    fn names_said(campaign: &Campaign, occasion: Occasion) -> Vec<Said> {
+        let voice = Rc::new(
+            campaign
+                .voice()
+                .unwrap_or_else(|refusal| panic!("{refusal}")),
+        );
+        let mut speech = Speech::begin(voice, campaign.temperature(SPEAKING), 1, occasion);
+        while !speech.is_over() {
+            speech.advance();
+        }
+        assert_eq!(speech.trouble(), None);
+        speech.said().to_vec()
+    }
+
+    #[test]
+    fn babbage_speaks_with_the_players_model_picker_and_loop() {
+        const PICKING: usize = 2;
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_speaking(&folder);
+        let refusal = |campaign: &Campaign| {
+            let attempt = campaign.begin_code_trial(SPEAKING, RIGHT_LOOP);
+            attempt.err().unwrap()
+        };
+        assert_eq!(
+            refusal(&campaign),
+            "Babbage speaks with your Picker. Solve 3.11 again to get it back."
+        );
+        assert!(run_code(&mut campaign, PICKING, RIGHT_PICKER).is_solved);
+        assert_eq!(
+            refusal(&campaign),
+            "Babbage speaks with your Name model. Solve 3.10 again to get it back."
+        );
+        let trained = solve_names(&mut campaign);
+        let starter = campaign.code(SPEAKING).unwrap().to_owned();
+        assert!(!run_code(&mut campaign, SPEAKING, &starter).is_solved);
+        assert_eq!(
+            campaign.voice().err().unwrap(),
+            "Babbage speaks with your loop. Solve 3.12 again to get it back."
+        );
+
+        let report = run_code(&mut campaign, SPEAKING, RIGHT_LOOP);
+        assert!(
+            report
+                .message
+                .ends_with(" Babbage’s voice is now in your toolbox."),
+            "{}",
+            report.message
+        );
+        assert_eq!(campaign.solved_dials(SPEAKING), trained);
+        assert_eq!(campaign.temperature(SPEAKING), 1.0);
+        campaign.keep_temperature(SPEAKING, 0.7);
+        campaign.keep_code(SPEAKING, "def make_name(").unwrap();
+        let said = names_said(&campaign, Occasion::Finale);
+        assert!(said.iter().any(|said| said.is_new));
+
+        drop(campaign);
+        let mut campaign = open_with_speaking(&folder);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(campaign.temperature(SPEAKING), 0.7);
+        assert_eq!(campaign.code(SPEAKING), Some("def make_name("));
+        assert_eq!(names_said(&campaign, Occasion::Finale), said);
+
+        campaign.reset_level(NAMES);
+        assert_eq!(
+            campaign.voice().err().unwrap(),
+            "Babbage speaks with your Name model. Solve 3.10 again to get it back."
+        );
+        assert_eq!(campaign.solved_dials(SPEAKING), Vec::<f64>::new());
+        campaign.reset_level(SPEAKING);
+        assert_eq!(campaign.temperature(SPEAKING), 1.0);
+        campaign.keep_temperature(SPEAKING, 0.7);
+        assert_eq!(campaign.toolbox_titles(), ["Trainer", "Picker"]);
+
+        drop(campaign);
+        assert_eq!(open_with_speaking(&folder).notice, None);
+    }
+
+    #[test]
+    fn an_unusable_temperature_in_a_save_is_ignored() {
+        for kept in ["0.0", "-1.0", "2.5", "nan", "inf"] {
+            let folder = TempDir::new().unwrap();
+            let save = format!(
+                "version = 1\n\n[levels.3-12]\ntemperature = {kept}\n\n[levels.3-12.board]\ncode = \"\"\n# end of save\n"
+            );
+            fs::write(folder.path().join("progress.toml"), save).unwrap();
+            let campaign = open_with_speaking(&folder);
+            assert_eq!(campaign.notice, None);
+            assert_eq!(campaign.temperature(SPEAKING), 1.0, "{kept}");
+        }
     }
 
     #[test]

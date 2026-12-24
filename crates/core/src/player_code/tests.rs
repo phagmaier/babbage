@@ -225,6 +225,99 @@ fn functions_that_call_themselves_forever_are_stopped() {
     }
 }
 
+struct Echo;
+
+impl Supplier for Echo {
+    fn functions(&self) -> &'static [Supplied] {
+        &[
+            Supplied {
+                name: "echo",
+                inputs: 1,
+            },
+            Supplied {
+                name: "news",
+                inputs: 0,
+            },
+        ]
+    }
+
+    fn call(&mut self, name: &str, inputs: &[CodeValue]) -> Result<Answer, String> {
+        match inputs {
+            [Text(text)] => Err(format!("No {text} here.")),
+            [List(_)] => Program::parse("def f():\n    return f()")
+                .and_then(|program| program.call_and_count("f", &[]))
+                .map_err(|mistake| mistake.to_string()),
+            [value] => Ok(Answer {
+                value: value.clone(),
+                steps: 400_000,
+            }),
+            _ => Ok(Answer {
+                value: Text(name.to_owned()),
+                steps: 0,
+            }),
+        }
+    }
+}
+
+fn run_with_echo(code: &str) -> Result<CodeValue, String> {
+    let program = Program::parse(code).unwrap();
+    let answer = program.call_with("f", &[], &mut Echo);
+    answer
+        .map(|answer| answer.value)
+        .map_err(|mistake| mistake.to_string())
+}
+
+#[test]
+fn supplied_functions_are_called_like_built_in_ones() {
+    for (body, expected) in [
+        ("return echo(2) + 1", Ok(Number(3.0))),
+        (
+            "news = news()\n    return news",
+            Ok(Text("news".to_owned())),
+        ),
+        ("return echo('cake')", Err("Line 2: No cake here.")),
+        (
+            "return echo()",
+            Err("Line 2: “echo” takes 1 value, but it is given no values."),
+        ),
+        (
+            "return news",
+            Err("Line 2: “news” is a function. To use it, put brackets after it, like “news()”."),
+        ),
+        (
+            "return ech(1)",
+            Err(
+                "Line 2: There is no function called “ech”. Besides your own, there are echo, news, abs, enumerate, int, len, max, min, range and sum.",
+            ),
+        ),
+        (
+            "while True:\n        echo(1)",
+            Err(
+                "Line 3: The code was still running here after 1,000,000 steps, so it was stopped.",
+            ),
+        ),
+    ] {
+        let result = run_with_echo(&format!("def f():\n    {body}"));
+        assert_eq!(result, expected.map_err(str::to_owned), "{body}");
+    }
+    let own = "def f():\n    return echo(1)\ndef echo(n):\n    return n + 1";
+    assert_eq!(run_with_echo(own), Ok(Number(2.0)));
+}
+
+#[test]
+fn code_that_runs_deep_inside_deep_code_is_stopped() {
+    let deep = "def f():\n    return g(48)\ndef g(n):\n    if n > 0:\n        return g(n - 1)\n    return echo([n])";
+    let on_small_stack = thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(move || run_with_echo(deep));
+    let message = on_small_stack.unwrap().join().unwrap().unwrap_err();
+    assert!(
+        message.contains("Functions kept calling functions until"),
+        "{message}"
+    );
+    assert!(message.starts_with("Line 6: Line 2: "), "{message}");
+}
+
 #[test]
 fn huge_values_are_refused_before_they_are_made() {
     for (body, expected) in [

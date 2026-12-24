@@ -14,7 +14,7 @@ const NO_LINE := -1
 const HELP_PASSING := "Tab moves on until you start typing. Ctrl+Enter runs the code."
 const HELP_TYPING := "Tab indents. Escape leaves the code. Ctrl+Enter runs it."
 
-var trial: PickingTrial
+var trial: CodeTrial
 var seconds_running := 0.0
 var seen_text := ""
 var saved_text := ""
@@ -69,7 +69,7 @@ func is_running() -> bool:
 	return trial != null
 
 
-func run(new_trial: PickingTrial) -> void:
+func run(new_trial: CodeTrial) -> void:
 	trial = new_trial
 	seconds_running = 0.0
 	editor.editable = false
@@ -77,7 +77,7 @@ func run(new_trial: PickingTrial) -> void:
 	advance()
 
 
-func finish() -> PickingTrial:
+func finish() -> CodeTrial:
 	var finished := trial
 	trial = null
 	editor.editable = true
