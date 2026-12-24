@@ -11,8 +11,10 @@ const CHAPTERS: Dictionary[int, String] = {
 const CARD_GAP := 16
 
 var campaign: Campaign
+var sounds: Sounds
 var cards: Array[LevelCard] = []
 
+@onready var volume: VolumeControl = %Volume
 @onready var notice: Label = %Notice
 @onready var chapters: VBoxContainer = %Chapters
 @onready var toolbox: Label = %Toolbox
@@ -22,10 +24,13 @@ var cards: Array[LevelCard] = []
 func _ready() -> void:
 	reset.confirmed.connect(reset_everything)
 	reset.question_shown.connect(ensure_control_visible)
+	volume.settled.connect(show_notice)
 
 
-func open(for_campaign: Campaign) -> void:
+func open(for_campaign: Campaign, for_sounds: Sounds) -> void:
 	campaign = for_campaign
+	sounds = for_sounds
+	volume.open(sounds)
 	refresh()
 
 
@@ -67,7 +72,8 @@ func focus_level(index: int, hide_focus: bool) -> void:
 
 
 func show_notice() -> void:
-	notice.text = ("%s\n%s" % [campaign.notice(), campaign.save_problem()]).strip_edges()
+	var notices := [campaign.notice(), campaign.save_problem(), sounds.settings.save_problem]
+	notice.text = "\n".join(notices.filter(func(text: String) -> bool: return not text.is_empty()))
 	notice.visible = not notice.text.is_empty()
 
 

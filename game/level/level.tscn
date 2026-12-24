@@ -20,6 +20,8 @@
 
 [ext_resource type="Script" path="res://code/voice_panel.gd" id="18"]
 
+[ext_resource type="Script" path="res://look/focus_slider.gd" id="19"]
+
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
 content_margin_top = 6.0
@@ -154,6 +156,7 @@ size_flags_horizontal = 3
 size_flags_vertical = 4
 focus_mode = 2
 accessibility_name = "Temperature"
+script = ExtResource("19")
 
 [node name="TemperatureReading" type="Label" parent="Side/Voice/VoiceControls/TemperatureRow"]
 unique_name_in_owner = true

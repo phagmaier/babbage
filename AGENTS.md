@@ -24,6 +24,7 @@ GitHub runs the same check on every push to `main`, makes and plays both downloa
 - `game`: the Godot project.
 - `game/map`: the level list the game opens on.
 - `game/ending`: the scene that closes a chapter.
+- `game/sound`: the sound effects, which code makes when the game starts, and the volume.
 - `game/levels`: one TOML file per level or skip challenge. Godot reads the text and `core` parses and checks it.
 
 `play` and `check` write `game/.godot/extension_list.cfg` before importing. Without it, Godot 4.7.2 crashes on the first headless import because it finds the extension partway through.

@@ -5,6 +5,7 @@ signal changed
 signal settled
 signal opening_requested(part: BuiltView)
 signal refreshed
+signal sounded(effect: Sounds.Effect)
 
 const END_EDGE := 16.0
 const DROP_REACH := 30.0
@@ -212,8 +213,10 @@ func plug(target: Port) -> void:
 	drop_wire()
 	if refusal:
 		say(refusal)
+		sounded.emit(Sounds.Effect.REFUSED)
 	else:
 		accept_change()
+		sounded.emit(Sounds.Effect.CONNECTED)
 
 
 func unplug(target: Port) -> void:

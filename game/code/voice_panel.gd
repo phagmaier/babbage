@@ -32,7 +32,6 @@ func _ready() -> void:
 	slider.value_changed.connect(turn_temperature)
 	slider.drag_started.connect(func() -> void: is_dragging = true)
 	slider.drag_ended.connect(let_go)
-	slider.draw.connect(draw_focus)
 	other_names.pressed.connect(say_other_names)
 
 
@@ -101,8 +100,3 @@ func show_group(heading: Label, heading_text: String, names: Label, is_new: bool
 			texts.append(all_names[place] if times == 1 else "%s ×%d" % [all_names[place], times])
 	heading.text = heading_text % [in_group, said]
 	names.text = ", ".join(texts) if texts else NO_NAMES
-
-
-func draw_focus() -> void:
-	if slider.has_focus(true):
-		slider.draw_rect(Rect2(Vector2.ZERO, slider.size).grow(2), Palette.TEXT, false, 2)

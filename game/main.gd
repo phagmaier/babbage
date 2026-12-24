@@ -12,14 +12,16 @@ var level: LevelView
 var ending: EndingView
 
 @onready var map: LevelMap = $Map
+@onready var sounds: Sounds = $Sounds
 
 
 func _ready() -> void:
 	theme = GameTheme.build()
 	get_window().min_size = SMALLEST_WINDOW
 	campaign = open_campaign()
+	sounds.open(save_path.get_base_dir().path_join(SoundSettings.FILE_NAME))
 	map.level_chosen.connect(open_level)
-	map.open(campaign)
+	map.open(campaign, sounds)
 
 
 func open_campaign() -> Campaign:
@@ -41,6 +43,7 @@ func open_level(index: int) -> void:
 	level.left.connect(show_map.bind(index))
 	level.level_requested.connect(open_level)
 	level.ending_requested.connect(show_ending)
+	level.sounded.connect(sounds.play)
 	level.open(campaign, index)
 	level.brief.grab_focus(hide_focus)
 
@@ -52,6 +55,7 @@ func show_ending(index: int) -> void:
 	add_child(ending)
 	ending.left.connect(show_map.bind(index))
 	ending.level_requested.connect(open_level)
+	ending.letter_said.connect(sounds.say_letter)
 	ending.open(campaign, index, hide_focus)
 
 

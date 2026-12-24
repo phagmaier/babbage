@@ -52,6 +52,7 @@ const SPEAKING := 3
 const LONGEST_FRAME_IN_MILLISECONDS := 250
 const LONGEST_DRAG_IN_MILLISECONDS := 5000
 const MOST_WHEEL_TURNS := 60
+const SECONDS_FOR_SOUNDS_TO_STOP := 0.5
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 const WIDESCREEN_LAPTOP := Vector2(1366, 768)
 const EVERY_PART := (
@@ -123,6 +124,9 @@ func _initialize() -> void:
 		for scenario: String in groups.get(group, []):
 			await call(scenario)
 	expect("nothing reports an error while playing", errors.count, 0)
+	if main:
+		main.queue_free()
+		await create_timer(SECONDS_FOR_SOUNDS_TO_STOP).timeout
 	if failures == 0:
 		print("Game check passed: %s" % (", ".join(chosen) if chosen else "all groups"))
 	quit(mini(failures, 1))
@@ -527,7 +531,9 @@ func check_tuning() -> void:
 	var grip := player.center(neuron.dials[0].knob)
 	player.move_mouse(grip)
 	player.set_button(grip, true)
+	sounds_heard()
 	player.move_mouse(grip + Vector2(0, -40), true)
+	expect("turning a dial is silent", sounds_heard(), [])
 	expect("the error follows a dial while it turns", level.average_error.text == error_at_rest, false)
 	expect("a half-turned dial sets no best", main.campaign.best_error_text(0), best_at_rest)
 	player.set_button(grip + Vector2(0, -40), false)
@@ -1240,13 +1246,17 @@ func check_training() -> void:
 	var errors: Array[float] = []
 	var dials := []
 	var frames := 0
+	sounds_heard()
+	var heard_while_training := []
 	while panel.is_training():
+		heard_while_training.append_array(sounds_heard())
 		errors.append(level.level.average_error_text(board.board).to_float())
 		dials.append(neuron.dials[0].field.text)
 		if frames == 3:
 			await picture("training")
 		frames += 1
 		await process_frame
+	expect("training is silent until it ends", [heard_while_training, sounds_heard()], [[], [Sounds.Effect.PASSED]])
 	expect("training spans many frames", frames > 20, true)
 	var falling := errors.duplicate()
 	falling.sort()
@@ -1368,9 +1378,11 @@ func check_training_restart() -> void:
 	while level.training_panel.training.rounds_done() < 1500:
 		await process_frame
 	reach(level.map_button)
+	sounds_heard()
 	player.press(KEY_ENTER)
 	await process_frame
 	expect("leaving ends training and counts it", main.campaign.is_solved(TRAINING), true)
+	expect("leaving in the middle of training is silent", sounds_heard(), [])
 	await restart()
 	expect("the trained machine survives a restart", main.campaign.is_solved(TRAINING), true)
 
@@ -2028,6 +2040,110 @@ func check_damaged_save() -> void:
 	var kept := main.save_path.get_basename() + ".damaged-1.toml"
 	expect("the notice says where the save went", main.map.notice.text.contains(kept), true)
 	expect("the damaged save is kept", FileAccess.get_file_as_string(kept), "version = ")
+
+
+func check_sounds() -> void:
+	await open_two_levels()
+	await choose_level(0)
+	var part := add_with_mouse(0)
+	expect("adding a part is silent", sounds_heard(), [])
+	await drag_wire(input_view(1), part.input_ports[0])
+	expect("connecting has a sound", sounds_heard(), [Sounds.Effect.CONNECTED])
+	key_wire(input_view(2), part.input_ports[1])
+	expect("connecting by keyboard sounds the same", sounds_heard(), [Sounds.Effect.CONNECTED])
+	await drag_wire(part, part.input_ports[0])
+	expect("a refused wire has its own sound and a reason", [sounds_heard(), board.status.text.contains("loop")],
+		[[Sounds.Effect.REFUSED], true])
+	player.click(player.center(level.run_button))
+	expect("failing has its own sound and a message", [sounds_heard(), level.message.text.is_empty()],
+		[[Sounds.Effect.FAILED], false])
+	player.click(player.center(part.remove_button))
+	await solve_with_mouse()
+	sounds_heard()
+	player.click(player.center(level.run_button))
+	expect("passing has its own sound", sounds_heard(), [Sounds.Effect.PASSED])
+	main.sounds.say_letter(",".unicode_at(0))
+	expect("a comma between names is a pause", main.sounds.voice.playing, false)
+	main.sounds.say_letter("a".unicode_at(0))
+	expect("a letter can be heard", main.sounds.voice.playing, true)
+	var recordings := {}
+	for stream: AudioStreamWAV in Sounds.effects.values() + Sounds.letters:
+		expect("a sound lasts less than a second", stream.get_length() < 1, true)
+		expect("a sound starts and ends quietly", [stream.data.decode_s16(0), stream.data.decode_s16(
+			stream.data.size() - Tone.BYTES_PER_SAMPLE)], [0, 0])
+		recordings[stream.data] = true
+	expect("every effect and vowel differs", recordings.size() >= Sounds.effects.size() + Sounds.VOWELS.size(), true)
+
+
+func check_volume() -> void:
+	await open_two_levels()
+	var volume := main.map.volume
+	expect("the sound starts on", [volume.reading.text, volume.mute_button.text, AudioServer.is_bus_mute(0)],
+		["70%", "Mute", false])
+	var usual := AudioServer.get_bus_volume_linear(0)
+	var from := grabber_of(volume.slider)
+	var middle := volume.slider.get_global_rect().get_center()
+	player.move_mouse(from)
+	player.set_button(from, true)
+	player.move_mouse(middle, true)
+	expect("dragging changes the volume at once", [volume.reading.text, AudioServer.get_bus_volume_linear(0) < usual,
+		sounds_heard()], ["50%", true, []])
+	player.set_button(middle, false)
+	expect("letting go lets the player hear it", sounds_heard(), [Sounds.Effect.CONNECTED])
+	player.turn_wheel(middle, MOUSE_BUTTON_WHEEL_DOWN)
+	expect("the wheel leaves the volume alone", volume.reading.text, "50%")
+	reach(volume.slider)
+	player.press(KEY_LEFT)
+	expect("an arrow key changes it a little", [volume.reading.text, sounds_heard()],
+		["45%", [Sounds.Effect.CONNECTED]])
+	reach(volume.mute_button)
+	await picture("volume")
+	player.press(KEY_ENTER)
+	expect("the sound can be muted by keyboard", [volume.reading.text, volume.mute_button.text,
+		AudioServer.is_bus_mute(0)], ["Muted", "Unmute", true])
+	await resize_window(Main.SMALLEST_WINDOW)
+	expect("the volume fits the smallest window", main.get_global_rect().encloses(volume.get_global_rect()), true)
+	await picture("volume-muted")
+
+	main.map.reset_everything()
+	await restart()
+	volume = main.map.volume
+	expect("a restart and a full reset keep it muted", [volume.reading.text, volume.slider.value,
+		AudioServer.is_bus_mute(0)], ["Muted", 45.0, true])
+	player.click(player.center(volume.mute_button))
+	expect("unmuting brings the volume back", [volume.reading.text, AudioServer.is_bus_mute(0)], ["45%", false])
+	player.click(player.center(volume.mute_button))
+	reach(volume.slider)
+	player.press(KEY_RIGHT)
+	expect("turning the volume unmutes it", [volume.reading.text, AudioServer.is_bus_mute(0)], ["50%", false])
+
+
+func check_sound_settings() -> void:
+	var path := main.sounds.settings.path
+	var saved := FileAccess.get_file_as_string(path)
+	expect("the settings are beside the save", path.get_base_dir(), main.save_path.get_base_dir())
+	for damaged: String in ["", saved.left(-3), "[]", '{"volume": "loud", "is_muted": 1}']:
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		file.store_string(damaged)
+		file.close()
+		await restart()
+		expect("damaged settings %s give the usual volume" % damaged, main.map.volume.reading.text, "70%")
+	DirAccess.remove_absolute(path)
+	DirAccess.make_dir_absolute(path)
+	player.click(player.center(main.map.volume.mute_button))
+	expect("settings that can't be saved are reported", main.map.notice.text, SoundSettings.COULD_NOT_BE_SAVED)
+	DirAccess.remove_absolute(path)
+	player.click(player.center(main.map.volume.mute_button))
+	expect("the report goes once they can", main.map.notice.visible, false)
+
+
+func sounds_heard() -> Array:
+	var heard := []
+	for effect in main.sounds.players:
+		if main.sounds.players[effect].playing:
+			heard.append(effect)
+			main.sounds.players[effect].stop()
+	return heard
 
 
 func check_letters() -> void:
@@ -3620,6 +3736,7 @@ func check_babbage_speaking() -> void:
 	expect("the names appear letter by letter", ending.words.visible_characters < first_words.length(), true)
 	expect("the speaker has a voice", [ending.figure.has_voice, ending.figure.knobs.size()], [true, 16])
 	await create_timer(0.6).timeout
+	expect("the names are said aloud", main.sounds.voice.stream in Sounds.letters, true)
 	await picture("speaking-midway")
 	await wait_until_said()
 	expect("all of them can be read in the end", ending.words.visible_characters, first_words.length())
@@ -3628,6 +3745,8 @@ func check_babbage_speaking() -> void:
 	expect("new names are told apart from known ones", ending.origin.text.begins_with(
 		"All of them are new" if new_names.size() == 5 else "Babbage trained on “"), true)
 	expect("the speaker rests", ending.figure.loudness, 0.0)
+	await create_timer(0.2).timeout
+	expect("Babbage falls silent", main.sounds.voice.playing, false)
 	await picture("ending-3")
 	reach(ending.speak_button)
 	player.press(KEY_ENTER)

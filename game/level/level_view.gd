@@ -4,6 +4,7 @@ extends HBoxContainer
 signal left
 signal level_requested(index: int)
 signal ending_requested(index: int)
+signal sounded(effect: Sounds.Effect)
 
 const BOARD_SCENE := preload("res://board/board.tscn")
 const FIRST_HINT := "Show a hint"
@@ -109,6 +110,7 @@ func _ready() -> void:
 	board_view.changed.connect(show_gaps)
 	board_view.settled.connect(keep_board)
 	board_view.refreshed.connect(read_list)
+	board_view.sounded.connect(sounded.emit)
 	loop.changed.connect(forget_results)
 	loop.settled.connect(keep_loop)
 	code.changed.connect(forget_code_report)
@@ -350,12 +352,16 @@ func offer_next_level() -> void:
 
 
 func leave() -> void:
-	stop_training()
+	end_training()
 	left.emit()
 
 
 func _exit_tree() -> void:
 	code.settle()
+	end_training()
+
+
+func end_training() -> void:
 	if training_panel.is_training():
 		campaign.end_training(index, training_panel.finish(), board_view.places())
 
@@ -618,6 +624,7 @@ func run_tests() -> void:
 func show_message(text: String, is_good: bool) -> void:
 	message.text = text
 	message.add_theme_color_override(&"font_color", Palette.PASS if is_good else Palette.FAIL)
+	sounded.emit(Sounds.Effect.PASSED if is_good else Sounds.Effect.FAILED)
 
 
 func verdict_on(case_index: int, report: Report) -> CaseCard.Verdict:

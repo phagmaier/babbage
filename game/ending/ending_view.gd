@@ -3,6 +3,7 @@ extends HBoxContainer
 
 signal left
 signal level_requested(index: int)
+signal letter_said(letter: int)
 
 const SECONDS_PER_LETTER := 0.07
 const ALL_NEW := "All of them are new. None is among the 6,857 names Babbage trained on."
@@ -95,7 +96,9 @@ func say_letters(count: int) -> void:
 	if count == words.visible_characters:
 		return
 	words.visible_characters = count
-	figure.say(words.text.unicode_at(maxi(count - 1, 0)))
+	var letter := words.text.unicode_at(maxi(count - 1, 0))
+	figure.say(letter)
+	letter_said.emit(letter)
 
 
 func origin_text(names: PackedStringArray) -> String:

@@ -22,9 +22,10 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
 - [ ] BAB-038: Add sound
-  - Spec: Engine, Playing a level, Story · Files: a new folder in `game/`, `game/map/`, `game/checks/`
-  - Note: there is no sound yet. Effects made by code need no licence and fit the drawn look. Assume short effects and Babbage's voice in the chapter 3 ending, without music, unless the user wants it. How it feels is the user's call, so let them play it before this closes. The volume shouldn't be in `progress.toml`, because resetting all progress would reset it too.
-  - Done when: connecting, a refused wire, passing, failing, and Babbage's names each have their own sound; turning a dial or training for a minute doesn't become tiresome; the volume can be changed and muted with mouse or keyboard and is kept after a restart; nothing is told by sound alone; the game runs without a sound device; the user has heard it and agrees.
+  - Blocked: the user has to hear it and agree. Everything else is built and checked.
+  - Spec: Playing a level, Sound, Babbage's voice as sound, Volume · Files: `game/sound/`
+  - Note: to hear Babbage without playing through, open a finished save (see `finish_game` in AGENTS.md), then 3.12 and “End of chapter”. Each effect is one line in `make_effects` in `sounds.gd`, and the voice is `make_letters` below it. There is no music, and turning a dial is silent; ask whether the user misses either.
+  - Done when: the user has heard connecting, a refused wire, passing, failing, and Babbage's names, and agrees with how they sound.
 
 - [ ] BAB-039: Finish the look
   - Spec: Playing a level · Depends on: BAB-038

@@ -47,6 +47,7 @@ Everything works with the mouse or the keyboard.
 | Reorder the steps of a loop | Drag a step | Left and Right arrow keys |
 | Write code | Click in it and type | Tab to it and type, then Escape to leave it |
 | Run code | Click “Run the code” | Ctrl+Enter while writing |
+| Change the volume | Drag the slider above the levels, or click “Mute” | Tab to the slider and use the arrow keys, or Enter on “Mute” |
 
 Teal circles mark values moving forward. Orange diamonds mark blame moving back, which is how the machine finds out what to change.
 
@@ -56,7 +57,7 @@ If you get stuck, each level has three hints, and using them costs nothing.
 
 ### Your progress
 
-The game saves after every change, to `progress.toml` in `~/.local/share/Babbage` on Linux or `%APPDATA%\Babbage` on Windows. You can reset one level or all progress from inside the game.
+The game saves after every change, to `progress.toml` in `~/.local/share/Babbage` on Linux or `%APPDATA%\Babbage` on Windows. You can reset one level or all progress from inside the game. The volume is kept beside it, in `settings.json`.
 
 ## Development
 

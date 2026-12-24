@@ -22,6 +22,7 @@
   "counted": ["check_learning_lock", "check_learning_restart"],
   "names": ["check_name_model"],
   "named": ["check_name_lock", "check_name_restart", "check_damaged_dials"],
+  "sounds": ["check_sounds", "check_volume", "check_sound_settings"],
   "smallest": ["check_machines_in_smallest_window"],
   "roomy": ["check_machines_in_roomy_window"],
   "laptop": ["check_machines_on_laptop"],
