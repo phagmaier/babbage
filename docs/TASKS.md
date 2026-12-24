@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-033
-- Last done: BAB-032
+- Next: BAB-034
+- Last done: BAB-033
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -21,16 +21,10 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
-- [ ] BAB-033: Make a Linux download that runs without Nix
-  - Spec: Acceptance (Linux, 3.10), Versions
-  - Files: `flake.nix`, `game/export_presets.cfg`, `game/babbage.gdextension`, `.github/workflows/`, `AGENTS.md`
-  - Note: nixpkgs has the matching templates as `godot_4_7-export-templates-bin`. Godot can't export the `res://../target` paths used in development, so the library has to be copied inside `game/`. Level files need `*.toml` in the export filter, and `game/checks` should stay out. The names are already built into the library. A library built with Nix looks for glibc in `/nix/store` and needs version 2.34 or newer. Find out whether an exported game accepts `--script`; if not, it needs another way to be checked. `nix run .#shots` ends with an error for a group that saves no pictures, such as `typing`; fix that while in `flake.nix`.
-  - Done when: one command makes a compressed folder; unpacked on a system without Nix, such as an Ubuntu 22.04 container with a virtual display, the game opens, lists all 29 levels and 4 challenges, passes a level, and still has it after a restart; a download with a missing library or level file fails the check; 3.10 trains below its limit in under a minute on the i5-9400 with this build; GitHub makes the same download.
-
 - [ ] BAB-034: Make a Windows download
-  - Spec: Acceptance (Windows, saving), Save file, Files of dials · Depends on: BAB-033
-  - Files: `flake.nix`, `game/export_presets.cfg`, `.github/workflows/`, `crates/core/src/save_file.rs`, `docs/SPEC.md`, `README.md`
-  - Note: nothing has run on Windows yet. nixpkgs has a MinGW compiler for building it here, and Wine 11 for a first try, but only GitHub's Windows machines show that it really works. Saving is the likeliest thing to differ: it replaces a file that may be open elsewhere, holds a lock, and moves damaged files aside.
+  - Spec: Acceptance (Windows, saving), Save file, Files of dials
+  - Files: `flake.nix`, `game/export_presets.cfg`, `game/babbage.gdextension`, `game/checks/download/`, `.github/workflows/`, `crates/core/src/save_file.rs`, `docs/SPEC.md`, `README.md`
+  - Note: nothing has run on Windows yet. The Linux download in `flake.nix` shows how to export: the library has to be in `game/bin` under the release path in `babbage.gdextension`, which for Windows still points to `res://../target`. The Windows template comes in the same Nix package. The check in `game/checks/download` finds its files at `/checks` and `/levels`, which Windows needs elsewhere. nixpkgs has a MinGW compiler for building it here, and Wine 11 for a first try, but only GitHub's Windows machines show that it really works. Saving is the likeliest thing to differ: it replaces a file that may be open elsewhere, holds a lock, and moves damaged files aside.
   - Done when: the Rust tests pass on GitHub's Windows machine; the download opens there, passes a level, and keeps it after a restart; a second copy of the game doesn't save over the first; a damaged save is kept aside; the game needs no other installed files; SPEC.md and README.md name the save folder on Windows.
 
 - [ ] BAB-035: Check that the whole game can be solved in order
@@ -74,13 +68,13 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: the choices are in SPEC.md and no longer open questions; the repository has the chosen licence; both downloads hold every notice they need, and the check fails if one is missing.
 
 - [ ] BAB-042: Watch newcomers play the whole game
-  - Blocked: needs BAB-033 to BAB-037 and at least two people who know algebra but not machine learning. One of them should use Windows.
+  - Blocked: needs BAB-034 to BAB-037 and at least two people who know algebra but not machine learning. One of them should use Windows.
   - Spec: Acceptance (1.1 to 3.12 using only what the game teaches), Open questions (difficulty)
   - Note: BAB-012 can still happen earlier with chapter 1 alone. Turing Complete lost players around 70% of the way, so look closely at 3.6 to 3.10.
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-033 to BAB-041, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-034 to BAB-041, and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version

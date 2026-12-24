@@ -23,3 +23,17 @@ jobs:
         with:
           cmd-format: nix develop -c {0}
       - run: nix run .#check
+
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - run: nix run .#download
+      - run: nix run .#check-download
+      - uses: actions/upload-artifact@v7
+        with:
+          path: target/downloads/babbage-linux-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error

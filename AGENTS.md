@@ -9,9 +9,11 @@ Run these from the repository root. Nix supplies every tool.
 - `nix run .#play` builds the Rust library and opens the game. It saves to the user's own progress, so when you open the game yourself, set `XDG_DATA_HOME` to a temporary folder. `check` and `shots` already use temporary saves.
 - `nix run .#check` checks formatting, lints, and Rust tests, then runs `game/checks/check.gd` without a window. It fails if Godot can't load the Rust library. The scenarios run in parallel groups, listed in `game/checks/groups.json`; add each new `check_` function to one, after any scenario it continues from.
 - `nix run .#shots` plays the same scenarios on a virtual display and saves pictures to `target/shots`. Name groups to run only those, as in `nix run .#shots -- learning`. For a visual change, add `await picture("name")` to the scenario that shows it.
+- `nix run .#download` makes `target/downloads/babbage-linux-x86_64.tar.gz`, the game for Linux without Nix. It leaves out `game/checks`, and only sees files that Git tracks. The release library in `babbage.gdextension` is in `game/bin`, which exists only while Nix makes the download.
+- `nix run .#check-download` plays that file in an Ubuntu 22.04 container, so it needs Docker. Name another file to check that one instead. Godot's release templates ignore `--script`, so an `override.cfg` beside the unpacked game loads `game/checks/download/start_check.gd`.
 - `nix develop` opens a shell with the same pinned tools, for anything else.
 
-GitHub runs the same check on every push to `main`, and refuses to let `main` be force-pushed or deleted.
+GitHub runs the same check on every push to `main`, makes and plays the download too, and refuses to let `main` be force-pushed or deleted.
 
 ## Layout
 

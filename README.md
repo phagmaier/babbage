@@ -78,6 +78,8 @@ Run these from the repository root:
 | `nix run .#play` | Builds and opens the game |
 | `nix run .#check` | Checks formatting, lints, and Rust tests, then plays the game without a window |
 | `nix run .#shots` | Plays the same scenarios and saves pictures to `target/shots` |
+| `nix run .#download` | Makes a Linux download that runs without Nix, in `target/downloads` |
+| `nix run .#check-download` | Plays that download in an Ubuntu container, which needs Docker |
 | `nix develop` | Opens a shell with the same tools |
 
 To learn more, read the [spec](docs/SPEC.md) for how the game should behave and why, the [level list](docs/LEVELS.md) for what each level teaches, and the [tasks](docs/TASKS.md) for what comes next.
