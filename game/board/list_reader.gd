@@ -37,19 +37,18 @@ func read_against_counts(view: BoardView, level: Level, case_index: int) -> void
 	shade_list(view, outlet)
 
 
-func read_chances(level: Level, case_index: int, report: CodeReport) -> void:
+func read_with_picks(level: Level, case_index: int, report: CodeReport) -> void:
 	show()
-	var place := level.chances_place(case_index)
-	var texts := level.chances_by_symbol(case_index)
-	var has_counts := report != null and report.has_result(case_index)
-	if has_counts:
+	var texts := level.picking_list_by_symbol(case_index)
+	var has_picks := report != null and report.has_result(case_index)
+	if has_picks:
 		var tally := report.tally(case_index)
 		for letter in texts.size():
 			texts[letter] += ", %d×" % tally[letter]
-	places.set_columns(COLUMNS_WITH_PAIRS if has_counts else COLUMNS)
-	show_title(("Chance and picks %s" if has_counts else "Place by place: chances %s") % place)
+	places.set_columns(COLUMNS_WITH_PAIRS if has_picks else COLUMNS)
+	show_title(level.picking_heading(case_index, has_picks))
 	places.show_texts(texts)
-	shade_places(level.chance_shares(case_index), Palette.FORWARD)
+	shade_places(level.picking_list_shares(case_index), Palette.FORWARD)
 
 
 func show_title(text: String) -> void:

@@ -923,6 +923,12 @@ impl Level {
         picking.or(speaking).map(String::as_str)
     }
 
+    pub fn teaches_the_picker(&self) -> bool {
+        self.picking
+            .as_ref()
+            .is_some_and(Picking::teaches_the_picker)
+    }
+
     pub fn code_case_text(&self, case: usize) -> String {
         let picking = self.picking.as_ref().map(|lesson| lesson.case_text(case));
         let speaking = self.speaking.as_ref().map(|lesson| lesson.case_text(case));
@@ -2834,6 +2840,7 @@ mod tests {
     const WHAT_COMES_NEXT: &str = include_str!("../../../game/levels/3-02.toml");
     const SURPRISE: &str = include_str!("../../../game/levels/3-04.toml");
     const BEST_POSSIBLE_SCORE: &str = include_str!("../../../game/levels/3-05.toml");
+    const SURPRISE_AND_ENTROPY: &str = include_str!("../../../game/levels/skip-3-04-and-3-05.toml");
     const SCORES_TO_CHANCES: &str = include_str!("../../../game/levels/3-06.toml");
     const GRADE_THE_GUESS: &str = include_str!("../../../game/levels/3-07.toml");
     const BLAME_THE_SCORES: &str = include_str!("../../../game/levels/3-08.toml");
@@ -4952,6 +4959,63 @@ mod tests {
                 unweighed(Some(0.0)),
                 "Case 1: the average surprise should be 0.17, but yours is 0. That is 0.17 too low."
                     .to_owned(),
+            ),
+        ] {
+            assert_eq!(level.test(&board).message, message);
+        }
+    }
+
+    #[test]
+    fn the_surprise_challenge_goes_from_chances_to_the_average_with_a_logarithm() {
+        let level = Level::parse("skip-3-04-and-3-05.toml", SURPRISE_AND_ENTROPY).unwrap();
+        let weighed = |board: &mut Board, chances: NodeId| {
+            let logs = one_input(board, PartKind::Log, chances);
+            combine(board, PartKind::Dot, [chances, logs])
+        };
+        let turned_around = wired_from(&level, |board, chances| {
+            let average = weighed(board, chances);
+            scaled(board, average, -1.0)
+        });
+        let shortest = wired_from(&level, |board, chances| {
+            let average = weighed(board, chances);
+            let node = combine(board, PartKind::SeveralDials, [average, average]);
+            board.connect(average, Socket { node, slot: 2 }).unwrap();
+            board.turn_dial(node, 0, -1.0);
+            node
+        });
+        let best = " Over every letter in the names, the average surprise comes to 2.3939. That is \
+            the best possible score for a machine that sees only one letter.";
+        for (board, verdict) in [
+            (
+                turned_around,
+                "You used 4 parts. Optional goal: do it with 3.",
+            ),
+            (shortest, "You used the fewest parts possible: 3."),
+        ] {
+            assert_eq!(
+                level.test(&board).message,
+                format!("All 27 cases pass, including 24 you hadn’t seen. {verdict}{best}")
+            );
+        }
+
+        let sign_left = wired_from(&level, weighed);
+        let unweighed = wired_from(&level, |board, chances| {
+            let logs = one_input(board, PartKind::Log, chances);
+            let total = total_of(board, logs);
+            scaled(board, total, -1.0)
+        });
+        for (board, message) in [
+            (
+                sign_left,
+                "Case 1: the average surprise should be 0.17, but yours is −0.17. A surprise is \
+                 never below 0. The logarithm of a chance is, so its sign has to be turned around.",
+            ),
+            (
+                unweighed,
+                "Case 1: the average surprise should be 0.17, but yours is 2408.19. That counts \
+                 the surprise of every symbol equally, even of those that never come after “q”. \
+                 Each one should count as often as its symbol comes up, so it has to be weighed by \
+                 its chance.",
             ),
         ] {
             assert_eq!(level.test(&board).message, message);

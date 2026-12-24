@@ -1,0 +1,30 @@
+title = "Surprise and entropy"
+story = [
+  "This challenge is for players who already know logarithms and entropy. Pass it to get the parts from 3.4 and 3.5 and go straight to 3.6. If those words are new to you, play 3.4 and 3.5 instead. They teach both from the start.",
+  "The surprise of a letter is the negative logarithm of its chance. It is 0 for a letter that was certain, and it grows the rarer the letter is. Entropy is the average surprise over the letters that really come up.",
+  "The board gets the chances from the Count table, after one letter at a time. Log is a new part. It sends out the natural logarithm of a number, or of every place of a list. A chance of 0 would send it down forever, so Log stops at −100.",
+]
+goal = "Turn a list of chances into its entropy, the average surprise."
+hints = [
+  "After q, u comes up 57 times out of 59, and i only once. How much should each of their surprises count in the average?",
+  "Every surprise counts as often as its letter comes up, so weigh it by its chance and add up the results. You don’t have to divide by anything, because the chances already add up to 1. The logarithm of a chance is never above 0, but a surprise is never below it, so the sign has to be turned around somewhere.",
+  "In case 1 the letter before is q. There u has a chance of 0.966. Its logarithm is −0.034, and the two multiplied make −0.033. The end mark and i each have a chance of 0.017 and a logarithm of −4.08, which makes −0.069 each. Added up, that is −0.17, so the average surprise is 0.17.",
+]
+parts = ["log"]
+fewest_parts = 3
+builds = ["entropy_meter"]
+unlocks = []
+
+cases = [
+  { chances = "q" },
+  { chances = "." },
+  { chances = "a" },
+]
+
+[[inputs]]
+name = "chances"
+signal = "forward"
+chances_after_letters = true
+
+[[outputs]]
+name = "average surprise"

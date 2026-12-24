@@ -12,16 +12,27 @@ pub const UNTRIED: &str = "picks –";
 const ROLLS: usize = 100;
 pub const PICK: &str = "pick";
 const LARGEST_GAP: f64 = 2.0;
+const ROUNDING: f64 = 1e-9;
 const MOST_STEPS_IN_ALL: usize = 50_000_000;
 pub const LONGEST_ADVANCE: Duration = Duration::from_millis(8);
 const WHAT_A_LETTER_IS: &str =
     "A letter is a whole number here: 0 for the end mark, 1 for a, and so on up to 26 for z.";
+pub const PICKER_FROM_THE_GAME: &str = "\
+def pick(chances, roll):
+    total = 0
+    for letter in range(len(chances)):
+        total = total + chances[letter]
+        if roll < total:
+            return letter
+";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickingEntry {
     starter: String,
     shown_after: Vec<Value>,
+    #[serde(default)]
+    gives_counts: bool,
 }
 
 impl PickingEntry {
@@ -49,15 +60,50 @@ impl PickingEntry {
         letters.extend(others);
         Ok(Picking {
             starter: self.starter,
+            given: if self.gives_counts {
+                Given::Counts
+            } else {
+                Given::Chances
+            },
             letters,
             shown,
         })
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Given {
+    Chances,
+    Counts,
+}
+
+impl Given {
+    fn one(self) -> &'static str {
+        match self {
+            Self::Chances => "chance",
+            Self::Counts => "count",
+        }
+    }
+
+    fn heading(self) -> &'static str {
+        match self {
+            Self::Chances => "Chance",
+            Self::Counts => "Count",
+        }
+    }
+
+    fn after(self, letter: usize) -> Vec<f64> {
+        match self {
+            Self::Chances => chances_after(letter),
+            Self::Counts => pair_counts()[letter].next.to_vec(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Picking {
     pub starter: String,
+    given: Given,
     letters: Vec<usize>,
     shown: usize,
 }
@@ -67,20 +113,30 @@ impl Picking {
         self.shown
     }
 
-    pub fn place(&self, case: usize) -> String {
-        place_after(self.letters[case])
+    pub fn teaches_the_picker(&self) -> bool {
+        self.given == Given::Chances
+    }
+
+    pub fn heading(&self, case: usize, has_picks: bool) -> String {
+        let place = place_after(self.letters[case]);
+        if has_picks {
+            format!("{} and picks {place}", self.given.heading())
+        } else {
+            format!("Place by place: {}s {place}", self.given.one())
+        }
     }
 
     pub fn case_text(&self, case: usize) -> String {
         format!(
-            "chances {}\n{}",
-            self.place(case),
-            self.chances(case).text()
+            "{}s {}\n{}",
+            self.given.one(),
+            place_after(self.letters[case]),
+            self.list(case).text()
         )
     }
 
-    pub fn chances(&self, case: usize) -> Value {
-        Value::List(chances_after(self.letters[case]))
+    pub fn list(&self, case: usize) -> Value {
+        Value::List(self.given.after(self.letters[case]))
     }
 }
 
@@ -125,6 +181,8 @@ enum Trouble {
 
 struct TriedCase {
     letter: usize,
+    given: Given,
+    list: Vec<f64>,
     chances: Vec<f64>,
     picks: Vec<Option<usize>>,
 }
@@ -132,6 +190,7 @@ struct TriedCase {
 pub struct Trial {
     code: String,
     program: Option<Program>,
+    given: Given,
     letters: Vec<usize>,
     shown: usize,
     cases: Vec<TriedCase>,
@@ -152,6 +211,7 @@ impl Trial {
         Self {
             code: code.to_owned(),
             program,
+            given: picking.given,
             letters: picking.letters.clone(),
             shown: picking.shown,
             cases: Vec::new(),
@@ -188,6 +248,8 @@ impl Trial {
             let letter = self.letters[self.cases.len()];
             self.cases.push(TriedCase {
                 letter,
+                given: self.given,
+                list: self.given.after(letter),
                 chances: chances_after(letter),
                 picks: Vec::new(),
             });
@@ -198,9 +260,9 @@ impl Trial {
             case,
             turn: current.picks.len(),
         };
-        let chances = current.chances.iter().copied().map(CodeValue::Number);
+        let list = current.list.iter().copied().map(CodeValue::Number);
         let inputs = [
-            CodeValue::List(chances.collect()),
+            CodeValue::List(list.collect()),
             CodeValue::Number(roll_at(during.turn)),
         ];
         self.trouble = match program.call_and_count(PICK, &inputs) {
@@ -262,9 +324,13 @@ impl Trial {
                 report.is_solved = true;
                 report.message = format!(
                     "All {} cases pass, including {} you hadn’t seen. Every letter comes up about \
-                     as often as its chance says.",
+                     as often as its {} says.",
                     tried.len(),
-                    tried.len() - self.shown
+                    tried.len() - self.shown,
+                    match self.given {
+                        Given::Chances => "chance",
+                        Given::Counts => "share of the counts",
+                    },
                 );
             }
         }
@@ -312,7 +378,8 @@ impl Trial {
                 report.message = format!(
                     "Your code was stopped after {most} steps in all, with {picked_text} of {all} \
                      letters picked. Each pick takes about {each} steps, but going through the 27 \
-                     chances once takes only a few hundred."
+                     {}s once takes only a few hundred.",
+                    self.given.one()
                 );
                 None
             }
@@ -331,22 +398,39 @@ impl Trial {
         let meaning = match shown.only_pick() {
             Some(pick) if ignores_chances => format!(
                 "{} came up for every roll in every case. The letter has to depend on the roll and \
-                 on the chances.",
-                symbol_name(pick)
+                 on the {}s.",
+                symbol_name(pick),
+                self.given.one()
+            ),
+            Some(pick) if in_every_case(TriedCase::takes_the_first_counted) => format!(
+                "{} came up for all {ROLLS} rolls. It is the first letter with any counts {}. A \
+                 roll is always below 1, so even a single count is above it. Compare the roll with \
+                 shares of all the counts instead.",
+                symbol_name(pick),
+                place_after(shown.letter)
             ),
             Some(pick) if in_every_case(TriedCase::takes_the_likeliest) => format!(
-                "{} came up for all {ROLLS} rolls. It is the likeliest letter {}, but its chance is \
-                 only {}, so it should come up {}. If Babbage always takes the likeliest letter, it \
-                 makes the same name every time.",
+                "{} came up for all {ROLLS} rolls. It is the likeliest letter {}, but {}, so it \
+                 should come up {}. If Babbage always takes the likeliest letter, it makes the same \
+                 name every time.",
                 symbol_name(pick),
                 place_after(shown.letter),
-                number_text(shown.chances[pick]),
+                match self.given {
+                    Given::Chances =>
+                        format!("its chance is only {}", number_text(shown.chances[pick])),
+                    Given::Counts => format!(
+                        "it has only {} of the {} counts",
+                        whole_number_text(shown.list[pick]),
+                        whole_number_text(shown.total())
+                    ),
+                },
                 about(shown.chances[pick])
             ),
             _ if ignores_chances => format!(
-                "{} Every case got the same letters for the same rolls, so the chances made no \
+                "{} Every case got the same letters for the same rolls, so the {}s made no \
                  difference.",
-                shown.miscount()
+                shown.miscount(),
+                self.given.one()
             ),
             _ => shown.explanation(),
         };
@@ -385,6 +469,33 @@ impl TriedCase {
         self.only_pick().is_some_and(|pick| !is_beaten(pick))
     }
 
+    fn total(&self) -> f64 {
+        self.list.iter().sum()
+    }
+
+    fn takes_the_first_counted(&self) -> bool {
+        self.given == Given::Counts
+            && self.only_pick() == self.list.iter().position(|count| *count > 0.0)
+    }
+
+    fn standing(&self, letter: usize) -> String {
+        let place = place_after(self.letter);
+        match self.given {
+            Given::Chances => format!(
+                "its chance {place} is {}",
+                number_text(self.chances[letter])
+            ),
+            Given::Counts => format!(
+                "it has {} of the {} counts {place}",
+                match self.list[letter] {
+                    0.0 => "none".to_owned(),
+                    count => whole_number_text(count),
+                },
+                whole_number_text(self.total())
+            ),
+        }
+    }
+
     fn miscount(&self) -> String {
         let (letter, _) = self.worst();
         let chance = self.chances[letter];
@@ -394,10 +505,9 @@ impl TriedCase {
             times => format!("came up {times} times"),
         };
         format!(
-            "{} {came_up} in {ROLLS} rolls, but its chance {} is {}, so it should {}.",
+            "{} {came_up} in {ROLLS} rolls, but {}, so it should {}.",
             symbol_name(letter),
-            place_after(self.letter),
-            number_text(chance),
+            self.standing(letter),
             match chance {
                 0.0 => "never come up".to_owned(),
                 _ => format!("come up {}", about(chance)),
@@ -406,17 +516,21 @@ impl TriedCase {
     }
 
     fn explanation(&self) -> String {
-        if self.only_pick().is_some() {
-            return format!("{} The roll made no difference.", self.miscount());
-        }
         let miscount = self.miscount();
-        if self.is_one_too_far() {
+        if self.only_pick().is_some() && !self.fits_another_total() {
+            format!("{miscount} The roll made no difference.")
+        } else if self.only_pick().is_some() {
+            format!("{miscount} {}", self.why_another_total_fails())
+        } else if self.is_one_too_far() {
             format!(
-                "{miscount} Every pick is one letter too far along. Check that a letter’s own \
-                 chance is in the total before the roll is compared with it."
+                "{miscount} Every pick is one letter too far along. Check that a letter’s own {} \
+                 is in the total before the roll is compared with it.",
+                self.given.one()
             )
         } else if self.compares_one_at_a_time() {
             format!("{miscount} {}", self.why_one_at_a_time_fails())
+        } else if self.fits_another_total() {
+            format!("{miscount} {}", self.why_another_total_fails())
         } else {
             miscount
         }
@@ -436,6 +550,8 @@ impl TriedCase {
         );
         if self.compares_one_at_a_time() {
             format!("{start} {}", self.why_one_at_a_time_fails())
+        } else if self.fits_another_total() {
+            format!("{start} {}", self.why_another_total_fails())
         } else {
             format!(
                 "{start} That happened for {lost} of the {ROLLS} rolls, but every roll has to end \
@@ -466,6 +582,42 @@ impl TriedCase {
         )
     }
 
+    fn fits_another_total(&self) -> bool {
+        if self.given == Given::Chances {
+            return false;
+        }
+        let first_drop = self.picks.windows(2).position(|pair| pair[1] < pair[0]);
+        let (walked, left_over) = self
+            .picks
+            .split_at(first_drop.map_or(self.picks.len(), |turn| turn + 1));
+        if left_over.iter().any(|pick| *pick != left_over[0]) {
+            return false;
+        }
+        let (mut lowest, mut highest) = (0.0_f64, f64::INFINITY);
+        for turn in 0..self.picks.len() {
+            let pick = walked.get(turn).copied().flatten();
+            let (start, end) = match pick.filter(|letter| self.list[*letter] > 0.0) {
+                Some(letter) => {
+                    let before: f64 = self.list[..letter].iter().sum();
+                    (before, before + self.list[letter])
+                }
+                None => (self.total(), f64::INFINITY),
+            };
+            lowest = lowest.max(start / roll_at(turn));
+            highest = highest.min(end / roll_at(turn));
+        }
+        lowest <= highest * (1.0 + ROUNDING)
+    }
+
+    fn why_another_total_fails(&self) -> String {
+        format!(
+            "That fits counts divided by a number other than their total. The counts {} add up to \
+             {}, and every list has a total of its own.",
+            place_after(self.letter),
+            whole_number_text(self.total())
+        )
+    }
+
     fn is_one_too_far(&self) -> bool {
         let mut numbered = self.picks.iter().enumerate();
         numbered.all(|(turn, pick)| *pick == Some(self.right_letter(roll_at(turn)) + 1))
@@ -483,7 +635,11 @@ impl TriedCase {
 
     fn why_not_a_letter(&self, returned: &CodeValue) -> String {
         match returned {
-            CodeValue::Number(number) if number.fract() != 0.0 && self.chances.contains(number) => {
+            CodeValue::Number(number) if self.list.contains(number) => format!(
+                "That is a letter’s {}, not the letter. {WHAT_A_LETTER_IS}",
+                self.given.one()
+            ),
+            CodeValue::Number(number) if self.chances.contains(number) => {
                 format!("That is a letter’s chance, not the letter. {WHAT_A_LETTER_IS}")
             }
             _ => WHAT_A_LETTER_IS.to_owned(),
@@ -526,22 +682,33 @@ mod tests {
     use crate::level::Level;
 
     const ROLL_THE_DICE: &str = include_str!("../../../game/levels/3-03.toml");
-    const WALK: &str = "\
-def pick(chances, roll):
+    const COUNTS_AND_A_ROLL: &str = include_str!("../../../game/levels/skip-3-02-and-3-03.toml");
+    const WALK_OVER_COUNTS: &str = "\
+def pick(counts, roll):
     total = 0
-    for letter in range(len(chances)):
-        total = total + chances[letter]
+    for letter in range(len(counts)):
+        total = total + counts[letter] / sum(counts)
         if roll < total:
             return letter
 ";
+    const WALK: &str = PICKER_FROM_THE_GAME;
 
     fn lesson() -> Picking {
         let level = Level::parse("3-03.toml", ROLL_THE_DICE).unwrap();
         level.picking.unwrap()
     }
 
+    fn challenge() -> Picking {
+        let level = Level::parse("skip-3-02-and-3-03.toml", COUNTS_AND_A_ROLL).unwrap();
+        level.picking.unwrap()
+    }
+
     fn try_out(code: &str) -> CodeReport {
-        let mut trial = Trial::begin(&lesson(), code);
+        try_in(&lesson(), code)
+    }
+
+    fn try_in(picking: &Picking, code: &str) -> CodeReport {
+        let mut trial = Trial::begin(picking, code);
         while !trial.is_over() {
             trial.advance();
         }
@@ -681,6 +848,131 @@ def pick(chances, roll):
             assert!(report.missed.contains(&case), "{body}");
             assert!(!report.is_solved, "{body}");
             assert_eq!(report.line, None, "{body}");
+        }
+    }
+
+    #[test]
+    fn the_challenge_takes_counts_that_are_shared_out_and_then_picked_from() {
+        let scaled_roll = WALK_OVER_COUNTS
+            .replace(" / sum(counts)", "")
+            .replace("roll < total", "roll * sum(counts) < total");
+        let from_a_bag = "\
+def pick(counts, roll):
+    bag = []
+    for letter, count in enumerate(counts):
+        bag += [letter] * count
+    return bag[int(roll * len(bag))]
+";
+        for code in [WALK_OVER_COUNTS, &scaled_roll, from_a_bag] {
+            let report = try_in(&challenge(), code);
+            assert!(report.is_solved, "{code}{}", report.message);
+            assert_eq!(
+                report.message,
+                "All 27 cases pass, including 24 you hadn’t seen. Every letter comes up about as \
+                 often as its share of the counts says."
+            );
+        }
+    }
+
+    #[test]
+    fn every_wrong_way_of_picking_from_counts_is_told_apart() {
+        let divided_by = |total: &str| WALK_OVER_COUNTS.replace("sum(counts)", total);
+        let starter = challenge().starter;
+        let first_counted = "Case 1: the end mark came up for all 100 rolls. It is the first \
+            letter with any counts after “q”. A roll is always below 1, so even a single count is \
+            above it. Compare the roll with shares of all the counts instead.";
+        let singly = "\
+def pick(counts, roll):
+    for letter in range(27):
+        if roll < counts[letter] / sum(counts):
+            return letter
+";
+        let too_late = "\
+def pick(counts, roll):
+    total = 0
+    for letter in range(27):
+        if roll * sum(counts) < total:
+            return letter
+        total += counts[letter]
+    return 26
+";
+        let likeliest = "\
+def pick(counts, roll):
+    best = 0
+    for letter in range(27):
+        if counts[letter] > counts[best]:
+            best = letter
+    return best
+";
+        for (code, message) in [
+            (starter.as_str(), first_counted),
+            (WALK, first_counted),
+            (
+                &divided_by("27"),
+                "Case 2: “a” came up 100 times in 100 rolls, but it has 727 of the 6,857 counts \
+                 after the end mark, so it should come up about 11 times. That fits counts divided \
+                 by a number other than their total. The counts after the end mark add up to \
+                 6,857, and every list has a total of its own.",
+            ),
+            (
+                &divided_by("1000"),
+                "Case 1: with the roll 0.065, pick returned nothing. That fits counts divided by a \
+                 number other than their total. The counts after “q” add up to 59, and every list \
+                 has a total of its own.",
+            ),
+            (
+                &format!("{}    return 0\n", divided_by("6857")),
+                "Case 1: the end mark came up 99 times in 100 rolls, but it has 1 of the 59 counts \
+                 after “q”, so it should come up about 2 times. That fits counts divided by a \
+                 number other than their total. The counts after “q” add up to 59, and every list \
+                 has a total of its own.",
+            ),
+            (
+                singly,
+                "Case 1: with the roll 0.975, pick returned nothing. The largest chance here is \
+                 0.97, so a roll above that is bigger than every single chance. Add the chances \
+                 up as you go, and compare the roll with the total so far.",
+            ),
+            (
+                too_late,
+                "Case 1: “v” came up 97 times in 100 rolls, but it has none of the 59 counts after \
+                 “q”, so it should never come up. Every pick is one letter too far along. Check \
+                 that a letter’s own count is in the total before the roll is compared with it.",
+            ),
+            (
+                likeliest,
+                "Case 2: “a” came up for all 100 rolls. It is the likeliest letter after the end \
+                 mark, but it has only 727 of the 6,857 counts, so it should come up about 11 \
+                 times. If Babbage always takes the likeliest letter, it makes the same name \
+                 every time.",
+            ),
+            (
+                "def pick(counts, roll):\n    return int(roll * 27)",
+                "Case 1: “u” came up 3 times in 100 rolls, but it has 57 of the 59 counts after \
+                 “q”, so it should come up about 97 times. Every case got the same letters for \
+                 the same rolls, so the counts made no difference.",
+            ),
+            (
+                "def pick(counts, roll):\n    return 5",
+                "Case 1: “e” came up for every roll in every case. The letter has to depend on \
+                 the roll and on the counts.",
+            ),
+            (
+                "def pick(counts, roll):\n    return counts[21]",
+                "Case 1: with the roll 0.005, pick returned 57. That is a letter’s count, not the \
+                 letter. A letter is a whole number here: 0 for the end mark, 1 for a, and so on \
+                 up to 26 for z.",
+            ),
+            (
+                "def pick(counts, roll):\n    return counts[21] / sum(counts)",
+                "Case 1: with the roll 0.005, pick returned 0.97. That is a letter’s chance, not \
+                 the letter. A letter is a whole number here: 0 for the end mark, 1 for a, and so \
+                 on up to 26 for z.",
+            ),
+        ] {
+            let report = try_in(&challenge(), code);
+            assert_eq!(report.message, message, "{code}");
+            assert!(!report.is_solved, "{code}");
         }
     }
 

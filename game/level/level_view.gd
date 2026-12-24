@@ -37,6 +37,16 @@ const SKIPPED_RESET_WARNING := (
 	"This clears the board and marks the level unsolved. Its parts stay in your toolbox,"
 	+ " because you passed its skip challenge. Other levels keep their boards."
 )
+const SKIPPED_CODE_RESET_WARNING := (
+	"This brings back the code the level started with and marks the level unsolved. The game’s own"
+	+ " Picker takes the place of yours, because you passed its skip challenge. Other levels keep"
+	+ " their work."
+)
+const CODE_CHALLENGE_RESET_WARNING := (
+	"This brings back the code the challenge started with and marks it unsolved. What it unlocked"
+	+ " leaves your toolbox until you pass it again, unless you solved the level that teaches it."
+	+ " Other levels keep their work."
+)
 
 var campaign: Campaign
 var index: int
@@ -154,7 +164,7 @@ func start() -> void:
 	else:
 		start_board()
 	if campaign.is_skipped(index):
-		reset.warning_label.text = SKIPPED_RESET_WARNING
+		reset.warning_label.text = SKIPPED_CODE_RESET_WARNING if level.has_code() else SKIPPED_RESET_WARNING
 	offer_next_level()
 
 
@@ -171,7 +181,12 @@ func start_code() -> void:
 	code.open(campaign.code(index))
 	code.show()
 	run_button.text = RUN_CODE
-	reset.warning_label.text = VOICE_RESET_WARNING if level.speaks() else CODE_RESET_WARNING
+	if level.speaks():
+		reset.warning_label.text = VOICE_RESET_WARNING
+	elif campaign.skipped_labels(index):
+		reset.warning_label.text = CODE_CHALLENGE_RESET_WARNING
+	else:
+		reset.warning_label.text = CODE_RESET_WARNING
 	for case_index in level.visible_cases():
 		add_code_card(case_index)
 	show_code_case(0)
@@ -580,7 +595,7 @@ func show_code_case(case_index: int) -> void:
 		card.set_pressed_no_signal(card.case_index == case_index)
 	shown_case = case_index
 	if not level.speaks():
-		list_reader.read_chances(level, case_index, code_report)
+		list_reader.read_with_picks(level, case_index, code_report)
 
 
 func run_tests() -> void:

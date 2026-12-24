@@ -14,6 +14,7 @@
   "starting": ["check_starting_dials_by_keyboard"],
   "letters": ["check_letters", "check_letter_input", "check_reading_by_keyboard"],
   "counts": ["check_counts", "check_count_table"],
+  "guessing": ["check_probability_challenge", "check_surprise_challenge"],
   "surprise": ["check_surprise", "check_entropy"],
   "scores": ["check_softmax", "check_letter_error", "check_score_blame", "check_reusing_letter_error"],
   "counting": ["check_learning_to_count", "check_comparing_letters"],

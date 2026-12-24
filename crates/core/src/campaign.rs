@@ -10,7 +10,7 @@ use crate::letter_model::LetterModel;
 use crate::level::{Level, LevelProblem, Report};
 use crate::names::SYMBOLS;
 use crate::number_text::{score_text, told_apart};
-use crate::picking::Trial;
+use crate::picking::{PICKER_FROM_THE_GAME, Trial};
 use crate::player_code::{self, Program};
 use crate::save_file::{LostDials, Opened, Progress, SaveFile, Work};
 use crate::speaking::{
@@ -243,9 +243,15 @@ impl Campaign {
     }
 
     pub fn picker(&self) -> Option<&str> {
-        (0..self.stages.len()).find_map(|index| {
-            self.level(index)?.picking.as_ref()?;
-            self.passing_work(index)?.code()
+        let teaches_it = |index: &usize| self.level(*index).is_some_and(Level::teaches_the_picker);
+        let mut teachers = (0..self.stages.len()).filter(teaches_it);
+        let own = teachers
+            .clone()
+            .find_map(|index| self.passing_work(index)?.code());
+        own.or_else(|| {
+            teachers
+                .any(|index| self.is_skipped(index))
+                .then_some(PICKER_FROM_THE_GAME)
         })
     }
 
@@ -536,9 +542,7 @@ impl Campaign {
     fn picker_to_speak_with(&self) -> Result<Program, String> {
         let picker = self.picker().and_then(|code| Program::parse(code).ok());
         picker.ok_or_else(|| {
-            self.how_to_get_back("Babbage speaks with", PICKER, |level| {
-                level.picking.is_some()
-            })
+            self.how_to_get_back("Babbage speaks with", PICKER, Level::teaches_the_picker)
         })
     }
 
@@ -2436,6 +2440,156 @@ def make_name():
         for level in [DOWNHILL, STEP_SIZE] {
             assert!(campaign.is_skipped(level) && !campaign.is_solved(level));
         }
+    }
+
+    const PICK_FROM_COUNTS: &str = "\
+def pick(counts, roll):
+    total = 0
+    for letter in range(27):
+        total += counts[letter]
+        if roll * sum(counts) < total:
+            return letter
+";
+
+    #[test]
+    fn passing_the_probability_challenge_gives_the_parts_and_a_picker_from_the_game() {
+        const PROBABILITY: usize = 0;
+        const NEXT_LETTER: usize = 1;
+        const DICE: usize = 2;
+        const SURPRISE: usize = 3;
+        let folder = TempDir::new().unwrap();
+        let files = [
+            ("3-02.toml", include_str!("../../../game/levels/3-02.toml")),
+            ("3-03.toml", include_str!("../../../game/levels/3-03.toml")),
+            ("3-04.toml", include_str!("../../../game/levels/3-04.toml")),
+            (
+                "skip-3-02-and-3-03.toml",
+                include_str!("../../../game/levels/skip-3-02-and-3-03.toml"),
+            ),
+        ];
+        let open = || Campaign::open(folder.path().join("progress.toml"), files);
+        let mut campaign = open();
+        assert_eq!(open_stages(&campaign), [PROBABILITY, NEXT_LETTER]);
+        assert!(!run_code(&mut campaign, PROBABILITY, RIGHT_PICKER).is_solved);
+        assert_eq!(campaign.toolbox_titles(), Vec::<&str>::new());
+
+        let report = run_code(&mut campaign, PROBABILITY, PICK_FROM_COUNTS);
+        assert!(
+            report.message.ends_with(
+                " Divide ÷ is now in your toolbox. Count table is now in your toolbox. Picker is \
+                 now in your toolbox."
+            ),
+            "{}",
+            report.message
+        );
+        drop(campaign);
+
+        let mut campaign = open();
+        assert_eq!(campaign.notice, None);
+        assert_eq!(campaign.code(PROBABILITY), Some(PICK_FROM_COUNTS));
+        assert_eq!(campaign.picker(), Some(PICKER_FROM_THE_GAME));
+        assert_eq!(campaign.next_open_level(PROBABILITY), Some(SURPRISE));
+        assert_eq!(
+            open_stages(&campaign),
+            [PROBABILITY, NEXT_LETTER, DICE, SURPRISE]
+        );
+        for level in [NEXT_LETTER, DICE] {
+            assert!(campaign.is_skipped(level) && !campaign.is_solved(level));
+        }
+
+        assert!(run_code(&mut campaign, DICE, RIGHT_PICKER).is_solved);
+        assert_eq!(campaign.picker(), Some(RIGHT_PICKER));
+        campaign.reset_level(DICE);
+        assert_eq!(campaign.picker(), Some(PICKER_FROM_THE_GAME));
+        campaign.reset_level(PROBABILITY);
+        assert_eq!(campaign.toolbox_titles(), Vec::<&str>::new());
+        assert_eq!(open_stages(&campaign), [PROBABILITY, NEXT_LETTER]);
+    }
+
+    #[test]
+    fn babbage_speaks_with_a_picker_from_the_game_after_the_probability_challenge() {
+        let folder = TempDir::new().unwrap();
+        let names = include_str!("../../../game/levels/3-10.toml");
+        let easy = names.replace("error_limit = 2.05", EASY_LIMIT);
+        let files = [
+            ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+            ("3-10.toml", easy.as_str()),
+            ("3-11.toml", include_str!("../../../game/levels/3-02.toml")),
+            ("3-12.toml", include_str!("../../../game/levels/3-03.toml")),
+            ("3-13.toml", include_str!("../../../game/levels/3-12.toml")),
+            (
+                "skip-3-11-and-3-12.toml",
+                include_str!("../../../game/levels/skip-3-02-and-3-03.toml"),
+            ),
+        ];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        solve_names(&mut campaign);
+        let speaking = index_of(&campaign, "3-13");
+        let refusal = campaign.begin_code_trial(speaking, RIGHT_LOOP).err();
+        assert_eq!(
+            refusal.unwrap(),
+            "Babbage speaks with your Picker. Solve 3.12 again to get it back."
+        );
+        let challenge = index_of(&campaign, "skip-3-11-and-3-12");
+        assert!(run_code(&mut campaign, challenge, PICK_FROM_COUNTS).is_solved);
+        assert!(run_code(&mut campaign, speaking, RIGHT_LOOP).is_solved);
+        let said = names_said(&campaign, Occasion::Finale);
+        assert!(said.iter().any(|said| said.is_new));
+    }
+
+    #[test]
+    fn passing_the_surprise_challenge_gives_surprise_and_entropy_meter_and_opens_3_6() {
+        const CHALLENGE: usize = 0;
+        const SURPRISE: usize = 1;
+        const SCORES: usize = 3;
+        let folder = TempDir::new().unwrap();
+        let files = [
+            ("3-04.toml", include_str!("../../../game/levels/3-04.toml")),
+            ("3-05.toml", include_str!("../../../game/levels/3-05.toml")),
+            ("3-06.toml", include_str!("../../../game/levels/3-06.toml")),
+            (
+                "skip-3-04-and-3-05.toml",
+                include_str!("../../../game/levels/skip-3-04-and-3-05.toml"),
+            ),
+        ];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        assert_eq!(campaign.parts_for(CHALLENGE), [PartKind::Log]);
+
+        let mut board = campaign.board(CHALLENGE).0;
+        let chances = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        let logs = board.add_part(PartKind::Log);
+        let average = board.add_part(PartKind::Dot);
+        let turned = board.add_part(PartKind::SeveralDials);
+        board.turn_dial(turned, 0, -1.0);
+        for (source, node, slot) in [
+            (chances, logs, 0),
+            (chances, average, 0),
+            (logs, average, 1),
+            (average, turned, 0),
+            (average, turned, 1),
+            (average, turned, 2),
+            (turned, output, 0),
+        ] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let report = campaign.test(CHALLENGE, &board, &[]).unwrap();
+        assert!(
+            report.message.ends_with(
+                " Surprise is now in your toolbox. Entropy meter is now in your toolbox."
+            ),
+            "{}",
+            report.message
+        );
+        let skipped_parts = [PartKind::Surprise, PartKind::EntropyMeter];
+        assert_eq!(campaign.toolbox(), skipped_parts);
+        assert_eq!(campaign.next_open_level(CHALLENGE), Some(SCORES));
+        for level in [SURPRISE, SURPRISE + 1] {
+            assert!(campaign.is_open(level) && !campaign.is_solved(level));
+        }
+        let surprise = board.add_part(PartKind::Surprise);
+        let refusal = campaign.look_inside(&board, &BTreeMap::new(), surprise);
+        assert!(refusal.err().unwrap().starts_with("You skipped 3.4."));
     }
 
     #[test]

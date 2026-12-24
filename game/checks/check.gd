@@ -27,6 +27,14 @@ const RIGHT_PICKER: Array[String] = [
 	"        if roll < total:",
 	"            return letter",
 ]
+const PICKER_FROM_COUNTS: Array[String] = [
+	"def pick(counts, roll):",
+	"    total = 0",
+	"    for letter in range(len(counts)):",
+	"        total = total + counts[letter]",
+	"        if roll * sum(counts) < total:",
+	"            return letter",
+]
 const RIGHT_LOOP: Array[String] = [
 	"def make_name():",
 	"    last = [0, 0, 0]",
@@ -2144,6 +2152,93 @@ func check_count_table() -> void:
 	player.click(player.center(level.close_button))
 
 
+func check_probability_challenge() -> void:
+	await start_game(write_levels(levels_with_chance_challenges()), new_save_path())
+	expect("chapter 3 has two challenges", [main.map.cards[0].text, main.map.cards[3].text], [
+		"Skip challenge: Probability and sampling\nOptional: skips 3.2 and 3.3",
+		"Skip challenge: Surprise and entropy\nLocked: solve 3.3 first",
+	])
+	await picture("chance-challenges-map")
+	await choose_level(0)
+	expect("the challenge gives counts", card(0).text, "Case 1\ncounts after “q”\nmost u 57\npicks –")
+	expect("the counts are read letter by letter", [level.list_reader.heading.text, places_read()[U]],
+		["Place by place: counts after “q”", "u 57"])
+	expect("resetting the challenge says what goes", level.reset.warning_label.text,
+		LevelView.CODE_CHALLENGE_RESET_WARNING)
+	await picture("probability-challenge-start")
+	await run_code()
+	expect("a count is never below a roll", level.message.text.contains("so even a single count is above it"), true)
+	await write_code(RIGHT_PICKER)
+	await run_code()
+	expect("a picker for chances isn't enough", main.campaign.is_solved(0), false)
+	await write_code(PICKER_FROM_COUNTS)
+	await run_code()
+	expect("the challenge gives the parts of both levels", level.message.text.ends_with(
+		"Divide ÷ is now in your toolbox. Count table is now in your toolbox. Picker is now in your toolbox."), true)
+	player.click(player.center(card(2)))
+	await process_frame
+	expect("counts and picks are read together", [level.list_reader.heading.text, places_read()[0]],
+		["Count and picks after “a”", "end 1674, 26×"])
+	expect("no count is cut off", places_cut_off(), [])
+	await picture("probability-challenge-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the challenge fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no count is cut off in the smallest window", places_cut_off(), [])
+	await picture("probability-challenge-smallest")
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.map_button))
+	await process_frame
+	await process_frame
+	expect("the levels it skips stay playable", main.map.cards.slice(0, 5).map(
+		func(shown: LevelCard) -> String: return shown.text.get_slice("\n", 1)
+	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Optional: skips 3.4 and 3.5", "Ready to play"])
+	await choose_level(2)
+	expect("a skipped code level warns about code", level.reset.warning_label.text,
+		LevelView.SKIPPED_CODE_RESET_WARNING)
+	level.leave()
+	await process_frame
+
+
+func check_surprise_challenge() -> void:
+	await choose_level(3)
+	expect("the challenge supplies Log", [level.title.text, titles_offered().has("Log"), titles_offered().has("Surprise")],
+		["Skip challenge: Surprise and entropy", true, false])
+	var log_part := add_titled("Log")
+	var dot := add_titled("Dot")
+	drag_wire(input_view(0), log_part.input_ports[0])
+	drag_wire(input_view(0), dot.input_ports[0])
+	drag_wire(log_part, dot.input_ports[1])
+	drag_wire(dot, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("a forgotten sign is explained in the challenge", level.message.text.ends_with(
+		"so its sign has to be turned around."), true)
+	var dial := add_titled("Dial")
+	var product := add_titled("Multiply ×")
+	drag_wire(dot, product.input_ports[0])
+	drag_wire(dial, product.input_ports[1])
+	drag_wire(product, output_view(0).input_ports[0])
+	type_dials(dial, ["-1"])
+	expect("the four parts fit side by side", overlapping_parts(), 0)
+	expect("a chance of 0 leaves no unusable number", unusable_numbers(board), [])
+	player.click(player.center(level.run_button))
+	expect("the challenge gives both parts", level.message.text.ends_with(
+		"Surprise is now in your toolbox. Entropy meter is now in your toolbox."), true)
+	expect("no text overlaps", crowded_views(), [])
+	await picture("surprise-challenge-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the surprise challenge fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	await picture("surprise-challenge-smallest")
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("the challenge leads to 3.6", [level.title.text, titles_offered().slice(-3)],
+		["3.6 Scores to chances", ["Count table", "Surprise", "Entropy meter"]])
+
+
+func titles_offered() -> Array:
+	return board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+
+
 func check_surprise() -> void:
 	await start_game(write_levels(levels_with_surprise()), new_save_path())
 	await choose_level(0)
@@ -3438,6 +3533,18 @@ func levels_with_counts() -> Dictionary[String, String]:
 		'parts = ["tally", "divide", "letter_input", %s]' % PARTS_BEFORE_CHAPTER_3
 	)
 	return {"3-02.toml": text, "3-03.toml": text}
+
+
+func levels_with_chance_challenges() -> Dictionary[String, String]:
+	var texts: Dictionary[String, String] = {}
+	for file_name: String in ["3-02.toml", "3-03.toml", "3-04.toml", "3-05.toml", "3-06.toml",
+			"skip-3-02-and-3-03.toml"]:
+		texts[file_name] = FileAccess.get_file_as_string("res://levels/" + file_name)
+	var challenge := "skip-3-04-and-3-05.toml"
+	texts[challenge] = FileAccess.get_file_as_string("res://levels/" + challenge).replace(
+		'parts = ["log"]', 'parts = ["log", "letter_input", %s]' % PARTS_BEFORE_CHAPTER_3
+	)
+	return texts
 
 
 func levels_with_surprise() -> Dictionary[String, String]:

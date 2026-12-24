@@ -481,30 +481,32 @@ impl Level {
     }
 
     #[func]
-    fn chances_place(&self, case: u32) -> GString {
+    fn picking_heading(&self, case: u32, has_picks: bool) -> GString {
         let lesson = self.contents.picking.as_ref();
         lesson
-            .map_or_else(String::new, |lesson| lesson.place(case as usize))
+            .map_or_else(String::new, |lesson| {
+                lesson.heading(case as usize, has_picks)
+            })
             .as_str()
             .into()
     }
 
     #[func]
-    fn chances_by_symbol(&self, case: u32) -> PackedStringArray {
-        texts(self.chances(case).iter().flat_map(Value::by_symbol))
+    fn picking_list_by_symbol(&self, case: u32) -> PackedStringArray {
+        texts(self.picking_list(case).iter().flat_map(Value::by_symbol))
     }
 
     #[func]
-    fn chance_shares(&self, case: u32) -> PackedFloat64Array {
-        let chances = self.chances(case);
-        chances.map_or_else(PackedFloat64Array::new, |chances| {
-            chances.shares_of_largest().into()
+    fn picking_list_shares(&self, case: u32) -> PackedFloat64Array {
+        let list = self.picking_list(case);
+        list.map_or_else(PackedFloat64Array::new, |list| {
+            list.shares_of_largest().into()
         })
     }
 
-    fn chances(&self, case: u32) -> Option<Value> {
+    fn picking_list(&self, case: u32) -> Option<Value> {
         let lesson = self.contents.picking.as_ref()?;
-        Some(lesson.chances(case as usize))
+        Some(lesson.list(case as usize))
     }
 
     #[func]

@@ -1,0 +1,25 @@
+title = "Probability and sampling"
+story = [
+  "This challenge is for players who already know probability and sampling and have written a little code. Pass it to get the parts from 3.2 and 3.3 and go straight to 3.4. If those words are new to you, play 3.2 and 3.3 instead. They teach both from the start.",
+  "Babbage read 6,857 names and counted which symbol came right after which. To make up a name, it has to pick each next letter at random, but not every letter equally often. A letter should come up as often as its share of the counts says.",
+  "pick is given counts, a list of 27, and roll, a random number from 0 up to 1. It returns a letter’s number: 0 for the end mark, 1 for a, and so on up to 26 for z. The end mark also stands before a name’s first letter, so its list counts how names begin.",
+  "The code that is already there shows how it’s written. The for line goes through the numbers 0 to 26, and counts[letter] is the count of one letter. Whatever belongs to a for or an if is indented below it. You can keep values of your own, too: total = 0 makes one.",
+  "The test makes 100 rolls for each list, spread evenly from 0 to 1. Below this text you can read the counts letter by letter, and after a test, how often each letter was picked.",
+]
+goal = "Write pick so that every letter comes up as often as its share of the counts says."
+hints = [
+  "After q, u was counted 57 times, and i and the end mark once each. Out of 100 rolls, how many should give u? And which ones?",
+  "A roll stays below 1, but the counts go far above it. Bring them to the same size first: divide every count by all the counts in its list together, or multiply the roll by that total. sum(counts) adds up a list. Then go through the letters and add up what each one has. The first letter that brings this above the roll is the one.",
+  "In case 1 the counts are 1 for the end mark, 1 for i, and 57 for u, which makes 59. A roll of 0.5 is half of the way there, at 29.5. The end mark gets to 1 and i gets to 2, so neither is far enough. Then u gets to 59, so the letter is u, or 21. A roll of 0.01 is at 0.59, and there the end mark is already enough.",
+]
+
+[picking]
+gives_counts = true
+shown_after = ["q", ".", "a"]
+starter = """
+def pick(counts, roll):
+    for letter in range(len(counts)):
+        if counts[letter] > roll:
+            return letter
+    return 0
+"""
