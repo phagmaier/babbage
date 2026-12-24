@@ -37,3 +37,50 @@ jobs:
           path: target/downloads/babbage-linux-x86_64.tar.gz
           archive: false
           if-no-files-found: error
+
+  test-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1-x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p babbage-core
+
+  download-for-windows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - run: nix run .#download-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          path: target/downloads/babbage-windows-x86_64.zip
+          archive: false
+          if-no-files-found: error
+
+  play-on-windows:
+    needs: download-for-windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: babbage-windows-x86_64.zip
+          path: target/downloads
+          skip-decompress: true
+      - run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: mkdir target/shots
+      - run: game/checks/download/play_download.sh target/downloads/babbage-windows-x86_64.zip
+        shell: bash
+        env:
+          BABBAGE_PICTURES: ${{ github.workspace }}/target/shots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pictures-from-windows
+          path: target/shots

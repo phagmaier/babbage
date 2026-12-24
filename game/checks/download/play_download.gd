@@ -3,11 +3,13 @@ extends Node
 const Player := preload("../player.gd")
 const Errors := preload("../error_counter.gd")
 const LEVELS := "res://levels"
-const EXPECTED_LEVELS := "/levels"
 const DESKTOP_WINDOW := Vector2i(1920, 1010)
 const NAME_MODEL := 1
 const LONGEST_TRAINING_IN_SECONDS := 60.0
+const PICTURE_FOLDER := "BABBAGE_PICTURES"
 
+var expected_levels := (get_script() as GDScript).resource_path.get_base_dir().path_join(
+	"../../levels").simplify_path()
 var player: Player
 var main: Main
 var level: LevelView
@@ -23,6 +25,8 @@ func _ready() -> void:
 	main = get_tree().current_scene
 	var visit := OS.get_cmdline_user_args()[0]
 	await call(visit)
+	expect("nothing went wrong while saving", main.campaign.save_problem(), "")
+	await save_picture(visit)
 	expect("nothing reports an error while playing", errors.count, 0)
 	if failures == 0:
 		print("Download check passed: %s" % visit)
@@ -30,12 +34,12 @@ func _ready() -> void:
 
 
 func first_visit() -> void:
-	var expected_files := DirAccess.get_files_at(EXPECTED_LEVELS)
+	var expected_files := DirAccess.get_files_at(expected_levels)
 	expect("the download has every level file", DirAccess.get_files_at(LEVELS), expected_files)
 	for file_name in expected_files:
 		expect("%s is up to date" % file_name,
 			FileAccess.get_file_as_string(LEVELS.path_join(file_name))
-			== FileAccess.get_file_as_string(EXPECTED_LEVELS.path_join(file_name)), true)
+			== FileAccess.get_file_as_string(expected_levels.path_join(file_name)), true)
 	var stages := range(main.campaign.level_count())
 	var challenges := stages.filter(
 		func(index: int) -> bool: return not main.campaign.skipped_labels(index).is_empty())
@@ -61,6 +65,35 @@ func second_visit() -> void:
 	expect("the next level is still open", main.campaign.is_open(1), true)
 	await choose_level(0)
 	expect("the machine is still on the board", board.parts.get_child_count(), 2)
+
+	var saved := FileAccess.get_file_as_string(main.save_path)
+	var output := []
+	var options := ["--audio-driver", "Dummy", "--", "visit_while_open"]
+	var exit_code := OS.execute(OS.get_executable_path(), options, output, true)
+	print("The second copy said:\n%s" % "".join(output))
+	expect("a second copy opens beside this one", exit_code, 0)
+	expect("a second copy saves nothing", FileAccess.get_file_as_string(main.save_path), saved)
+	add_part("Dial")
+	expect("this copy still saves", FileAccess.get_file_as_string(main.save_path) != saved, true)
+
+
+func visit_while_open() -> void:
+	expect("the second copy says it won't save",
+		main.map.notice.text.begins_with("Babbage is already open in another window."), true)
+	expect("the second copy shows the progress", main.map.cards[0].text, "1.1 One dial\nSolved")
+	await choose_level(0)
+	add_part("Dial")
+	expect("the second copy can be played", board.parts.get_child_count(), 3)
+
+
+func damaged_visit() -> void:
+	var kept := ProjectSettings.globalize_path("user://progress.damaged-1.toml")
+	if OS.get_name() == "Windows":
+		kept = kept.replace("/", "\\")
+	expect("the map says where the damaged save is", main.map.notice.text,
+		"Your saved progress is damaged or from another version of the game, so you are starting "
+		+ "from the beginning. The old save is kept at %s" % kept)
+	expect("the game starts over", main.campaign.is_solved(0), false)
 
 
 func training_visit() -> void:
@@ -108,6 +141,15 @@ func open_name_training() -> void:
 	main.map.refresh()
 	await wait_two_frames()
 	await choose_level(NAME_MODEL)
+
+
+func save_picture(visit: String) -> void:
+	var folder := OS.get_environment(PICTURE_FOLDER)
+	if folder.is_empty():
+		return
+	await RenderingServer.frame_post_draw
+	var path := folder.path_join("%s.png" % visit)
+	expect("%s can be saved" % path, get_tree().root.get_texture().get_image().save_png(path), OK)
 
 
 func choose_level(index: int) -> void:

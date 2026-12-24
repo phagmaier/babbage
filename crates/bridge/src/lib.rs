@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::rc::Rc;
 
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
@@ -42,9 +43,11 @@ impl Campaign {
         let files = strings(&level_files);
         let texts = strings(&level_texts);
         let pairs = files.iter().zip(&texts);
+        let save_path = save_path.to_string();
+        let native_path = Path::new(&save_path).components().collect();
         Gd::from_object(Self {
             contents: campaign::Campaign::open(
-                save_path.to_string().into(),
+                native_path,
                 pairs.map(|(file, text)| (file.as_str(), text.as_str())),
             ),
         })

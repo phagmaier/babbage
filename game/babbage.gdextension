@@ -7,4 +7,4 @@ reloadable = true
 linux.debug.x86_64 = "res://../target/debug/libbabbage_bridge.so"
 linux.release.x86_64 = "res://bin/libbabbage_bridge.so"
 windows.debug.x86_64 = "res://../target/debug/babbage_bridge.dll"
-windows.release.x86_64 = "res://../target/release/babbage_bridge.dll"
+windows.release.x86_64 = "res://bin/babbage_bridge.dll"

@@ -56,7 +56,7 @@ If you get stuck, each level has three hints, and using them costs nothing.
 
 ### Your progress
 
-The game saves after every change, to `~/.local/share/Babbage/progress.toml`. You can reset one level or all progress from inside the game.
+The game saves after every change, to `progress.toml` in `~/.local/share/Babbage` on Linux or `%APPDATA%\Babbage` on Windows. You can reset one level or all progress from inside the game.
 
 ## Development
 
@@ -80,6 +80,7 @@ Run these from the repository root:
 | `nix run .#shots` | Plays the same scenarios and saves pictures to `target/shots` |
 | `nix run .#download` | Makes a Linux download that runs without Nix, in `target/downloads` |
 | `nix run .#check-download` | Plays that download in an Ubuntu container, which needs Docker |
+| `nix run .#download-windows` | Makes a Windows download, on Linux, in `target/downloads` |
 | `nix develop` | Opens a shell with the same tools |
 
 To learn more, read the [spec](docs/SPEC.md) for how the game should behave and why, the [level list](docs/LEVELS.md) for what each level teaches, and the [tasks](docs/TASKS.md) for what comes next.

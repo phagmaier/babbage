@@ -3227,8 +3227,7 @@ def pick(counts, roll):
         while training.rounds_done() < 3 {
             training.advance(0.0);
         }
-        fs::remove_dir_all(folder.path()).unwrap();
-        fs::write(folder.path(), "in the way").unwrap();
+        fs::create_dir(folder.path().join("progress.unfinished")).unwrap();
         campaign.keep_training(NAMES, &training, &[]);
         assert!(campaign.save_problem.is_some());
         campaign.save_problem = None;
@@ -3236,7 +3235,6 @@ def pick(counts, roll):
         while campaign.save_problem.is_none() {
             campaign.keep_training_soon(NAMES, &training, &[]);
         }
-        fs::remove_file(folder.path()).unwrap();
     }
 
     #[test]

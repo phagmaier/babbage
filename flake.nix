@@ -23,56 +23,112 @@
         echo 'res://babbage.gdextension' > game/.godot/extension_list.cfg
         godot4 --headless --path game --import
       '';
-      library = pkgs.rustPlatform.buildRustPackage {
-        name = "babbage-bridge";
-        src = pkgs.lib.fileset.toSource {
-          root = ./.;
-          fileset = pkgs.lib.fileset.unions [
-            ./Cargo.toml
-            ./Cargo.lock
-            ./crates
-            ./data/names/names.txt
-          ];
-        };
-        cargoLock.lockFile = ./Cargo.lock;
-        cargoBuildFlags = [
-          "-p"
-          "babbage-bridge"
-        ];
-        doCheck = false;
+      windowsPkgs = pkgs.pkgsCross.mingw-msvcrt-x86_64;
+      libraryFor =
+        platform: options:
+        platform.rustPlatform.buildRustPackage (
+          {
+            name = "babbage-bridge";
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./Cargo.toml
+                ./Cargo.lock
+                ./crates
+                ./data/names/names.txt
+              ];
+            };
+            cargoLock.lockFile = ./Cargo.lock;
+            cargoBuildFlags = [
+              "-p"
+              "babbage-bridge"
+            ];
+            doCheck = false;
+          }
+          // options
+        );
+      linuxLibrary = libraryFor pkgs {
         postFixup = "patchelf --remove-rpath $out/lib/libbabbage_bridge.so";
       };
-      linuxDownload = pkgs.stdenvNoCC.mkDerivation {
-        name = "babbage-linux-download";
-        src = pkgs.lib.fileset.toSource {
-          root = ./.;
-          fileset = pkgs.lib.fileset.difference ./game (
-            pkgs.lib.fileset.unions [
-              ./game/checks
-              (pkgs.lib.fileset.maybeMissing ./game/.godot)
-            ]
-          );
+      windowsLibrary = libraryFor windowsPkgs { stripAllList = [ "bin" ]; };
+      downloadFor =
+        {
+          preset,
+          program,
+          library,
+          archive,
+          pack,
+          packTools ? [ ],
+        }:
+        pkgs.stdenvNoCC.mkDerivation {
+          name = archive;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.difference ./game (
+              pkgs.lib.fileset.unions [
+                ./game/checks
+                (pkgs.lib.fileset.maybeMissing ./game/.godot)
+              ]
+            );
+          };
+          nativeBuildInputs = [ pkgs.godot_4_7 ] ++ packTools;
+          buildPhase = ''
+            export HOME="$TMPDIR"
+            mkdir -p "$HOME/.local/share/godot" target/debug game/bin game/.godot Babbage
+            ln -s ${pkgs.godot_4_7-export-templates-bin}/share/godot/export_templates "$HOME/.local/share/godot/"
+            ln -s ${linuxLibrary}/lib/libbabbage_bridge.so target/debug/
+            cp ${library} game/bin/
+            echo 'res://babbage.gdextension' > game/.godot/extension_list.cfg
+            godot4 --headless --path game --import
+            godot4 --headless --path game --export-release ${preset} "$PWD/Babbage/${program}"
+            test -f Babbage/${baseNameOf library}
+          '';
+          installPhase = ''
+            mkdir "$out"
+            ${pack}
+          '';
+          dontFixup = true;
         };
-        nativeBuildInputs = [ pkgs.godot_4_7 ];
-        buildPhase = ''
-          export HOME="$TMPDIR"
-          mkdir -p "$HOME/.local/share/godot" target/debug game/bin game/.godot Babbage
-          ln -s ${pkgs.godot_4_7-export-templates-bin}/share/godot/export_templates "$HOME/.local/share/godot/"
-          ln -s ${library}/lib/libbabbage_bridge.so target/debug/
-          cp ${library}/lib/libbabbage_bridge.so game/bin/
-          echo 'res://babbage.gdextension' > game/.godot/extension_list.cfg
-          godot4 --headless --path game --import
-          godot4 --headless --path game --export-release Linux "$PWD/Babbage/Babbage.x86_64"
-          test -f Babbage/libbabbage_bridge.so
-        '';
-        installPhase = ''
-          mkdir "$out"
-          tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner --mode=u+w -c Babbage \
-            | gzip -9n > "$out/${linuxArchive}"
-        '';
-        dontFixup = true;
-      };
       linuxArchive = "babbage-linux-x86_64.tar.gz";
+      linuxDownload = downloadFor {
+        preset = "Linux";
+        program = "Babbage.x86_64";
+        library = "${linuxLibrary}/lib/libbabbage_bridge.so";
+        archive = linuxArchive;
+        pack = ''
+          tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner --mode=u+w -c Babbage \
+            | gzip -9n > "$out/$name"
+        '';
+      };
+      librariesInWindows = pkgs.writeText "libraries-in-windows" ''
+        api-ms-win-core-synch-l1-2-0.dll
+        bcryptprimitives.dll
+        kernel32.dll
+        msvcrt.dll
+        ntdll.dll
+        userenv.dll
+        ws2_32.dll
+      '';
+      windowsDownload = downloadFor {
+        preset = "Windows";
+        program = "Babbage.exe";
+        library = "${windowsLibrary}/bin/babbage_bridge.dll";
+        archive = "babbage-windows-x86_64.zip";
+        packTools = [
+          pkgs.zip
+          windowsPkgs.buildPackages.binutils-unwrapped
+        ];
+        pack = ''
+          x86_64-w64-mingw32-objdump -p Babbage/babbage_bridge.dll | sed -n 's/.*DLL Name: //p' > needed
+          test -s needed
+          if grep -vixF -f ${librariesInWindows} needed; then
+            echo "The library needs the files above, which may be missing from a player's computer."
+            exit 1
+          fi
+          find Babbage -exec touch --date=1980-01-01T00:00Z {} +
+          find Babbage -type f | sort | TZ=UTC zip -9 -X -@ "$out/$name"
+        '';
+      };
       checkGroups = builtins.attrNames (builtins.fromJSON (builtins.readFile ./game/checks/groups.json));
       playGroups = options: ''
         failed=0
@@ -99,6 +155,13 @@
           program = "${command}/bin/${name}";
           meta = { inherit description; };
         };
+      downloadCommand =
+        name: description: download:
+        projectCommand name description ''
+          mkdir -p target/downloads
+          install -m 644 ${download}/${download.name} target/downloads/
+          sha256sum target/downloads/${download.name}
+        '';
     in
     {
       apps.${system} = {
@@ -131,11 +194,10 @@
           fi
           ${playGroups "--display-driver x11 --rendering-driver opengl3 --audio-driver Dummy"}
         '';
-        download = projectCommand "babbage-download" "Make the Linux download" ''
-          mkdir -p target/downloads
-          install -m 644 ${linuxDownload}/${linuxArchive} target/downloads/
-          sha256sum target/downloads/${linuxArchive}
-        '';
+        download = downloadCommand "babbage-download" "Make the Linux download" linuxDownload;
+        download-windows =
+          downloadCommand "babbage-download-windows" "Make the Windows download"
+            windowsDownload;
         check-download =
           projectCommand "babbage-check-download" "Play the Linux download in Ubuntu 22.04"
             ''
@@ -143,9 +205,8 @@
               image=$(docker build -q game/checks/download)
               docker run --rm --network none \
                 -v "$archive:/download.tar.gz:ro" \
-                -v "$PWD/game/checks:/checks:ro" \
-                -v "$PWD/game/levels:/levels:ro" \
-                "$image" /checks/download/play_download.sh
+                -v "$PWD/game:/game:ro" \
+                "$image" /game/checks/download/play_download.sh /download.tar.gz
             '';
       };
 

@@ -4,6 +4,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,10 @@ use crate::training_loop::StepOrder;
 
 const VERSION: u32 = 1;
 const END_MARK: &str = "# end of save";
+const WINDOWS_ACCESS_DENIED: i32 = 5;
+const WINDOWS_SHARING_VIOLATION: i32 = 32;
+const TRIES_WHILE_IN_USE: usize = 5;
+const WAIT_WHILE_IN_USE: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -387,7 +392,7 @@ fn claim(path: &Path) -> Claim {
     if !folder_is_ready {
         return Claim::Unavailable;
     }
-    let Ok(lock) = File::create(path.with_extension("lock")) else {
+    let Ok(lock) = retry_while_in_use(|| File::create(path.with_extension("lock"))) else {
         return Claim::Unavailable;
     };
     match lock.try_lock() {
@@ -422,7 +427,26 @@ pub(crate) fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
     let mut file = File::create(&unfinished)?;
     file.write_all(contents)?;
     file.sync_all()?;
-    fs::rename(&unfinished, path)
+    drop(file);
+    retry_while_in_use(|| fs::rename(&unfinished, path))
+}
+
+fn retry_while_in_use<T>(attempt: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..TRIES_WHILE_IN_USE {
+        match attempt() {
+            Err(error) if is_in_use_on_windows(&error) => thread::sleep(WAIT_WHILE_IN_USE),
+            result => return result,
+        }
+    }
+    attempt()
+}
+
+fn is_in_use_on_windows(error: &io::Error) -> bool {
+    cfg!(windows)
+        && matches!(
+            error.raw_os_error(),
+            Some(WINDOWS_ACCESS_DENIED | WINDOWS_SHARING_VIOLATION)
+        )
 }
 
 #[cfg(test)]
@@ -431,6 +455,58 @@ mod tests {
     use crate::board::{Board, PartKind, Signal, Socket};
     use crate::training_loop::LoopStep;
     use crate::value::Shape;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_is_replaced_once_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ: u32 = 1;
+
+        let folder = tempfile::TempDir::new().unwrap();
+        let path = folder.path().join("progress.toml");
+        fs::write(&path, "old").unwrap();
+        let hold = || {
+            let mut options = File::options();
+            options.read(true).share_mode(SHARE_READ);
+            options.open(&path).unwrap()
+        };
+
+        let held = hold();
+        assert!(replace_file(&path, b"new").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old");
+        drop(held);
+
+        let held = hold();
+        let letting_go = thread::spawn(move || {
+            thread::sleep(WAIT_WHILE_IN_USE * 2);
+            drop(held);
+        });
+        replace_file(&path, b"new").unwrap();
+        letting_go.join().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_lock_file_another_program_holds_is_claimed_once_it_lets_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let folder = tempfile::TempDir::new().unwrap();
+        let path = folder.path().join("progress.toml");
+        let mut options = File::options();
+        options
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0);
+        let held = options.open(path.with_extension("lock")).unwrap();
+        let letting_go = thread::spawn(move || {
+            thread::sleep(WAIT_WHILE_IN_USE * 2);
+            drop(held);
+        });
+        assert!(matches!(claim(&path), Claim::Held(_)));
+        letting_go.join().unwrap();
+    }
 
     #[test]
     fn a_save_cut_short_anywhere_is_noticed() {
