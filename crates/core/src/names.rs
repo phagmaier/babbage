@@ -1,8 +1,11 @@
 use crate::random::Random;
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 pub const SYMBOLS: usize = 27;
 pub const END_MARK: u8 = 0;
+pub const NAMES: &str = include_str!("../../../data/names/names.txt");
+const SPLIT_SEED: u64 = 1;
 
 pub type Name = Vec<u8>;
 
@@ -60,6 +63,20 @@ pub fn hold_out_tenth(mut names: Vec<Name>, random: &mut Random) -> SplitNames {
         training: names,
         held_out,
     }
+}
+
+pub fn names_in_the_game() -> &'static SplitNames {
+    static SPLIT: LazyLock<SplitNames> = LazyLock::new(|| {
+        let names = parse_names(NAMES).expect("the names in the game are lowercase letters");
+        hold_out_tenth(names, &mut Random::from_seed(SPLIT_SEED))
+    });
+    &SPLIT
+}
+
+pub fn pair_counts() -> &'static [ContextCounts] {
+    static COUNTS: LazyLock<Vec<ContextCounts>> =
+        LazyLock::new(|| count_contexts(&names_in_the_game().training, 1));
+    &COUNTS
 }
 
 pub struct ContextCounts {
@@ -125,6 +142,25 @@ mod tests {
         let expected = [("..", "a2"), (".a", "d2"), ("ad", ".1a1"), ("da", ".1")]
             .map(|(context, next)| (context.to_string(), next.to_string()));
         assert_eq!(seen, expected);
+    }
+
+    #[test]
+    fn every_symbol_has_a_row_of_counts_and_level_3_2_quotes_them_correctly() {
+        let rows = pair_counts();
+        let contexts: Vec<Vec<u8>> = rows.iter().map(|row| row.context.clone()).collect();
+        let symbols: Vec<Vec<u8>> = (0..SYMBOLS as u8).map(|symbol| vec![symbol]).collect();
+        assert_eq!(contexts, symbols);
+        let count = |after: &str, next: &str| {
+            let [after, next] = [after, next].map(|text| symbol_spelled(text).unwrap());
+            rows[after].next[next]
+        };
+        assert_eq!(names_in_the_game().training.len(), 6857);
+        assert_eq!([count("a", "r"), count("b", "r")], [794.0, 173.0]);
+        assert_eq!(
+            ["u", "i", "."].map(|next| count("q", next)),
+            [57.0, 1.0, 1.0]
+        );
+        assert_eq!(rows[17].next.iter().sum::<f64>(), 59.0);
     }
 
     #[test]

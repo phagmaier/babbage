@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-023
-- Last done: BAB-022
+- Next: BAB-024
+- Last done: BAB-023
 
 M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 stays an outline until M4 is done.
 
@@ -18,22 +18,16 @@ M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-
 
 ## M4: Chapter 3, where Babbage speaks
 
-Uses the letter models, settings, and names already in `crates/core` and `data/names`. The names can be built into the library, as `train_names` does. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
-
-- [ ] BAB-023: Turn counts into chances in level 3.2
-  - Spec: LEVELS.md 3.2, Names data, Subtracting and dividing, Reading long lists
-  - Files: `crates/core/`, `game/board/`, `game/levels/`
-  - Note: there is no part for dividing, and a number is never stretched to fit a list. Softmax in 3.6 needs the same step, so supply a part here that divides a list by a number.
-  - Done when: the cases are real rows from the names, such as what follows “q”; the chances of a row add up to 1; a board that leaves the counts as they are, or divides by the wrong total, is told so; the Count table is unlocked and gives the same chances as `count_table`.
+Uses the letter models and settings already in `crates/core`. The names, which of them are held out, and the counts of letter pairs are in `names.rs`. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
 
 - [ ] BAB-024: Pick a letter with code in level 3.3
-  - Spec: LEVELS.md 3.3, Code levels, Saving · Depends on: BAB-023
+  - Spec: LEVELS.md 3.3, Code levels, Saving
   - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`, a new folder for the code view
   - Note: the first level solved by writing code, so it needs its own kind of task, as 2.8 did, and a new kind of saved work. Any order of going through the letters is right, so judge how often each letter comes up over evenly spread rolls, not single picks. `Program` in `player_code.rs` runs the code and gives each mistake its line. Every call gets 1,000,000 steps of its own, which take under 0.1 s, so many slow calls in a row can still add up to a freeze. Keyboard users must be able to leave the editor.
   - Done when: the code can be written and run with the keyboard alone; a correct picker passes whatever order it uses; always picking the likeliest letter, ignoring the chances, and returning nothing each get their own message; a mistake marks its line in the editor; endless code is stopped while the game keeps responding; the code survives a restart, and older saves still open; the Picker is unlocked.
 
 - [ ] BAB-025: Measure surprise in levels 3.4 and 3.5
-  - Spec: LEVELS.md 3.4 and 3.5 · Depends on: BAB-023
+  - Spec: LEVELS.md 3.4 and 3.5
   - Files: `crates/core/`, `game/levels/`
   - Note: needs a supplied part for the logarithm, taught without assuming the player remembers it. Use natural logarithms, as the measurements do. A chance of 0 has endless surprise, but adds nothing to an average because it never comes up. Decide what the parts do with it.
   - Done when: a certain letter has no surprise and a rarer one has more; forgetting the minus sign, and averaging without weighing by the chances, are each explained; no board shows an unusable number because of a chance of 0; the count table's average surprise is shown as the best score for a machine that sees one letter, worked out from the same names that 3.9 trains on; Surprise and Entropy meter are unlocked.
@@ -41,7 +35,7 @@ Uses the letter models, settings, and names already in `crates/core` and `data/n
 - [ ] BAB-026: Grade chances and send the blame back in levels 3.6 to 3.8
   - Spec: LEVELS.md 3.6 to 3.8, Expected blame, Backward parts · Depends on: BAB-025
   - Files: `crates/core/`, `game/board/`, `game/levels/`
-  - Note: 3.6 needs a supplied part for the exponential. 3.8 has to subtract one list from another, and multiplying by a dial set to −1 only works on single numbers, so it needs a way to do that. The summary of a long list names its largest number, which says little about a list of blame. The fast Softmax must survive scores that are too big for the player's own wiring.
+  - Note: 3.6 needs a supplied part for the exponential, and Divide from 3.2 does the rest. 3.8 has to subtract one list from another, and multiplying by a dial set to −1 only works on single numbers, so it needs a way to do that. The summary of a long list names its largest number, which says little about a list of blame. The fast Softmax must survive scores that are too big for the player's own wiring.
   - Done when: the player builds Softmax, Letter error, and their shared backward side, and each unlocks a part that can be placed and opened; dividing the scores by their total without the exponential fails on a case with a score below 0 and says why; a test nudges every score and matches both the player's wiring in 3.8 and the fast equivalent; chances minus truth passes, and truth minus chances is told it points the wrong way.
 
 - [ ] BAB-027: Train a one-letter model in level 3.9 and compare it with the counts
@@ -75,7 +69,7 @@ Uses the letter models, settings, and names already in `crates/core` and `data/n
   - Done when: passing each one unlocks the same parts as its two levels and opens the level after them, with both levels still playable; each asks for more than either level does alone.
 
 - [ ] BAB-032: Review what the chapter 3 tasks share
-  - Range: `a4b105f`..HEAD · Depends on: BAB-023 to BAB-031
+  - Range: `a4b105f`..HEAD · Depends on: BAB-024 to BAB-031
   - Check that saves from before chapter 3 open with nothing cleared, that code and big sets of dials can't damage or slow down other progress, that no input can change a machine while its thread trains, that player code can't outlive its level, and that 3.1 to 3.12 can be solved in order using only parts and ideas from earlier levels.
 
 ## M5: First release (outline)

@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::slice;
 
-use crate::names::SYMBOLS;
+use crate::letter_model::chances_counted_in;
+use crate::names::{SYMBOLS, pair_counts};
 use crate::value::{Shape, Value};
 
 pub const DIAL_LIMIT: f64 = 10.0;
@@ -72,10 +73,13 @@ pub enum PartKind {
     Match,
     Bundle,
     LetterInput,
+    Tally,
+    Divide,
+    CountTable,
 }
 
 impl PartKind {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 25] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -98,6 +102,9 @@ impl PartKind {
         Self::Match,
         Self::Bundle,
         Self::LetterInput,
+        Self::Tally,
+        Self::Divide,
+        Self::CountTable,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -128,6 +135,9 @@ impl PartKind {
             Self::Match => "match",
             Self::Bundle => "bundle",
             Self::LetterInput => "letter_input",
+            Self::Tally => "tally",
+            Self::Divide => "divide",
+            Self::CountTable => "count_table",
         }
     }
 
@@ -155,6 +165,9 @@ impl PartKind {
             Self::Match => "Match",
             Self::Bundle => "Bundle",
             Self::LetterInput => "Letter input",
+            Self::Tally => "Tally",
+            Self::Divide => "Divide ÷",
+            Self::CountTable => "Count table",
         }
     }
 
@@ -194,7 +207,12 @@ impl PartKind {
             Self::Total => &[Need::AnyList],
             Self::Dot => &[Need::AnyList; 2],
             Self::Neuron | Self::Layer => &[Need::ListOf(NEURON_CLUES)],
-            Self::TotalBackward | Self::Match | Self::LetterInput => &[Need::Number],
+            Self::TotalBackward
+            | Self::Match
+            | Self::LetterInput
+            | Self::Tally
+            | Self::CountTable => &[Need::Number],
+            Self::Divide => &[Need::Anything, Need::Number],
             Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
         }
     }
@@ -216,7 +234,8 @@ impl PartKind {
             Self::NeuronBackward => &["clues", INCOMING_BLAME],
             Self::SplitBackward => &["road A", "road B"],
             Self::Match => &["number"],
-            Self::LetterInput => &["letter"],
+            Self::LetterInput | Self::Tally | Self::CountTable => &["letter"],
+            Self::Divide => &["amount", "divided by"],
             Self::Dial
             | Self::Multiply
             | Self::Add
@@ -263,7 +282,10 @@ impl PartKind {
             | Self::NeuronBackward
             | Self::SplitBackward
             | Self::Bundle
-            | Self::LetterInput => 0,
+            | Self::LetterInput
+            | Self::Tally
+            | Self::Divide
+            | Self::CountTable => 0,
         }
     }
 
@@ -305,7 +327,8 @@ impl PartKind {
             | Self::AddBackward
             | Self::MultiplyBackward
             | Self::ErrorBackward
-            | Self::LetterInput => self.input_names(),
+            | Self::LetterInput
+            | Self::CountTable => self.input_names(),
             Self::Dot => &["clues", "dials"],
             Self::Neuron => &["clues", "dials", "start"],
             Self::Dial
@@ -320,7 +343,9 @@ impl PartKind {
             | Self::NeuronBackward
             | Self::SplitBackward
             | Self::Match
-            | Self::Bundle => &[],
+            | Self::Bundle
+            | Self::Tally
+            | Self::Divide => &[],
         }
     }
 
@@ -338,7 +363,8 @@ impl PartKind {
             | Self::ErrorBackward
             | Self::NeuronBackward
             | Self::SplitBackward
-            | Self::LetterInput => true,
+            | Self::LetterInput
+            | Self::CountTable => true,
             Self::Dial
             | Self::Multiply
             | Self::Add
@@ -347,7 +373,9 @@ impl PartKind {
             | Self::Bend
             | Self::TotalBackward
             | Self::Match
-            | Self::Bundle => false,
+            | Self::Bundle
+            | Self::Tally
+            | Self::Divide => false,
         }
     }
 
@@ -375,7 +403,10 @@ impl PartKind {
             Self::Layer => vec![Some(Shape::List(LAYER_NEURONS))],
             Self::TotalBackward => vec![each_clue],
             Self::Bundle => vec![Some(Shape::List(BUNDLE_PLACES))],
-            Self::LetterInput => vec![Some(Shape::List(SYMBOLS))],
+            Self::LetterInput | Self::Tally | Self::CountTable => {
+                vec![Some(Shape::List(SYMBOLS))]
+            }
+            Self::Divide => vec![arriving[0]],
             Self::NeuronBackward => vec![each_clue, Some(Shape::Number)],
             _ => vec![Some(Shape::Number)],
         })
@@ -404,7 +435,7 @@ impl PartKind {
                 return vec![inputs[0].place_by_place(&inputs[1], |a, b| a + b)];
             }
             Self::Bend => {
-                return vec![inputs[0].place_by_place(&inputs[0], |number, _| number.max(0.0))];
+                return vec![inputs[0].each_place(|number| number.max(0.0))];
             }
             Self::Layer => {
                 let results = neurons_in_layer(dials)
@@ -423,6 +454,18 @@ impl PartKind {
             Self::LetterInput => {
                 let places = (0..SYMBOLS).map(|symbol| one_if_same(numbers[0], symbol as f64));
                 return vec![Value::List(places.collect())];
+            }
+            Self::Tally | Self::CountTable => {
+                let counts = symbol_numbered(numbers[0]).map(|symbol| &pair_counts()[symbol]);
+                let places = counts.map(|counts| match self {
+                    Self::Tally => counts.next,
+                    _ => chances_counted_in(counts),
+                });
+                return vec![Value::List(places.unwrap_or([0.0; SYMBOLS]).to_vec())];
+            }
+            Self::Divide => {
+                let divisor = inputs[1].numbers()[0];
+                return vec![inputs[0].each_place(|number| number / divisor)];
             }
             Self::Match => one_if_same(numbers[0], dials[0]),
             Self::Dial => dials[0],
@@ -542,12 +585,16 @@ fn neurons_in_layer(dials: &[f64]) -> impl Iterator<Item = Vec<f64>> {
     })
 }
 
+fn is_same(first: f64, second: f64) -> bool {
+    (first - second).abs() < SAME_WITHIN
+}
+
 fn one_if_same(first: f64, second: f64) -> f64 {
-    if (first - second).abs() < SAME_WITHIN {
-        1.0
-    } else {
-        0.0
-    }
+    if is_same(first, second) { 1.0 } else { 0.0 }
+}
+
+fn symbol_numbered(number: f64) -> Option<usize> {
+    (0..SYMBOLS).find(|symbol| is_same(number, *symbol as f64))
 }
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -898,6 +945,17 @@ impl Board {
         settled.insert(id, values);
     }
 
+    pub fn divides_by_zero(&self, inputs: &BTreeMap<NodeId, Value>) -> bool {
+        let values = self.evaluate(inputs);
+        let mut dividers = self.parts().filter(|(_, kind)| *kind == PartKind::Divide);
+        dividers.any(|(node, _)| {
+            let divisor = self.source(Socket { node, slot: 1 });
+            divisor
+                .and_then(|source| values.get(&source)?.single())
+                .is_some_and(|divisor| divisor == 0.0)
+        })
+    }
+
     pub fn parts_behind(&self, output: NodeId) -> Vec<(NodeId, PartKind)> {
         let mut in_order = Vec::new();
         self.add_parts_behind(output, &mut BTreeSet::new(), &mut in_order);
@@ -962,6 +1020,7 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::letter_model::count_table;
     use crate::random::Random;
 
     struct Example {
@@ -1038,6 +1097,37 @@ mod tests {
         for stray in [-1.0, 0.5, 27.0, f64::NAN] {
             let list = PartKind::LetterInput.outputs(&[Value::Number(stray)], &[]);
             assert_eq!(list, [Value::List(vec![0.0; SYMBOLS])]);
+        }
+    }
+
+    #[test]
+    fn a_count_table_shares_out_the_tally_of_its_letter() {
+        for symbol in 0..SYMBOLS {
+            let letter = [Value::Letter(symbol as f64)];
+            let counts = PartKind::Tally.outputs(&letter, &[]).remove(0);
+            assert_eq!(counts.numbers(), pair_counts()[symbol].next);
+            let chances = PartKind::CountTable.outputs(&letter, &[]).remove(0);
+            assert_eq!(chances.numbers(), count_table(pair_counts())[symbol]);
+            assert!((chances.numbers().iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+        for stray in [-1.0, 0.5, 27.0, f64::NAN] {
+            for kind in [PartKind::Tally, PartKind::CountTable] {
+                let list = kind.outputs(&[Value::Number(stray)], &[]);
+                assert_eq!(list, [Value::List(vec![0.0; SYMBOLS])]);
+            }
+        }
+    }
+
+    #[test]
+    fn divide_shares_a_number_or_every_place_of_a_list() {
+        let list = Value::List(vec![3.0, 0.0, -1.5]);
+        for (amount, divisor, result) in [
+            (Value::Number(3.0), 2.0, Value::Number(1.5)),
+            (Value::Letter(3.0), 2.0, Value::Number(1.5)),
+            (list, -0.5, Value::List(vec![-6.0, 0.0, 3.0])),
+        ] {
+            let sent = PartKind::Divide.outputs(&[amount, Value::Number(divisor)], &[]);
+            assert_eq!(sent, [result]);
         }
     }
 
@@ -1500,6 +1590,18 @@ mod tests {
             lengths.refusal(lengths.number, total, 0),
             "Total takes a list, but it would get a single number."
         );
+        let divide = lengths.board.add_part(PartKind::Divide);
+        assert_eq!(
+            lengths.refusal(lengths.three, divide, 1),
+            "Divide ÷ takes a single number, but it would get a list of 3."
+        );
+        for (amount, shape) in [
+            (lengths.number, Shape::Number),
+            (lengths.three, Shape::List(3)),
+        ] {
+            lengths.board.connect(amount, socket(divide, 0)).unwrap();
+            assert_eq!(lengths.board.shapes().unwrap()[&divide.into()], shape);
+        }
         assert_eq!(
             lengths.refusal(lengths.three, lengths.output, 0),
             "This output takes a single number, but it would get a list of 3."

@@ -1284,7 +1284,7 @@ mod tests {
             ("input = 1\n", "input = 9\n"),
             ("output = 0\n", "output = 7\n"),
             ("slot = 1", "slot = 5"),
-            ("kind = \"multiply\"", "kind = \"divide\""),
+            ("kind = \"multiply\"", "kind = \"juggle\""),
             ("120.5", "nan"),
         ];
         for (sound, broken) in breakages {
@@ -1936,6 +1936,46 @@ mod tests {
             values.get(&output.into()),
             Some(&Value::List(vec![0.0, 0.0, 1.0]))
         );
+    }
+
+    #[test]
+    fn a_count_table_opens_with_the_letter_that_reaches_it() {
+        let folder = TempDir::new().unwrap();
+        let text = include_str!("../../../game/levels/3-02.toml");
+        let files = [("3-02.toml", text), ("3-03.toml", text)];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let mut board = campaign.board(FIRST).0;
+        let letter = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        let [tally, total, divide] =
+            [PartKind::Tally, PartKind::Total, PartKind::Divide].map(|kind| board.add_part(kind));
+        for (source, node, slot) in [
+            (letter, tally, 0),
+            (tally, total, 0),
+            (tally, divide, 0),
+            (total, divide, 1),
+            (divide, output, 0),
+        ] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let message = campaign.test(FIRST, &board, &[]).unwrap().message;
+        assert!(
+            message
+                .ends_with("Divide ÷ is now in your toolbox. Count table is now in your toolbox.")
+        );
+
+        let mut later = campaign.board(SECOND).0;
+        let node = later.add_part(PartKind::CountTable);
+        later.connect(letter, Socket { node, slot: 0 }).unwrap();
+        let values = later.evaluate(&BTreeMap::from([(letter, Value::Letter(26.0))]));
+        let inside = campaign.look_inside(&later, &values, node).unwrap();
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 3.2, with the numbers reaching this part now."
+        );
+        assert_eq!(inside.inputs[&letter], Value::Letter(26.0));
+        let shown = inside.board.evaluate(&inside.inputs);
+        assert_eq!(shown[&output.into()], values[&node.into()]);
     }
 
     #[test]

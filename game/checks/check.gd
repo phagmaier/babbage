@@ -13,7 +13,13 @@ const LOOP := 1
 const TRAINING := 2
 const LOOP_BEFORE_BEND := 0
 const BEND := 1
+const U := 21
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
+const PARTS_BEFORE_CHAPTER_3 := (
+	'"dial", "multiply", "add", "error", "average_error", "several_dials", "total", "dot", "neuron",'
+	+ ' "nudge", "step", "add_backward", "multiply_backward", "error_backward", "total_backward",'
+	+ ' "neuron_backward", "split_backward", "layer", "bend"'
+)
 
 var player: CheckPlayer
 var main: Main
@@ -2039,6 +2045,77 @@ func check_reading_by_keyboard() -> void:
 	expect("the chosen place stays chosen", reader.places.get_selected_items(), PackedInt32Array([17]))
 
 
+func check_counts() -> void:
+	await start_game(write_levels(levels_with_counts()), new_save_path())
+	await choose_level(0)
+	expect("a case needs a list of chances", card(0).text,
+		"Case 1\nletter\u00a0q (17)\nneeded most u 0.97\nchances –")
+	var tally := add_titled("Tally")
+	drag_wire(input_view(0), tally.input_ports[0])
+	drag_wire(tally, output_view(0).input_ports[0])
+	expect("Tally sends out the counts from the names", [tally.value_labels[0].text, places_read()[U]],
+		["most u 57", "u 57"])
+	player.click(player.center(level.run_button))
+	expect("counts left as they are are explained", level.message.text.contains("these are still the counts after “q”"), true)
+
+	var divide := add_titled("Divide ÷")
+	var dial := add_titled("Dial")
+	expect("both inputs of Divide are named", divide.input_ports.map(
+		func(port: Port) -> String: return port.accessibility_name.get_slice(" input of", 0)),
+		["amount", "divided by"])
+	drag_wire(tally, divide.input_ports[1])
+	expect("a list can't be what Divide divides by", board.status.text,
+		"Divide ÷ takes a single number, but it would get a list of 27.")
+	drag_wire(tally, divide.input_ports[0])
+	drag_wire(dial, divide.input_ports[1])
+	drag_wire(divide, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("dividing by 0 is explained", level.message.text.contains("your board divides by 0 here"), true)
+	await picture("counts-divided-by-0")
+	type_dials(dial, ["10"])
+	player.click(player.center(level.run_button))
+	expect("the wrong total is explained", level.message.text.contains("Every count was divided by 10"), true)
+	await picture("counts-wrong-total")
+
+	player.click(player.center(dial.remove_button))
+	var total := add_titled("Total")
+	drag_wire(tally, total.input_ports[0])
+	drag_wire(total, divide.input_ports[1])
+	expect("Tally, Total, and Divide fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("dividing by the total solves it", main.campaign.is_solved(0), true)
+	expect("Divide and Count table join the toolbox", level.message.text.ends_with(
+		"Divide ÷ is now in your toolbox. Count table is now in your toolbox."), true)
+	player.click(output_view(0).get_global_rect().position + Vector2(40, 12))
+	expect("the chances are read with their letters", places_read()[U], "u 0.97")
+	expect("no text overlaps", crowded_views(), [])
+	await picture("counts-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("counts fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no place is cut off", places_cut_off(), [])
+	await picture("counts-smallest")
+
+
+func check_count_table() -> void:
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var part: BuiltView = add_titled("Count table")
+	drag_wire(input_view(0), part.input_ports[0])
+	drag_wire(part, output_view(0).input_ports[0])
+	expect("the Count table gives the same chances", card(0).text.ends_with(
+		"needed most u 0.97\nchances most u 0.97"), true)
+	player.click(player.center(level.run_button))
+	expect("the Count table solves its own level", main.campaign.is_solved(1), true)
+	expect("no text overlaps on the Count table", crowded_views(), [])
+	player.click(player.center(part.open_button))
+	var letter: NodeView = level.opened_board.inputs.get_child(0)
+	expect("it opens with the letter that reaches it", [letter.value_labels[0].text, ends_inside()],
+		["q (17)", ["most u 0.97"]])
+	await picture("count-table-opened")
+	player.click(player.center(level.close_button))
+
+
 func places_read() -> Array:
 	return Array(level.list_reader.shown_places())
 
@@ -2144,15 +2221,20 @@ func levels_with_roads() -> Dictionary[String, String]:
 func levels_with_letters() -> Dictionary[String, String]:
 	var text := FileAccess.get_file_as_string("res://levels/3-01.toml").replace(
 		'parts = ["match", "bundle"]',
-		'parts = ["match", "bundle", "dial", "multiply", "add", "error", "average_error",'
-		+ ' "several_dials", "total", "dot", "neuron", "nudge", "step", "add_backward",'
-		+ ' "multiply_backward", "error_backward", "total_backward", "neuron_backward",'
-		+ ' "split_backward", "layer", "bend"]'
+		'parts = ["match", "bundle", %s]' % PARTS_BEFORE_CHAPTER_3
 	)
 	return {
 		"3-01.toml": text,
 		"3-02.toml": text.replace("symbols = 3", "symbols = 27").replace('"b"', '"q"'),
 	}
+
+
+func levels_with_counts() -> Dictionary[String, String]:
+	var text := FileAccess.get_file_as_string("res://levels/3-02.toml").replace(
+		'parts = ["tally", "divide"]',
+		'parts = ["tally", "divide", "letter_input", %s]' % PARTS_BEFORE_CHAPTER_3
+	)
+	return {"3-02.toml": text, "3-03.toml": text}
 
 
 func levels_with_loop() -> Dictionary[String, String]:

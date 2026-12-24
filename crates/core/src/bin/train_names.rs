@@ -1,12 +1,12 @@
 use babbage_core::letter_model::{LetterModel, count_table};
 use babbage_core::names::{
-    ContextCounts, Name, SYMBOLS, SplitNames, count_contexts, hold_out_tenth, parse_names, spell,
+    ContextCounts, NAMES, Name, SYMBOLS, SplitNames, count_contexts, hold_out_tenth, parse_names,
+    spell,
 };
 use babbage_core::random::Random;
 use std::collections::HashSet;
 use std::time::Instant;
 
-const NAMES: &str = include_str!("../../../../data/names/names.txt");
 const NAMES_TO_INVENT: usize = 20;
 const REPORTS_PER_RUN: usize = 10;
 

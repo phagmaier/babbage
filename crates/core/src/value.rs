@@ -62,7 +62,17 @@ impl Value {
     }
 
     pub fn first_place(&self) -> Self {
-        Self::Number(self.numbers()[0])
+        match self {
+            Self::List(numbers) => Self::Number(numbers[0]),
+            Self::Number(_) | Self::Letter(_) => self.clone(),
+        }
+    }
+
+    pub fn each_place(&self, change: impl Fn(f64) -> f64) -> Self {
+        match self {
+            Self::List(numbers) => Self::List(numbers.iter().copied().map(change).collect()),
+            Self::Number(number) | Self::Letter(number) => Self::Number(change(*number)),
+        }
     }
 
     pub fn text(&self) -> String {
@@ -119,6 +129,9 @@ fn symbol_and_number(symbol: usize, number: f64) -> String {
 }
 
 fn summary(numbers: &[f64]) -> String {
+    if let Some(unusable) = numbers.iter().find(|number| !number.is_finite()) {
+        return number_text(*unusable);
+    }
     let first = numbers[0];
     if numbers.iter().all(|number| *number == first) {
         return format!("all {}", number_text(first));
@@ -166,6 +179,7 @@ mod tests {
             (list_with(&[(0, 0.25), (5, 0.5), (9, 0.25)]), "most e 0.5"),
             (list_with(&[(3, -4.0), (4, 2.0), (5, 2.0)]), "most d 2"),
             (Value::List(vec![0.5; SYMBOLS]), "all 0.5"),
+            (list_with(&[(3, f64::INFINITY), (4, f64::NAN)]), "too big"),
         ] {
             assert_eq!(list.text(), text);
         }

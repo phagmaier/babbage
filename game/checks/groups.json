@@ -13,5 +13,6 @@
   "bend": ["check_bend", "check_chapter_2_ending"],
   "starting": ["check_starting_dials_by_keyboard"],
   "letters": ["check_letters", "check_letter_input", "check_reading_by_keyboard"],
+  "counts": ["check_counts", "check_count_table"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

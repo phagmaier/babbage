@@ -1,0 +1,32 @@
+title = "What comes next?"
+story = [
+  "Babbage can tell letters apart now. To make up a name, it also has to guess which letter comes next. The best clue is what came next in real names.",
+  "So Babbage read 6,857 names and kept count. Tally is a new part that holds those counts. Give it a letter, and it sends out how often each symbol came right after it. The end mark also stands before a name’s first letter, so its list counts how names begin.",
+  "Counts are hard to compare. An r came 794 times after a, and only 173 times after b. Yet r is much more likely after b, because b itself comes up far less often.",
+  "So look at shares instead. A chance is a count divided by all the counts in its list together. A chance of 0 means never and 1 means always, and the chances in a list add up to 1. When a chance depends on what came before, it is called a conditional probability.",
+  "Divide is new too. It divides a number, or every place of a list, by one number.",
+]
+goal = "Turn the letter into a list of chances: how likely each symbol is to come next."
+hints = [
+  "After q, Tally counted u 57 times, i once, and the end mark once. How many symbols is that in all, and what share of them is u?",
+  "Every count in a list has to be divided by the same number: all the counts in that list added up. That number is different for every letter, so a dial can’t stand in for it. You already have a part that adds up a list.",
+  "Wire letter into Tally. Wire Tally into the “amount” of a Divide, and also into a Total. Wire the Total into “divided by”, and the Divide to “chances”. In case 1 the letter is q. Its counts are 57, 1, and 1, which add up to 59, so the chance of u is 57 ÷ 59, or about 0.97.",
+]
+parts = ["tally", "divide"]
+fewest_parts = 3
+builds = ["count_table"]
+unlocks = ["divide", "count_table"]
+
+cases = [
+  { letter = "q" },
+  { letter = "." },
+  { letter = "a" },
+]
+
+[[inputs]]
+name = "letter"
+signal = "forward"
+symbols = 27
+
+[[outputs]]
+name = "chances"

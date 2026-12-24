@@ -11,7 +11,7 @@ use crate::board::{
 };
 use crate::curve::{Curve, Spot};
 use crate::mix_map::{self, Mix, MixMap};
-use crate::names::{SYMBOLS, symbol_name};
+use crate::names::{SYMBOLS, pair_counts, symbol_name};
 use crate::number_text::number_text;
 use crate::random::Random;
 use crate::training::{Example, Settings};
@@ -96,9 +96,11 @@ impl Task {
     fn output_shape(&self, output: usize, inputs: &[Input]) -> Shape {
         match self {
             Self::BackwardSide(blamed) => blamed[output].shape(),
-            Self::Build(parts) if parts[output] == PartKind::LetterInput => {
-                Shape::List(alphabet(inputs))
-            }
+            Self::Build(parts) => match parts[output] {
+                PartKind::LetterInput => Shape::List(alphabet(inputs)),
+                PartKind::CountTable => Shape::List(SYMBOLS),
+                _ => Shape::Number,
+            },
             _ => Shape::Number,
         }
     }
@@ -237,6 +239,12 @@ enum Miss<'a> {
         wanted: Value,
         actual: Value,
     },
+    WrongChances {
+        letter: usize,
+        wanted: Value,
+        actual: Value,
+    },
+    DividedByZero,
 }
 
 enum Fault<'a> {
@@ -274,6 +282,23 @@ impl Miss<'_> {
             } => return unreached_meaning(output, without_blame),
             Self::WrongPlaces { wanted, actual } => {
                 return format!("Case {}: {}", case + 1, places_meaning(wanted, actual));
+            }
+            Self::WrongChances {
+                letter,
+                wanted,
+                actual,
+            } => {
+                return format!(
+                    "Case {}: {}",
+                    case + 1,
+                    chances_meaning(*letter, wanted.numbers(), actual.numbers())
+                );
+            }
+            Self::DividedByZero => {
+                return format!(
+                    "Case {}: your board divides by 0 here, and no number is the answer to that.",
+                    case + 1
+                );
             }
             Self::Wrong {
                 fault,
@@ -408,6 +433,46 @@ fn places_meaning(wanted: &Value, actual: &Value) -> String {
         "{symbol} should become {}, but yours is {}. {meaning}",
         wanted.text(),
         actual.text()
+    )
+}
+
+fn chances_meaning(letter: usize, wanted: &[f64], actual: &[f64]) -> String {
+    let after = symbol_name(letter);
+    let counts = &pair_counts()[letter].next;
+    let counted: f64 = counts.iter().sum();
+    let sum: f64 = actual.iter().sum();
+    let divisor = counted / sum;
+    let mut shares = counts.iter().zip(actual);
+    let is_shared_out =
+        divisor.is_finite() && shares.all(|(count, actual)| agree(*count, *actual * divisor));
+    let [counted_text, sum_text, divisor_text] = [counted, sum, divisor].map(number_text);
+    if is_shared_out && agree(1.0, divisor) {
+        return format!(
+            "these are still the counts after {after}, and they add up to {counted_text}. \
+             The chances in a list have to add up to 1."
+        );
+    }
+    if is_shared_out {
+        return format!(
+            "your list adds up to {sum_text}, but the chances in a list have to add up to 1. \
+             Every count was divided by {divisor_text}, and the counts after {after} add up to {counted_text}."
+        );
+    }
+    let gap = |place: &usize| (actual[*place] - wanted[*place]).abs();
+    let worst = (0..wanted.len())
+        .max_by(|first, second| gap(first).total_cmp(&gap(second)))
+        .unwrap_or_default();
+    let (expected, actual) = (wanted[worst], actual[worst]);
+    let meaning = if actual.is_finite() {
+        distance_meaning(expected, actual)
+    } else {
+        TOO_BIG.to_owned()
+    };
+    format!(
+        "the chance of {} after {after} should be {}, but yours is {}. {meaning}",
+        symbol_name(worst),
+        number_text(expected),
+        number_text(actual)
     )
 }
 
@@ -818,8 +883,22 @@ impl Level {
         let mut places = wanted.numbers().iter().zip(actual.numbers()).enumerate();
         let (place, (expected, actual_here)) =
             places.find(|(_, (expected, actual))| !self.is_met(**expected, **actual))?;
-        if matches!(&self.task, Task::Build(parts) if parts[output] == PartKind::LetterInput) {
-            return Some(Miss::WrongPlaces { wanted, actual });
+        let is_usable = actual.numbers().iter().all(|number| number.is_finite());
+        if !is_usable && board.divides_by_zero(&self.values_on(board, case)) {
+            return Some(Miss::DividedByZero);
+        }
+        if let Task::Build(parts) = &self.task {
+            match parts[output] {
+                PartKind::LetterInput => return Some(Miss::WrongPlaces { wanted, actual }),
+                PartKind::CountTable => {
+                    return Some(Miss::WrongChances {
+                        letter: self.cases[case][0].single()? as usize,
+                        wanted,
+                        actual,
+                    });
+                }
+                _ => {}
+            }
         }
         let fault = match (&self.task, self.spot(case)) {
             (Task::Descend { label, .. }, Some(spot)) => Fault::OffTheBottom {
@@ -1669,6 +1748,11 @@ fn check_ingredients(part: PartKind, inputs: &[Input]) -> Result<(), String> {
     if part == PartKind::LetterInput && inputs[0].symbols().is_none() {
         return Err(format!("“{name}” needs an input with symbols"));
     }
+    if part == PartKind::CountTable && inputs[0].symbols() != Some(SYMBOLS) {
+        return Err(format!(
+            "“{name}” needs an input with all {SYMBOLS} symbols"
+        ));
+    }
     let (arriving, dials) = inputs[..needed.len()].split_at(part.input_count());
     let shapes: Vec<_> = arriving.iter().map(|input| Some(input.shape)).collect();
     part.output_shapes(&shapes)
@@ -1902,6 +1986,7 @@ mod tests {
     const THE_CHAIN: &str = include_str!("../../../game/levels/2-06.toml");
     const TWO_ROADS: &str = include_str!("../../../game/levels/2-07.toml");
     const LETTERS_IN: &str = include_str!("../../../game/levels/3-01.toml");
+    const WHAT_COMES_NEXT: &str = include_str!("../../../game/levels/3-02.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -2557,8 +2642,8 @@ mod tests {
             ("fewest_parts = 2\n", "", "missing field `fewest_parts`"),
             (
                 "\"multiply\", \"add\"",
-                "\"divide\"",
-                "no part called “divide”",
+                "\"juggle\"",
+                "no part called “juggle”",
             ),
             (
                 "signal = \"blame\"",
@@ -3574,6 +3659,99 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(message.contains("needs an input with symbols"), "{message}");
+    }
+
+    fn tallied(level: &Level) -> (Board, NodeId) {
+        let mut board = level.empty_board();
+        let letter = board.inputs().next().unwrap();
+        let node = board.add_part(PartKind::Tally);
+        board.connect(letter, Socket { node, slot: 0 }).unwrap();
+        (board, node)
+    }
+
+    fn divided(level: &Level, divisor: impl FnOnce(&mut Board, NodeId) -> NodeId) -> Board {
+        let (mut board, tally) = tallied(level);
+        let divisor = divisor(&mut board, tally);
+        let divide = combine(&mut board, PartKind::Divide, [tally, divisor]);
+        deliver(&mut board, divide, 0);
+        board
+    }
+
+    fn total_of(board: &mut Board, list: NodeId) -> NodeId {
+        let node = board.add_part(PartKind::Total);
+        board.connect(list, Socket { node, slot: 0 }).unwrap();
+        node
+    }
+
+    fn dial_at(board: &mut Board, setting: f64) -> NodeId {
+        let dial = board.add_part(PartKind::Dial);
+        board.turn_dial(dial, 0, setting);
+        dial
+    }
+
+    #[test]
+    fn dividing_every_count_by_their_total_matches_the_fast_count_table() {
+        let level = Level::parse("3-02.toml", WHAT_COMES_NEXT).unwrap();
+        let wired = divided(&level, total_of);
+        assert_eq!(
+            level.test(&wired).message,
+            "All 27 cases pass, including 24 you hadn’t seen. You used the fewest parts possible: 3."
+        );
+        let fast = with_one_part(&level, PartKind::CountTable, &[]);
+        assert_eq!(level.test(&fast).missed, []);
+        assert_eq!(level.case_text(0), "letter\u{a0}q (17)");
+        assert_eq!(level.comparisons(&wired, 0)[0].wanted.text(), "most u 0.97");
+    }
+
+    #[test]
+    fn each_kind_of_wrong_chances_is_explained() {
+        let level = Level::parse("3-02.toml", WHAT_COMES_NEXT).unwrap();
+        let (mut counts, tally) = tallied(&level);
+        deliver(&mut counts, tally, 0);
+        let mut squares = level.empty_board();
+        let letter = squares.inputs().next().unwrap();
+        let node = squares.add_part(PartKind::LetterInput);
+        squares.connect(letter, Socket { node, slot: 0 }).unwrap();
+        deliver(&mut squares, node, 0);
+        for (board, message) in [
+            (
+                counts,
+                "Case 1: these are still the counts after “q”, and they add up to 59. \
+                 The chances in a list have to add up to 1.",
+            ),
+            (
+                divided(&level, |board, _| dial_at(board, 10.0)),
+                "Case 1: your list adds up to 5.9, but the chances in a list have to add up to 1. \
+                 Every count was divided by 10, and the counts after “q” add up to 59.",
+            ),
+            (
+                divided(&level, |board, _| {
+                    let [tens, rest] = [10.0, 5.9].map(|setting| dial_at(board, setting));
+                    combine(board, PartKind::Multiply, [tens, rest])
+                }),
+                "Case 2: your list adds up to 116.22, but the chances in a list have to add up to 1. \
+                 Every count was divided by 59, and the counts after the end mark add up to 6857.",
+            ),
+            (
+                divided(&level, |board, _| dial_at(board, 0.0)),
+                "Case 1: your board divides by 0 here, and no number is the answer to that.",
+            ),
+            (
+                squares,
+                "Case 1: the chance of “q” after “q” should be 0, but yours is 1. \
+                 That is 1 too high.",
+            ),
+            (level.empty_board(), "Nothing is reaching “chances” yet."),
+        ] {
+            assert_eq!(level.test(&board).message, message);
+        }
+    }
+
+    #[test]
+    fn a_count_table_needs_every_symbol() {
+        let text = WHAT_COMES_NEXT.replace("symbols = 27", "symbols = 26");
+        let message = Level::parse("3-02.toml", &text).unwrap_err().to_string();
+        assert!(message.contains("all 27 symbols"), "{message}");
     }
 
     #[test]

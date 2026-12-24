@@ -220,13 +220,12 @@ impl LetterModel {
 }
 
 pub fn count_table(examples: &[ContextCounts]) -> Vec<[f64; SYMBOLS]> {
-    examples
-        .iter()
-        .map(|example| {
-            let seen: f64 = example.next.iter().sum();
-            example.next.map(|count| count / seen)
-        })
-        .collect()
+    examples.iter().map(chances_counted_in).collect()
+}
+
+pub fn chances_counted_in(example: &ContextCounts) -> [f64; SYMBOLS] {
+    let seen: f64 = example.next.iter().sum();
+    example.next.map(|count| count / seen)
 }
 
 fn lit_inputs(context: &[u8]) -> impl Iterator<Item = usize> {

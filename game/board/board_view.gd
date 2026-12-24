@@ -137,15 +137,19 @@ func adopt_part(id: int) -> PartView:
 func create_part(id: int) -> PartView:
 	if board.neurons_side_by_side(id):
 		return LayerView.create_layer(board, id)
+	var input_count := board.input_count(id)
 	var has_dials := board.dial_count(id) > 0
-	var needs_rows := not board.output_names(id).is_empty() or has_dials and board.input_count(id) > 0
+	var names_inputs := input_count > 1 and not board.input_names(id).is_empty()
+	var needs_rows := (
+		names_inputs or not board.output_names(id).is_empty() or has_dials and input_count > 0
+	)
 	if board.is_built_by_player(id) or needs_rows:
 		var built := BuiltView.create_built(board, id)
 		built.opening_requested.connect(opening_requested.emit)
 		return built
 	if has_dials:
 		return DialView.create_dial(id, board.title_of(id))
-	return PartView.create(id, board.title_of(id), board.input_count(id))
+	return PartView.create(id, board.title_of(id), input_count)
 
 
 func turn_dial(part: PartView, dial: int, towards: float) -> void:
