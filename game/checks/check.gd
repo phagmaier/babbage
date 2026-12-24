@@ -3329,6 +3329,13 @@ func check_looking_around_while_training() -> void:
 		level.training_panel.is_training()], arranged + [true])
 	await scroll_page_to(level.stop_button)
 	player.click(player.center(level.stop_button))
+	await process_frame
+	ScreenReader.use(board.toolbox.more_button, CLICK)
+	expect("the drawer opens again after training", board.toolbox.drawer.visible, true)
+	ScreenReader.use(level.run_button, CLICK)
+	expect("training from a screen reader puts the drawer away", [level.training_panel.is_training(),
+		board.toolbox.drawer.visible], [true, false])
+	level.stop_training()
 
 
 func check_wide_board_by_keyboard() -> void:
@@ -3406,6 +3413,21 @@ func check_old_arrangement() -> void:
 	await process_frame
 	expect("a part dropped on an end pushes it aside", [parts_at_ends(), board.field.size.x > field_before], [[], true])
 	expect("its new place is saved", main.campaign.places(WIDE_LEVEL)[1], moved.position)
+
+	await scroll_to(parts[0].input_ports[0])
+	grip = parts[0].global_position + Vector2(60, 12)
+	var edge := Vector2(board_view().end.x - 4, grip.y)
+	player.move_mouse(grip)
+	player.set_button(grip, true)
+	player.move_mouse(edge, true)
+	player.press(KEY_DELETE)
+	player.set_button(edge, false)
+	expect("a part can be deleted while it is carried", board.parts.get_child_count(), parts.size() - 1)
+	await process_frame
+	var looked_at := board.scroll.scroll_horizontal
+	for frame in 5:
+		await process_frame
+	expect("the view stands still once the carried part is gone", board.scroll.scroll_horizontal, looked_at)
 
 
 func check_name_lock() -> void:

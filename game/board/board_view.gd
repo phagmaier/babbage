@@ -95,6 +95,7 @@ func open_for_looking(level: Level, restored: Board, places: PackedVector2Array)
 
 func set_locked(new_is_locked: bool) -> void:
 	drop_wire()
+	toolbox.close_drawer()
 	for part: PartView in parts.get_children():
 		part.let_go()
 	is_locked = new_is_locked
@@ -203,6 +204,7 @@ func remove_part(part: PartView) -> void:
 	views.erase(part.node_id)
 	parts.remove_child(part)
 	part.queue_free()
+	scroll.put_down()
 	make_room()
 	accept_change()
 	toolbox.focus_first(hide_focus)
