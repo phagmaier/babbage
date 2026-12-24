@@ -42,6 +42,7 @@ static func build() -> Theme:
 	add_case_card(theme, PASSED_CASE, Palette.PASS, Palette.PASS)
 	add_case_card(theme, MISSED_CASE, Palette.FAIL, Palette.FAIL)
 	add_item_list(theme)
+	add_code_edit(theme)
 	theme.set_stylebox(&"focus", &"ScrollContainer", focus_box())
 	return theme
 
@@ -131,6 +132,23 @@ static func add_item_list(theme: Theme) -> void:
 	theme.set_stylebox(&"hovered_selected", &"ItemList", StyleBoxEmpty.new())
 
 
+static func add_code_edit(theme: Theme) -> void:
+	theme.set_font(&"font", &"CodeEdit", code_font())
+	theme.set_font_size(&"font_size", &"CodeEdit", 16)
+	theme.set_color(&"font_color", &"CodeEdit", Palette.TEXT)
+	theme.set_color(&"font_selected_color", &"CodeEdit", Palette.TEXT)
+	theme.set_color(&"font_readonly_color", &"CodeEdit", Palette.MUTED)
+	theme.set_color(&"selection_color", &"CodeEdit", Palette.PART_EDGE)
+	theme.set_color(&"caret_color", &"CodeEdit", Palette.TEXT)
+	theme.set_color(&"current_line_color", &"CodeEdit", Palette.PANEL)
+	theme.set_color(&"line_number_color", &"CodeEdit", Palette.MUTED)
+	var page := box(Palette.INK, Palette.LINE, 1)
+	page.set_content_margin_all(8)
+	theme.set_stylebox(&"normal", &"CodeEdit", page)
+	theme.set_stylebox(&"read_only", &"CodeEdit", page)
+	theme.set_stylebox(&"focus", &"CodeEdit", box(Color.TRANSPARENT, Palette.TEXT, 2))
+
+
 static func set_button_text(theme: Theme, type: StringName, color: Color) -> void:
 	for state: StringName in [
 		&"font_color",
@@ -166,9 +184,14 @@ static func box(fill: Color, edge: Color, edge_width: int) -> StyleBoxFlat:
 	return style
 
 
-static func value_font() -> SystemFont:
+static func code_font() -> SystemFont:
 	var font := SystemFont.new()
 	font.font_names = PackedStringArray(["JetBrains Mono", "Consolas", "Menlo", "monospace"])
+	return font
+
+
+static func value_font() -> SystemFont:
+	var font := code_font()
 	font.font_weight = 600
 	return font
 

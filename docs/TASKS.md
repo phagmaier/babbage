@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-024
-- Last done: BAB-023
+- Next: BAB-025
+- Last done: BAB-024
 
 M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 stays an outline until M4 is done.
 
@@ -19,12 +19,6 @@ M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-
 ## M4: Chapter 3, where Babbage speaks
 
 Uses the letter models and settings already in `crates/core`. The names, which of them are held out, and the counts of letter pairs are in `names.rs`. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
-
-- [ ] BAB-024: Pick a letter with code in level 3.3
-  - Spec: LEVELS.md 3.3, Code levels, Saving
-  - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`, a new folder for the code view
-  - Note: the first level solved by writing code, so it needs its own kind of task, as 2.8 did, and a new kind of saved work. Any order of going through the letters is right, so judge how often each letter comes up over evenly spread rolls, not single picks. `Program` in `player_code.rs` runs the code and gives each mistake its line. Every call gets 1,000,000 steps of its own, which take under 0.1 s, so many slow calls in a row can still add up to a freeze. Keyboard users must be able to leave the editor.
-  - Done when: the code can be written and run with the keyboard alone; a correct picker passes whatever order it uses; always picking the likeliest letter, ignoring the chances, and returning nothing each get their own message; a mistake marks its line in the editor; endless code is stopped while the game keeps responding; the code survives a restart, and older saves still open; the Picker is unlocked.
 
 - [ ] BAB-025: Measure surprise in levels 3.4 and 3.5
   - Spec: LEVELS.md 3.4 and 3.5
@@ -57,19 +51,19 @@ Uses the letter models and settings already in `crates/core`. The names, which o
   - Done when: both errors are drawn during training, told apart by more than color, and the held-out one is seen turning upward; the player passes by choosing settings with a low enough held-out error, and the lowest training error alone fails with an explanation; no held-out name is ever trained on; the Test split is unlocked.
 
 - [ ] BAB-030: Let Babbage speak in level 3.12 and end chapter 3
-  - Spec: LEVELS.md 3.12, Code levels, Story, Chapter endings, Acceptance (3.12) · Depends on: BAB-024, BAB-028, BAB-029
+  - Spec: LEVELS.md 3.12, Code levels, Story, Chapter endings, Acceptance (3.12) · Depends on: BAB-028, BAB-029
   - Files: `crates/core/`, `crates/bridge/`, `game/level/`, `game/levels/`, `game/ending/`
-  - Note: the player's code gets the chances from their own model and picks with their Picker, so the player code language needs a way to call functions the game supplies. Judge the loop on a small made-up model with known results first, so luck doesn't decide. If the model from 3.10 was reset, say which level to train again.
+  - Note: the player's code gets the chances from their own model and picks with their Picker, so the player code language needs a way to call functions the game supplies. Judge the loop on a small made-up model with known results first, so luck doesn't decide. `Trial` in `picking.rs` runs code between frames, and `game/code` can show any code. A Picker that adds up chances may return nothing for a roll within a rounding error of 1. If the model from 3.10 was reset, say which level to train again.
   - Done when: a loop that never moves the letters along, one that ignores the end mark, and one that starts from the wrong letters each get their own message; turning the temperature up and down visibly changes the names; new names are told apart from ones in the training data; in the ending scene Babbage says names the player's model has just invented, at least one of them new, and none come from a script; the scene can be seen again with other names.
 
 - [ ] BAB-031: Skip probability and surprise with two challenges
-  - Spec: Hints and skipping, Skip challenges · Depends on: BAB-024, BAB-025
+  - Spec: Hints and skipping, Skip challenges · Depends on: BAB-025
   - Files: `game/levels/skip-3-02-and-3-03.toml`, `game/levels/skip-3-04-and-3-05.toml`, `crates/core/src/campaign.rs`
-  - Note: the first can be one piece of code that goes from counts and a roll to a letter. A player who passes it has no Picker of their own, so 3.12 uses the game's.
+  - Note: the first can be one piece of code that goes from counts and a roll to a letter. A player who passes it has no Picker of their own, so 3.12 uses the game's. The reset warning for a skipped level speaks of a board, which 3.3 doesn't have.
   - Done when: passing each one unlocks the same parts as its two levels and opens the level after them, with both levels still playable; each asks for more than either level does alone.
 
 - [ ] BAB-032: Review what the chapter 3 tasks share
-  - Range: `a4b105f`..HEAD · Depends on: BAB-024 to BAB-031
+  - Range: `a4b105f`..HEAD · Depends on: BAB-025 to BAB-031
   - Check that saves from before chapter 3 open with nothing cleared, that code and big sets of dials can't damage or slow down other progress, that no input can change a machine while its thread trains, that player code can't outlive its level, and that 3.1 to 3.12 can be solved in order using only parts and ideas from earlier levels.
 
 ## M5: First release (outline)

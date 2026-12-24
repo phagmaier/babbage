@@ -42,6 +42,18 @@ fn error_text(error: f64, decimals: usize) -> String {
         .to_owned()
 }
 
+pub fn whole_number_text(number: f64) -> String {
+    let digits = format!("{:.0}", number.abs());
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push(',');
+        }
+        text.push(digit);
+    }
+    text
+}
+
 pub fn typed_number(text: &str) -> Option<f64> {
     let value: f64 = text.trim().replace('−', "-").parse().ok()?;
     value.is_finite().then_some(value)

@@ -10,13 +10,13 @@ It is inspired by [Turing Complete](https://store.steampowered.com/app/1444480/T
 
 ## Status
 
-Babbage is in development. Nineteen levels and two skip challenges can be played today, out of 29 levels planned for the first version.
+Babbage is in development. Twenty levels and two skip challenges can be played today, out of 29 levels planned for the first version.
 
 | Chapter | What you build | Playable now |
 | --- | --- | --- |
 | 1. Prediction machine | A neuron, tuned by hand | All 7 levels, and a challenge that skips 1.5 and 1.6 |
 | 2. Learning | A machine that turns its own dials | All 10 levels, and a challenge that skips 2.1 and 2.2 |
-| 3. Guessing the next letter | A model that invents names | The first 2 of 12 levels |
+| 3. Guessing the next letter | A model that invents names | The first 3 of 12 levels |
 
 Later chapters are planned to cover tokenization, deeper networks, attention, the full transformer, and post-training.
 
@@ -45,6 +45,8 @@ Everything works with the mouse or the keyboard.
 | Turn a dial | Drag the knob | Arrow keys, with Shift for finer steps, or Page Up and Page Down for bigger ones |
 | Set a dial exactly | Click its number and type | Tab to its number, type, then Enter |
 | Reorder the steps of a loop | Drag a step | Left and Right arrow keys |
+| Write code | Click in it and type | Tab to it and type, then Escape to leave it |
+| Run code | Click “Run the code” | Ctrl+Enter while writing |
 
 Teal circles mark values moving forward. Orange diamonds mark blame moving back, which is how the machine finds out what to change.
 

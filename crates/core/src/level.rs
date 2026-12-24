@@ -13,6 +13,7 @@ use crate::curve::{Curve, Spot};
 use crate::mix_map::{self, Mix, MixMap};
 use crate::names::{SYMBOLS, pair_counts, symbol_name};
 use crate::number_text::number_text;
+use crate::picking::{Picking, PickingEntry};
 use crate::random::Random;
 use crate::training::{Example, Settings};
 use crate::training_loop::TrainingLoop;
@@ -46,6 +47,7 @@ pub struct Level {
     pub inputs: Vec<Input>,
     pub outputs: Vec<Output>,
     pub training_loop: Option<TrainingLoop>,
+    pub picking: Option<Picking>,
     pub contest: Option<Contest>,
     pub map: Option<MixMap>,
     fewest_parts: usize,
@@ -560,12 +562,16 @@ fn blame_meaning(input: &str, expected: f64, actual: f64) -> String {
 
 impl Level {
     pub fn parse(file_name: &str, text: &str) -> Result<Self, LevelProblem> {
-        let level = if has_training_loop(text) {
-            read_file::<LoopFile>(file_name, text)?.into_level()
+        let level = if is_solved_without_a_board(text) {
+            read_file::<BoardlessFile>(file_name, text)?.into_level()
         } else {
             read_file::<LevelFile>(file_name, text)?.into_level()
         };
         level.map_err(|problem| LevelProblem::new(file_name, problem))
+    }
+
+    pub fn has_board(&self) -> bool {
+        self.training_loop.is_none() && self.picking.is_none()
     }
 
     pub fn empty_board(&self) -> Board {
@@ -1135,8 +1141,9 @@ fn read_file<File: DeserializeOwned>(file_name: &str, text: &str) -> Result<File
     })
 }
 
-fn has_training_loop(text: &str) -> bool {
-    toml::from_str::<LoopMark>(text).is_ok_and(|file| file.training_loop.is_some())
+fn is_solved_without_a_board(text: &str) -> bool {
+    toml::from_str::<BoardlessMark>(text)
+        .is_ok_and(|file| file.training_loop.is_some() || file.picking.is_some())
 }
 
 fn line_at(text: &str, position: usize) -> usize {
@@ -1148,25 +1155,33 @@ fn line_at(text: &str, position: usize) -> usize {
 }
 
 #[derive(Deserialize)]
-struct LoopMark {
+struct BoardlessMark {
     training_loop: Option<IgnoredAny>,
+    picking: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LoopFile {
+struct BoardlessFile {
     title: String,
     story: Vec<String>,
     goal: String,
     #[serde(default)]
     ending: Vec<String>,
     hints: [String; 3],
-    training_loop: TrainingLoop,
+    training_loop: Option<TrainingLoop>,
+    picking: Option<PickingEntry>,
 }
 
-impl LoopFile {
+impl BoardlessFile {
     fn into_level(self) -> Result<Level, String> {
-        self.training_loop.check()?;
+        if self.training_loop.is_some() && self.picking.is_some() {
+            return Err("it can’t have both a training_loop and picking".to_owned());
+        }
+        if let Some(lesson) = &self.training_loop {
+            lesson.check()?;
+        }
+        let picking = self.picking.map(PickingEntry::read).transpose()?;
         Ok(Level {
             title: self.title,
             story: self.story,
@@ -1177,13 +1192,14 @@ impl LoopFile {
             unlocks: Vec::new(),
             inputs: Vec::new(),
             outputs: Vec::new(),
-            training_loop: Some(self.training_loop),
+            training_loop: self.training_loop,
+            visible_cases: picking.as_ref().map_or(0, Picking::visible_cases),
+            picking,
             contest: None,
             map: None,
             fewest_parts: 0,
             task: Task::Build(Vec::new()),
             cases: Vec::new(),
-            visible_cases: 0,
             spots: Vec::new(),
         })
     }
@@ -1338,6 +1354,7 @@ impl LevelFile {
                 .collect(),
             inputs: puzzle.inputs,
             training_loop: None,
+            picking: None,
             contest,
             map,
             fewest_parts: self.fewest_parts,

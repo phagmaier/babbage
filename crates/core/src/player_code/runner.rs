@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::parser::{Action, Comparison, Expression, Function, Kind, Operator, Statement, Target};
-use super::{CodeValue, Mistake};
-use crate::number_text::number_text;
+use super::{Answer, CodeValue, Mistake};
+use crate::number_text::{number_text, whole_number_text};
 
 const MOST_STEPS: usize = 1_000_000;
 const MOST_ITEMS: usize = 100_000;
@@ -68,7 +68,7 @@ struct Run<'a> {
     loops: Vec<Loop>,
 }
 
-pub fn call(functions: &Functions, name: &str, inputs: &[CodeValue]) -> Result<CodeValue, Mistake> {
+pub fn call(functions: &Functions, name: &str, inputs: &[CodeValue]) -> Result<Answer, Mistake> {
     let Some(function) = functions.get(name) else {
         return Err(Mistake {
             line: None,
@@ -85,19 +85,11 @@ pub fn call(functions: &Functions, name: &str, inputs: &[CodeValue]) -> Result<C
     };
     let inputs = inputs.iter().map(|input| run.take_in(input)).collect();
     let result = run.call_function(name, function, inputs, function.line)?;
-    run.hand_out(&result, function.line, 0)
-}
-
-fn whole_number_text(number: f64) -> String {
-    let digits = format!("{:.0}", number.abs());
-    let mut text = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push(',');
-        }
-        text.push(digit);
-    }
-    text
+    let value = run.hand_out(&result, function.line, 0)?;
+    Ok(Answer {
+        value,
+        steps: run.steps,
+    })
 }
 
 fn values_text(count: usize) -> String {

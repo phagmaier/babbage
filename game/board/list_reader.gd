@@ -2,6 +2,7 @@ class_name ListReader
 extends VBoxContainer
 
 const COLUMNS := 4
+const COLUMNS_WITH_COUNTS := 3
 const STRONGEST_SHADE := 0.4
 
 @onready var heading: Label = %ListHeading
@@ -30,8 +31,9 @@ func step_across_rows(event: InputEvent) -> void:
 
 func fit_columns() -> void:
 	var edges := places.get_theme_stylebox(&"panel").get_minimum_size().x
-	var gaps := places.get_theme_constant(&"h_separation") * COLUMNS
-	places.fixed_column_width = floori((places.size.x - edges - gaps) / COLUMNS)
+	var columns := places.max_columns
+	var gaps := places.get_theme_constant(&"h_separation") * columns
+	places.fixed_column_width = maxi(floori((places.size.x - edges - gaps) / columns), 0)
 
 
 func read(view: BoardView) -> void:
@@ -39,11 +41,34 @@ func read(view: BoardView) -> void:
 	visible = outlet != BoardView.NO_LIST
 	if not visible:
 		return
-	heading.text = "Place by place: %s" % view.title_of_list(outlet)
-	places.accessibility_name = heading.text
+	show_title("Place by place: %s" % view.title_of_list(outlet))
 	show_places(view.board.list_by_symbol(outlet.x, outlet.y))
 	var color := Palette.signal_color(view.board.carries_blame(outlet.x))
-	var shares := view.board.list_shares(outlet.x, outlet.y)
+	shade_places(view.board.list_shares(outlet.x, outlet.y), color)
+
+
+func read_chances(level: Level, case_index: int, report: PickingReport) -> void:
+	show()
+	var place := level.chances_place(case_index)
+	var texts := level.chances_by_symbol(case_index)
+	var has_counts := report != null and report.has_tally(case_index)
+	if has_counts:
+		var tally := report.tally(case_index)
+		for letter in texts.size():
+			texts[letter] += ", %d×" % tally[letter]
+	places.max_columns = COLUMNS_WITH_COUNTS if has_counts else COLUMNS
+	fit_columns()
+	show_title(("Chance and picks %s" if has_counts else "Place by place: chances %s") % place)
+	show_places(texts)
+	shade_places(level.chance_shares(case_index), Palette.FORWARD)
+
+
+func show_title(text: String) -> void:
+	heading.text = text
+	places.accessibility_name = text
+
+
+func shade_places(shares: PackedFloat64Array, color: Color) -> void:
 	for place in shares.size():
 		places.set_item_custom_bg_color(place, Color(color, shares[place] * STRONGEST_SHADE))
 

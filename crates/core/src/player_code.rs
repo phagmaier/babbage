@@ -9,6 +9,10 @@ use std::fmt;
 
 use parser::Function;
 
+use crate::number_text::whole_number_text;
+
+const LONGEST_CODE: usize = 20_000;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mistake {
     pub line: Option<usize>,
@@ -43,8 +47,26 @@ pub enum CodeValue {
 }
 
 #[derive(Debug)]
+pub struct Answer {
+    pub value: CodeValue,
+    pub steps: usize,
+}
+
+#[derive(Debug)]
 pub struct Program {
     functions: BTreeMap<String, Function>,
+}
+
+pub fn check_length(code: &str) -> Result<(), Mistake> {
+    let length = code.chars().count();
+    if length <= LONGEST_CODE {
+        return Ok(());
+    }
+    let [length, most] = [length, LONGEST_CODE].map(|count| whole_number_text(count as f64));
+    Err(Mistake {
+        line: None,
+        message: format!("The code has {length} characters, and the most is {most}."),
+    })
 }
 
 impl Program {
@@ -54,6 +76,10 @@ impl Program {
     }
 
     pub fn call(&self, name: &str, inputs: &[CodeValue]) -> Result<CodeValue, Mistake> {
+        Ok(self.call_and_count(name, inputs)?.value)
+    }
+
+    pub fn call_and_count(&self, name: &str, inputs: &[CodeValue]) -> Result<Answer, Mistake> {
         runner::call(&self.functions, name, inputs)
     }
 }

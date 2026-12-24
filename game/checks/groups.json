@@ -14,5 +14,7 @@
   "starting": ["check_starting_dials_by_keyboard"],
   "letters": ["check_letters", "check_letter_input", "check_reading_by_keyboard"],
   "counts": ["check_counts", "check_count_table"],
+  "code": ["check_code_by_mouse", "check_code_restart"],
+  "typing": ["check_code_by_keyboard", "check_slow_code"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

@@ -12,12 +12,19 @@ const NO_MORE_HINTS := "No more hints"
 const NEXT_LEVEL := "Next level"
 const END_OF_CHAPTER := "End of chapter"
 const RUN_LOOP := "Run the loop"
+const RUN_CODE := "Run the code"
+const RUNNING_CODE := "Your code is still picking letters…"
+const NO_PICKS := "picks –"
 const TRAIN := "Train"
 const PAUSE := "Pause"
 const RESUME := "Resume"
 const LOOP_RESET_WARNING := (
 	"This empties the loop and marks the level unsolved. The Trainer leaves your toolbox until you"
 	+ " solve it again. Other levels keep their boards."
+)
+const CODE_RESET_WARNING := (
+	"This brings back the code the level started with and marks the level unsolved. The Picker"
+	+ " leaves your toolbox until you solve it again. Other levels keep their work."
 )
 const SKIPPED_RESET_WARNING := (
 	"This clears the board and marks the level unsolved. Its parts stay in your toolbox,"
@@ -32,6 +39,7 @@ var case_group := ButtonGroup.new()
 var opened_part: BuiltView
 var opened_board: BoardView
 var shown_case := 0
+var picking_report: PickingReport
 
 @onready var brief: Brief = %Brief
 @onready var map_button: Button = %MapButton
@@ -44,6 +52,7 @@ var shown_case := 0
 @onready var work: ScrollContainer = %Work
 @onready var board_view: BoardView = %Board
 @onready var loop: LoopPanel = %Loop
+@onready var code: CodePanel = %Code
 @onready var list_reader: ListReader = %ListReader
 @onready var curve: CurvePanel = %Curve
 @onready var training_panel: TrainingPanel = %Training
@@ -80,6 +89,12 @@ func _ready() -> void:
 	board_view.refreshed.connect(read_list)
 	loop.changed.connect(forget_results)
 	loop.settled.connect(keep_loop)
+	code.changed.connect(forget_picks)
+	code.settled.connect(keep_code)
+	code.run_requested.connect(run)
+	code.left.connect(func() -> void: run_button.grab_focus())
+	code.delayed.connect(show_delay)
+	code.ended.connect(show_picks)
 	curve.turned.connect(explore)
 	curve.held.connect(board_view.drop_wire)
 	curve.refused.connect(board_view.say)
@@ -120,6 +135,8 @@ func start() -> void:
 		story.add_child(paragraph_label(paragraph))
 	if level.has_loop():
 		start_loop()
+	elif level.has_code():
+		start_code()
 	else:
 		start_board()
 	if campaign.is_skipped(index):
@@ -133,6 +150,17 @@ func start_loop() -> void:
 	loop.show()
 	run_button.text = RUN_LOOP
 	reset.warning_label.text = LOOP_RESET_WARNING
+
+
+func start_code() -> void:
+	board_view.hide()
+	code.open(campaign.code(index))
+	code.show()
+	run_button.text = RUN_CODE
+	reset.warning_label.text = CODE_RESET_WARNING
+	for case_index in level.visible_cases():
+		add_chances_card(case_index)
+	show_chances(0)
 
 
 func start_board() -> void:
@@ -158,6 +186,7 @@ func start_over() -> void:
 			close_inside()
 		say(campaign.save_problem())
 	else:
+		code.forget_changes()
 		level_requested.emit(index)
 
 
@@ -172,9 +201,16 @@ func keep_loop() -> void:
 	loop.say(campaign.save_problem())
 
 
+func keep_code() -> void:
+	var refusal := campaign.keep_code(index, code.editor.text)
+	code.say(refusal if refusal else campaign.save_problem())
+
+
 func say(text: String) -> void:
 	if level.has_loop():
 		loop.say(text)
+	elif level.has_code():
+		code.say(text)
 	else:
 		board_view.say(text)
 
@@ -248,6 +284,7 @@ func leave() -> void:
 
 
 func _exit_tree() -> void:
+	code.settle()
 	if training_panel.is_training():
 		campaign.end_training(index, training_panel.finish(), board_view.places())
 
@@ -316,6 +353,8 @@ func show_starting_dials(refusal: String) -> void:
 func run() -> void:
 	if level.has_loop():
 		run_loop()
+	elif level.has_code():
+		run_code()
 	elif level.has_training():
 		train_or_pause()
 	else:
@@ -401,6 +440,69 @@ func run_loop() -> void:
 	work.ensure_control_visible(message)
 
 
+func run_code() -> void:
+	if code.is_running():
+		return
+	code.note_change()
+	code.settle()
+	forget_picks()
+	reset.set_locked(true)
+	code.run(campaign.begin_picking(index, code.editor.text))
+
+
+func show_delay() -> void:
+	message.text = RUNNING_CODE
+	message.add_theme_color_override(&"font_color", Palette.TEXT)
+
+
+func show_picks() -> void:
+	reset.set_locked(false)
+	picking_report = campaign.end_picking(index, code.finish())
+	code.say(campaign.save_problem())
+	code.editor.mark_line(picking_report.line_index())
+	var case_to_show := picking_report.case_to_show()
+	if case_to_show >= level.visible_cases():
+		replace_extra_card(case_to_show)
+	for card: CaseCard in cases.get_children():
+		card.show_comparison("picks %s" % picking_report.tally_text(card.case_index))
+		card.show_verdict(verdict_on_picks(card.case_index))
+	show_chances(shown_case if case_to_show == PickingReport.NOWHERE else case_to_show)
+	show_message(picking_report.message(), picking_report.is_solved())
+	offer_next_level()
+	await get_tree().process_frame
+	work.ensure_control_visible(message)
+
+
+func verdict_on_picks(case_index: int) -> CaseCard.Verdict:
+	if picking_report.is_missed(case_index):
+		return CaseCard.Verdict.MISSED
+	return CaseCard.Verdict.PASSED if picking_report.has_tally(case_index) else CaseCard.Verdict.UNTESTED
+
+
+func forget_picks() -> void:
+	picking_report = null
+	forget_results()
+	for card: CaseCard in cases.get_children():
+		card.show_comparison(NO_PICKS)
+	show_chances(shown_case)
+
+
+func add_chances_card(case_index: int) -> CaseCard:
+	var chances := "chances %s\n%s" % [level.chances_place(case_index), level.chances_text(case_index)]
+	var card := CaseCard.create(case_index, chances, case_group)
+	card.pressed.connect(func() -> void: show_chances(case_index))
+	card.show_comparison(NO_PICKS)
+	cases.add_child(card)
+	return card
+
+
+func show_chances(case_index: int) -> void:
+	for card: CaseCard in cases.get_children():
+		card.set_pressed_no_signal(card.case_index == case_index)
+	shown_case = case_index
+	list_reader.read_chances(level, case_index, picking_report)
+
+
 func run_tests() -> void:
 	board_view.drop_wire()
 	var report := campaign.test(index, board_view.board, board_view.places())
@@ -433,7 +535,7 @@ func replace_extra_card(case_index: int) -> void:
 	if extra_card:
 		cases.remove_child(extra_card)
 		extra_card.queue_free()
-	extra_card = add_card(case_index)
+	extra_card = add_chances_card(case_index) if level.has_code() else add_card(case_index)
 
 
 func forget_results() -> void:

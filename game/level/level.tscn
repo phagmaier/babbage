@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
@@ -13,6 +13,8 @@
 [ext_resource type="Script" path="res://look/number_field.gd" id="11"]
 [ext_resource type="Script" path="res://training/mix_map_view.gd" id="12"]
 [ext_resource type="Script" path="res://board/list_reader.gd" id="13"]
+[ext_resource type="Script" path="res://code/code_panel.gd" id="14"]
+[ext_resource type="Script" path="res://code/code_editor.gd" id="15"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -295,6 +297,40 @@ autowrap_mode = 3
 accessibility_live = 1
 
 [node name="LoopHelp" type="Label" parent="Work/Content/Loop/Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+
+[node name="Code" type="VBoxContainer" parent="Work/Content"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 12
+script = ExtResource("14")
+
+[node name="CodeEditor" type="CodeEdit" parent="Work/Content/Code"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 220)
+layout_mode = 2
+size_flags_vertical = 3
+accessibility_name = "Your code"
+script = ExtResource("15")
+
+[node name="Footer" type="HBoxContainer" parent="Work/Content/Code"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="CodeStatus" type="Label" parent="Work/Content/Code/Footer"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.541176, 0.501961, 1)
+autowrap_mode = 3
+accessibility_live = 1
+
+[node name="CodeHelp" type="Label" parent="Work/Content/Code/Footer"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"MutedLabel"

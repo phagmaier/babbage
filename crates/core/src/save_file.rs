@@ -33,6 +33,13 @@ pub struct LevelProgress {
 pub enum Work {
     Wiring(Layout),
     Loop(StepOrder),
+    Code(WrittenCode),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WrittenCode {
+    code: String,
 }
 
 impl Default for Work {
@@ -45,14 +52,27 @@ impl Work {
     pub fn wiring(&self) -> Option<&Layout> {
         match self {
             Self::Wiring(layout) => Some(layout),
-            Self::Loop(_) => None,
+            Self::Loop(_) | Self::Code(_) => None,
         }
     }
 
     pub fn step_order(&self) -> Option<&StepOrder> {
         match self {
             Self::Loop(order) => Some(order),
-            Self::Wiring(_) => None,
+            Self::Wiring(_) | Self::Code(_) => None,
+        }
+    }
+
+    pub fn of_code(code: &str) -> Self {
+        Self::Code(WrittenCode {
+            code: code.to_owned(),
+        })
+    }
+
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::Code(written) => Some(&written.code),
+            Self::Wiring(_) | Self::Loop(_) => None,
         }
     }
 }
@@ -237,6 +257,12 @@ mod tests {
             board: order.clone(),
             solution: Some(order),
         };
+        let code = Work::of_code("def f():\n\treturn '''\"\"\" \\ é\u{202e}\r\n# end of save\n");
+        let written = LevelProgress {
+            best_error: None,
+            board: code.clone(),
+            solution: Some(code),
+        };
         let solved = LevelProgress {
             best_error: Some(1.25),
             board: layout.clone(),
@@ -246,6 +272,7 @@ mod tests {
         progress.levels.insert("1-01".to_owned(), solved.clone());
         progress.levels.insert("1-02".to_owned(), solved);
         progress.levels.insert("2-08".to_owned(), ordered);
+        progress.levels.insert("3-03".to_owned(), written);
 
         let text = progress.text().unwrap();
         assert_eq!(Progress::parse(text.as_bytes()), Some(progress));

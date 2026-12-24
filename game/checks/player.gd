@@ -43,12 +43,13 @@ func drag(from: Vector2, to: Vector2) -> void:
 	set_button(to, false)
 
 
-func press(key: Key, with_shift := false) -> void:
+func press(key: Key, with_shift := false, with_control := false) -> void:
 	for is_pressed: bool in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = key
 		event.physical_keycode = key
 		event.shift_pressed = with_shift
+		event.ctrl_pressed = with_control
 		event.pressed = is_pressed
 		window.push_input(event)
 

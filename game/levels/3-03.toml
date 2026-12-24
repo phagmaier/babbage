@@ -1,0 +1,25 @@
+title = "Roll the dice"
+story = [
+  "The Count table gives Babbage a chance for every letter, but a name needs one letter at a time. Always taking the likeliest won’t do. The likeliest first letter is a, and after a it’s the end mark, so every name would be just “a”.",
+  "So Babbage rolls. A roll is a random number from 0 up to 1, and every part of that stretch is hit equally often. Your code turns the roll into a letter, and each letter should come up as often as its chance says. This is called sampling.",
+  "It’s the first level you solve by writing code. pick is a function. It is given chances, the list of 27, and roll, a single number. return hands back its answer, which is a letter’s number: 0 for the end mark, 1 for a, and so on up to 26 for z.",
+  "The code that is already there shows how it’s written. The for line goes through the numbers 0 to 26 and calls each one letter in turn. chances[letter] is the chance of that letter. Whatever belongs to a for or an if is indented below it. So far, the code takes the first letter with a chance above 0.5 and never looks at the roll.",
+  "You can also keep values of your own. total = 0 makes one, and total = total + 1 raises it by 1.",
+  "The test makes 100 rolls for each list, spread evenly from 0 to 1, and counts the letters. Below this text you can read the chances letter by letter, and after a test, how often each one came up.",
+]
+goal = "Write pick so that every letter comes up as often as its chance says."
+hints = [
+  "Think of only three letters, with the chances 0.5, 0.3, and 0.2. Half of all rolls are below 0.5, so those can go to the first letter. Which rolls should go to the second?",
+  "Laid end to end, the chances fill the whole stretch from 0 to 1. With 0.5, 0.3, and 0.2, the first letter gets the rolls up to 0.5, the second those from 0.5 to 0.8, and the third the rest. So go through the letters and add up their chances. The first letter that brings the total above the roll is the one.",
+  "Write total = 0 above the for line. Inside the loop, first write total = total + chances[letter], then if roll < total: and below that return letter. In case 1, take a roll of 0.5. The end mark brings the total to 0.02 and i brings it to 0.03, so neither is above the roll. Then u brings it to 1, which is, so the letter is u, or 21.",
+]
+
+[picking]
+shown_after = ["q", ".", "a"]
+starter = """
+def pick(chances, roll):
+    for letter in range(len(chances)):
+        if chances[letter] > 0.5:
+            return letter
+    return 0
+"""

@@ -7,12 +7,15 @@ use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::names::SYMBOLS;
+use crate::picking::{PickingReport, Trial};
+use crate::player_code;
 use crate::save_file::{Opened, Progress, SaveFile, Work};
 use crate::training::{Settings, Target, Training};
 use crate::training_loop::{LoopRun, LoopStep, StepOrder};
 use crate::value::Value;
 
 const TRAINER: &str = "Trainer";
+const PICKER: &str = "Picker";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Position {
@@ -225,9 +228,19 @@ impl Campaign {
         (0..self.stages.len()).find_map(|index| self.passing_work(index)?.step_order()?.restore())
     }
 
+    pub fn picker(&self) -> Option<&str> {
+        (0..self.stages.len()).find_map(|index| {
+            self.level(index)?.picking.as_ref()?;
+            self.passing_work(index)?.code()
+        })
+    }
+
     pub fn toolbox_titles(&self) -> Vec<&'static str> {
         let parts = self.toolbox().into_iter().map(PartKind::title);
-        parts.chain(self.trainer().map(|_| TRAINER)).collect()
+        parts
+            .chain(self.trainer().map(|_| TRAINER))
+            .chain(self.picker().map(|_| PICKER))
+            .collect()
     }
 
     pub fn parts_for(&self, index: usize) -> Vec<PartKind> {
@@ -252,6 +265,13 @@ impl Campaign {
             .and_then(|stage| self.progress.levels.get(&stage.id))
             .and_then(|progress| progress.board.step_order()?.restore())
             .unwrap_or_default()
+    }
+
+    pub fn code(&self, index: usize) -> Option<&str> {
+        let starter = &self.level(index)?.picking.as_ref()?.starter;
+        let progress = self.progress.levels.get(&self.stages[index].id);
+        let written = progress.and_then(|progress| progress.board.code());
+        Some(written.unwrap_or(starter))
     }
 
     pub fn look_inside(
@@ -370,7 +390,7 @@ impl Campaign {
 
     pub fn test(&mut self, index: usize, board: &Board, places: &[Place]) -> Option<Report> {
         let level = self.level(index)?;
-        if level.training_loop.is_some() || level.contest.is_some() {
+        if !level.has_board() || level.contest.is_some() {
             return None;
         }
         let mut report = level.test(board);
@@ -396,6 +416,31 @@ impl Campaign {
             self.keep_loop(index, steps);
         }
         Some(run)
+    }
+
+    pub fn keep_code(&mut self, index: usize, code: &str) -> Result<(), String> {
+        player_code::check_length(code)
+            .map_err(|mistake| format!("Your last changes are not saved. {mistake}"))?;
+        let id = self.stages[index].id.clone();
+        self.progress.levels.entry(id).or_default().board = Work::of_code(code);
+        self.save();
+        Ok(())
+    }
+
+    pub fn begin_picking(&self, index: usize, code: &str) -> Option<Trial> {
+        Some(Trial::begin(self.level(index)?.picking.as_ref()?, code))
+    }
+
+    pub fn end_picking(&mut self, index: usize, trial: &Trial) -> PickingReport {
+        let mut report = trial.report();
+        if report.is_solved {
+            let work = Work::of_code(trial.code());
+            report.message += &self.accept_solution(index, work.clone());
+            let id = self.stages[index].id.clone();
+            self.progress.levels.entry(id).or_default().board = work;
+            self.save();
+        }
+        report
     }
 
     pub fn target(&self, index: usize) -> Option<Target> {
@@ -592,10 +637,9 @@ impl Campaign {
 
 fn fits(level: &Level, work: &Work) -> bool {
     match work {
-        Work::Wiring(layout) => {
-            level.training_loop.is_none() && layout.restore(level.empty_board()).is_some()
-        }
+        Work::Wiring(layout) => level.has_board() && layout.restore(level.empty_board()).is_some(),
         Work::Loop(order) => level.training_loop.is_some() && order.restore().is_some(),
+        Work::Code(_) => level.picking.is_some(),
     }
 }
 
@@ -1488,6 +1532,87 @@ mod tests {
             let notice = campaign.notice.clone().unwrap_or_default();
             assert!(notice.contains("no longer fits"), "{board}: {notice}");
             assert_eq!(campaign.loop_steps(LOOP), []);
+        }
+    }
+
+    const PICKING: usize = 0;
+    const RIGHT_PICKER: &str = "def pick(chances, roll):
+    for letter in range(27):
+        roll -= chances[letter]
+        if roll < 0:
+            return letter
+";
+
+    fn open_with_picking(folder: &TempDir) -> Campaign {
+        let files = [
+            ("3-03.toml", include_str!("../../../game/levels/3-03.toml")),
+            ("3-04.toml", LEVEL),
+        ];
+        Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    fn pick(campaign: &mut Campaign, code: &str) -> PickingReport {
+        let mut trial = campaign.begin_picking(PICKING, code).unwrap();
+        while !trial.is_over() {
+            trial.advance();
+        }
+        campaign.end_picking(PICKING, &trial)
+    }
+
+    #[test]
+    fn a_right_picker_joins_the_toolbox_and_code_survives_a_restart() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_with_picking(&folder);
+        let starter = campaign.code(PICKING).unwrap().to_owned();
+        assert!(starter.starts_with("def pick(chances, roll):\n"));
+        assert!(campaign.test(PICKING, &Board::default(), &[]).is_none());
+        assert!(!pick(&mut campaign, &starter).is_solved);
+        assert!(!campaign.is_open(PICKING + 1));
+
+        let report = pick(&mut campaign, RIGHT_PICKER);
+        let news = " Picker is now in your toolbox.";
+        assert!(report.message.ends_with(news), "{}", report.message);
+        assert!(
+            !pick(&mut campaign, RIGHT_PICKER)
+                .message
+                .contains("toolbox")
+        );
+        let unfinished = "def pick(\n\t“half” a \"\"\"thought\\";
+        campaign.keep_code(PICKING, unfinished).unwrap();
+        let too_long = campaign.keep_code(PICKING, &"#".repeat(20_001));
+        assert_eq!(
+            too_long.unwrap_err(),
+            "Your last changes are not saved. The code has 20,001 characters, and the most is \
+             20,000."
+        );
+
+        drop(campaign);
+        let mut campaign = open_with_picking(&folder);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(campaign.code(PICKING), Some(unfinished));
+        assert_eq!(campaign.picker(), Some(RIGHT_PICKER));
+        assert_eq!(campaign.toolbox_titles(), ["Picker"]);
+        assert!(campaign.is_open(PICKING + 1));
+
+        campaign.reset_level(PICKING);
+        assert_eq!(campaign.code(PICKING), Some(starter.as_str()));
+        assert_eq!(campaign.picker(), None);
+        assert!(!campaign.is_open(PICKING + 1));
+    }
+
+    #[test]
+    fn saved_work_of_another_kind_is_cleared_and_kept_aside() {
+        for (id, board) in [
+            ("3-03", "steps = [\"guess\"]"),
+            ("3-03", "parts = []\nwires = []"),
+            ("3-04", "code = \"\""),
+        ] {
+            let folder = TempDir::new().unwrap();
+            let save = format!("version = 1\n\n[levels.{id}.board]\n{board}\n# end of save\n");
+            fs::write(folder.path().join("progress.toml"), save).unwrap();
+            let campaign = open_with_picking(&folder);
+            let notice = campaign.notice.clone().unwrap_or_default();
+            assert!(notice.contains("no longer fits"), "{board}: {notice}");
         }
     }
 

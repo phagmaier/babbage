@@ -6,6 +6,7 @@ use babbage_core::layout::Place;
 use babbage_core::mix_map::{self, Mix};
 use babbage_core::names::symbol_label;
 use babbage_core::number_text::{number_text, told_apart, typed_number};
+use babbage_core::picking;
 use babbage_core::training;
 use babbage_core::training_loop::{self, LoopStep, StepResult};
 use babbage_core::value::{Shape, Value};
@@ -245,6 +246,33 @@ impl Campaign {
     }
 
     #[func]
+    fn code(&self, index: u32) -> GString {
+        let code = self.contents.code(index as usize);
+        code.unwrap_or_default().into()
+    }
+
+    #[func]
+    fn keep_code(&mut self, index: u32, code: GString) -> GString {
+        refusal_of(self.contents.keep_code(index as usize, &code.to_string()))
+    }
+
+    #[func]
+    fn begin_picking(&self, index: u32, code: GString) -> Option<Gd<PickingTrial>> {
+        let trial = self
+            .contents
+            .begin_picking(index as usize, &code.to_string())?;
+        Some(Gd::from_object(PickingTrial { contents: trial }))
+    }
+
+    #[func]
+    fn end_picking(&mut self, index: u32, trial: Gd<PickingTrial>) -> Gd<PickingReport> {
+        let trial = &trial.bind().contents;
+        Gd::from_object(PickingReport {
+            contents: self.contents.end_picking(index as usize, trial),
+        })
+    }
+
+    #[func]
     fn target_error(&self, index: u32) -> f64 {
         let target = self.contents.target(index as usize);
         target.map_or(0.0, |target| target.error)
@@ -385,6 +413,44 @@ impl Level {
     fn loop_rounds(&self) -> u32 {
         let lesson = self.contents.training_loop.as_ref();
         lesson.map_or(0, |lesson| lesson.rounds() as u32)
+    }
+
+    #[func]
+    fn has_code(&self) -> bool {
+        self.contents.picking.is_some()
+    }
+
+    #[func]
+    fn chances_place(&self, case: u32) -> GString {
+        let lesson = self.contents.picking.as_ref();
+        lesson
+            .map_or_else(String::new, |lesson| lesson.place(case as usize))
+            .as_str()
+            .into()
+    }
+
+    #[func]
+    fn chances_text(&self, case: u32) -> GString {
+        let chances = self.chances(case);
+        chances.map_or_else(GString::new, |chances| chances.text().as_str().into())
+    }
+
+    #[func]
+    fn chances_by_symbol(&self, case: u32) -> PackedStringArray {
+        texts(self.chances(case).iter().flat_map(Value::by_symbol))
+    }
+
+    #[func]
+    fn chance_shares(&self, case: u32) -> PackedFloat64Array {
+        let chances = self.chances(case);
+        chances.map_or_else(PackedFloat64Array::new, |chances| {
+            chances.shares_of_largest().into()
+        })
+    }
+
+    fn chances(&self, case: u32) -> Option<Value> {
+        let lesson = self.contents.picking.as_ref()?;
+        Some(lesson.chances(case as usize))
     }
 
     #[func]
@@ -739,6 +805,83 @@ impl Training {
         let mut board = board.bind_mut();
         self.contents.keep_dials(&mut board.wiring);
         board.settle();
+    }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct PickingTrial {
+    contents: picking::Trial,
+}
+
+#[godot_api]
+impl PickingTrial {
+    #[func]
+    fn advance(&mut self) {
+        self.contents.advance();
+    }
+
+    #[func]
+    fn is_over(&self) -> bool {
+        self.contents.is_over()
+    }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct PickingReport {
+    contents: picking::PickingReport,
+}
+
+#[godot_api]
+impl PickingReport {
+    #[constant]
+    const NOWHERE: i64 = -1;
+
+    #[func]
+    fn message(&self) -> GString {
+        self.contents.message.as_str().into()
+    }
+
+    #[func]
+    fn is_solved(&self) -> bool {
+        self.contents.is_solved
+    }
+
+    #[func]
+    fn line_index(&self) -> i64 {
+        let line = self.contents.line;
+        line.map_or(Self::NOWHERE, |line| line as i64 - 1)
+    }
+
+    #[func]
+    fn case_to_show(&self) -> i64 {
+        let case = self.contents.case_to_show;
+        case.map_or(Self::NOWHERE, |case| case as i64)
+    }
+
+    #[func]
+    fn is_missed(&self, case: u32) -> bool {
+        self.contents.missed.contains(&(case as usize))
+    }
+
+    #[func]
+    fn has_tally(&self, case: u32) -> bool {
+        self.contents.tallies.len() > case as usize
+    }
+
+    #[func]
+    fn tally(&self, case: u32) -> PackedFloat64Array {
+        self.contents.tallies[case as usize].numbers().into()
+    }
+
+    #[func]
+    fn tally_text(&self, case: u32) -> GString {
+        let tally = self.contents.tallies.get(case as usize);
+        tally
+            .map_or_else(|| NO_VALUE.to_owned(), Value::text)
+            .as_str()
+            .into()
     }
 }
 

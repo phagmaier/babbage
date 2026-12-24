@@ -14,6 +14,15 @@ const TRAINING := 2
 const LOOP_BEFORE_BEND := 0
 const BEND := 1
 const U := 21
+const RIGHT_PICKER: Array[String] = [
+	"def pick(chances, roll):",
+	"    total = 0",
+	"    for letter in range(27):",
+	"        total += chances[letter]",
+	"        if roll < total:",
+	"            return letter",
+]
+const LONGEST_FRAME_IN_MILLISECONDS := 250
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 const PARTS_BEFORE_CHAPTER_3 := (
 	'"dial", "multiply", "add", "error", "average_error", "several_dials", "total", "dot", "neuron",'
@@ -2116,6 +2125,188 @@ func check_count_table() -> void:
 	player.click(player.center(level.close_button))
 
 
+func check_code_by_mouse() -> void:
+	await start_game(write_levels(levels_with_code()), new_save_path())
+	await choose_level(0)
+	var editor := level.code.editor
+	expect("the code level opens", level.title.text, "3.3 Roll the dice")
+	expect("there is no board to wire", board.is_visible_in_tree(), false)
+	expect("there is code to start from", editor.get_line(0), RIGHT_PICKER[0])
+	expect("a case shows its chances", card(0).text, "Case 1\nchances after “q”\nmost u 0.97\npicks –")
+	expect("the chances are read letter by letter", [places_read().size(), places_read()[U]], [27, "u 0.97"])
+	await picture("code-start")
+	await run_code()
+	expect("the first code never looks at the roll", level.message.text.ends_with(
+		"The roll made no difference."), true)
+	expect("the heading of the counts fits", [level.list_reader.heading.text, text_box(level.list_reader.heading).size.x
+		< level.list_reader.size.x], ["Chance and picks after the end mark", true])
+	expect("the clearest miss is shown", [card(1).button_pressed, places_read()[0]], [true, "end 0, 100×"])
+	expect("every case says how it went", level.cases.get_children().map(
+		func(shown: CaseCard) -> CaseCard.Verdict: return shown.verdict
+	), [CaseCard.Verdict.MISSED, CaseCard.Verdict.MISSED, CaseCard.Verdict.MISSED])
+	await picture("code-ignores-the-roll")
+
+	await write_code(["def pick(chances, roll):", "    if roll < 0.5", "        return 0", "    return 1"])
+	expect("changing the code clears the last test", [level.message.text, card(1).text.ends_with("picks –"),
+		places_read()[0]], ["", true, "end 0"])
+	await run_code()
+	expect("a mistake names its line", level.message.text.begins_with("Line 2: There should be a “:”"), true)
+	expect("a mistake marks its line", marked_lines(), [1])
+	expect("the current line doesn't hide the mark", editor.highlight_current_line, false)
+	expect("the caret goes to the mistake", editor.get_caret_line(), 1)
+	await picture("code-mistake")
+	player.click(player.center(editor))
+	player.type("x")
+	await process_frame
+	expect("typing takes the mark away", [marked_lines(), editor.highlight_current_line], [[], true])
+	await write_code(["def pick(chances, roll):", "    while True:", "        roll = 0"])
+	await run_code()
+	expect("endless code is stopped", level.message.text.contains("so the code was stopped"), true)
+	expect("endless code marks its loop", marked_lines(), [1])
+	expect("the case it stopped in is marked", [card(0).verdict, card(1).verdict],
+		[CaseCard.Verdict.MISSED, CaseCard.Verdict.UNTESTED])
+
+	await write_code(["def pick(chances, roll):", "    return chances[0]"])
+	await run_code()
+	expect("a chance is not a letter", level.message.text.contains("That is a letter’s chance"), true)
+	expect("nothing is solved yet", main.campaign.is_solved(0), false)
+	await write_code(RIGHT_PICKER)
+	await run_code()
+	expect("a right picker solves it", main.campaign.is_solved(0), true)
+	expect("the Picker joins the toolbox", level.message.text.ends_with("Picker is now in your toolbox."), true)
+	player.click(player.center(card(0)))
+	expect("a case can be chosen after the test", places_read()[U], "u 0.97, 97×")
+	expect("no count is cut off", places_cut_off(), [])
+	await picture("code-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("code fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no count is cut off in the smallest window", places_cut_off(), [])
+	await picture("code-smallest")
+	expect("a solved picker opens the next level", level.next_button.visible, true)
+
+
+func check_code_restart() -> void:
+	await write_code(["def pick("])
+	level.leave()
+	await process_frame
+	await restart()
+	expect("the Picker is on the map", main.map.toolbox.text, "Your toolbox: Picker")
+	await choose_level(0)
+	expect("unfinished code survives a restart", level.code.editor.text, "def pick(")
+	write_code(["def pick(a, b):"])
+	main.free()
+	main = null
+	await start_game(scratch.get_current_dir().path_join("levels-0"),
+		scratch.get_current_dir().path_join("save-0/progress.toml"))
+	expect("closing the game keeps the last change", main.campaign.code(0), "def pick(a, b):")
+	await choose_level(0)
+	write_code(["never saved"])
+	level.reset.confirmed.emit()
+	await enter_level()
+	expect("resetting brings the first code back", [level.code.editor.text.get_slice("\n", 0),
+		main.campaign.code(0) == level.code.editor.text], [RIGHT_PICKER[0], true])
+	expect("resetting takes the Picker back", main.campaign.toolbox_titles().size(), 0)
+
+
+func check_code_by_keyboard() -> void:
+	await start_game(write_levels(levels_with_code()), new_save_path())
+	await choose_level(0)
+	var code := level.code
+	var editor := code.editor
+	var first_code := editor.text
+	reach(editor)
+	expect("help says how to pass the code", code.help.text, CodePanel.HELP_PASSING)
+	reach(level.run_button)
+	expect("Tab passes the code without changing it", editor.text, first_code)
+	reach(card(0))
+	player.press(KEY_TAB, true)
+	expect("Shift and Tab go back to the code", editor.has_focus(true), true)
+	player.press(KEY_TAB, true)
+	expect("Shift and Tab leave the code again", [editor.has_focus(), editor.text], [false, first_code])
+
+	reach(editor)
+	player.press(KEY_A, false, true)
+	player.press(KEY_DELETE)
+	for index in RIGHT_PICKER.size():
+		if index == 3:
+			player.press(KEY_BACKSPACE)
+			player.press(KEY_TAB)
+		player.type(RIGHT_PICKER[index].strip_edges())
+		if index < RIGHT_PICKER.size() - 1:
+			player.press(KEY_ENTER)
+	expect("the code indents itself, and Tab indents too", editor.text, "\n".join(RIGHT_PICKER))
+	expect("help says how to leave the code", code.help.text, CodePanel.HELP_TYPING)
+	expect("typing isn't saved at every key", main.campaign.code(0), first_code)
+	await create_timer(CodePanel.SECONDS_BEFORE_SAVING + 0.2).timeout
+	expect("a pause saves the code", main.campaign.code(0), editor.text)
+	player.press(KEY_ENTER, false, true)
+	await wait_for_picks()
+	expect("Ctrl and Enter run the code", main.campaign.is_solved(0), true)
+	expect("running keeps the code as it was", [editor.text, editor.has_focus(true)],
+		["\n".join(RIGHT_PICKER), true])
+	player.type(" ")
+	player.press(KEY_ESCAPE)
+	expect("Escape leaves the code", level.run_button.has_focus(true), true)
+	expect("leaving the code saves it", main.campaign.code(0), "\n".join(RIGHT_PICKER) + " ")
+	player.press(KEY_ENTER)
+	await wait_for_picks()
+	expect("Enter runs it from the button", level.message.text.begins_with("All 27 cases pass"), true)
+
+
+func check_slow_code() -> void:
+	var code := level.code
+	var slow: Array[String] = RIGHT_PICKER.duplicate()
+	slow.insert(1, "    for round in range(90000):")
+	slow.insert(2, "        pass")
+	await write_code(slow)
+	player.click(player.center(level.run_button))
+	await create_timer(CodePanel.SECONDS_BEFORE_DELAYED + 0.1).timeout
+	expect("slow code runs on while the game does too", [code.is_running(), level.message.text],
+		[true, LevelView.RUNNING_CODE])
+	expect("the level can't be reset meanwhile", level.reset.ask_button.disabled, true)
+	player.click(player.center(code.editor))
+	player.type("x")
+	player.press(KEY_Z, false, true)
+	player.press(KEY_ENTER, false, true)
+	expect("the code can't be changed meanwhile", code.editor.text, "\n".join(slow))
+	var longest := 0
+	while code.is_running():
+		var started := Time.get_ticks_msec()
+		await process_frame
+		longest = maxi(longest, Time.get_ticks_msec() - started)
+	expect("no frame waits long for slow code (%d ms)" % longest, longest < LONGEST_FRAME_IN_MILLISECONDS, true)
+	expect("slow code is stopped in the end", level.message.text.begins_with(
+		"Your code was stopped after 50,000,000 steps in all"), true)
+	expect("the code can be changed again", [code.editor.editable, level.reset.ask_button.disabled], [true, false])
+	expect("the last right picker stays", main.campaign.is_solved(0), true)
+
+
+func write_code(lines: Array[String]) -> void:
+	var editor := level.code.editor
+	editor.select_all()
+	editor.insert_text_at_caret("\n".join(lines))
+	await process_frame
+
+
+func run_code() -> void:
+	player.click(player.center(level.run_button))
+	await wait_for_picks()
+
+
+func wait_for_picks() -> void:
+	while level.code.is_running():
+		await process_frame
+	await process_frame
+	await process_frame
+
+
+func marked_lines() -> Array:
+	var editor := level.code.editor
+	return range(editor.get_line_count()).filter(
+		func(line: int) -> bool: return editor.get_line_background_color(line) == CodeEditor.MISTAKE_COLOR
+	)
+
+
 func places_read() -> Array:
 	return Array(level.list_reader.shown_places())
 
@@ -2235,6 +2426,13 @@ func levels_with_counts() -> Dictionary[String, String]:
 		'parts = ["tally", "divide", "letter_input", %s]' % PARTS_BEFORE_CHAPTER_3
 	)
 	return {"3-02.toml": text, "3-03.toml": text}
+
+
+func levels_with_code() -> Dictionary[String, String]:
+	return {
+		"3-03.toml": FileAccess.get_file_as_string("res://levels/3-03.toml"),
+		"3-04.toml": FileAccess.get_file_as_string(LEVEL),
+	}
 
 
 func levels_with_loop() -> Dictionary[String, String]:
