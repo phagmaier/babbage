@@ -13,7 +13,10 @@ const LOOP := 1
 const TRAINING := 2
 const LOOP_BEFORE_BEND := 0
 const BEND := 1
+const LETTER_MODEL := 1
+const Q := 17
 const U := 21
+const X := 24
 const RIGHT_PICKER: Array[String] = [
 	"def pick(chances, roll):",
 	"    total = 0",
@@ -2352,6 +2355,220 @@ func check_reusing_letter_error() -> void:
 	player.click(player.center(level.close_button))
 
 
+func check_learning_to_count() -> void:
+	await open_letter_training()
+	var panel := level.training_panel
+	expect("the score to reach is the count table's", [level.title.text, level.average_error.text,
+		level.error_goal.text], ["3.9 It learned to count", "Average error –",
+		"The count table’s is 2.3939, the best possible"])
+	expect("no letter has a gap before there is a machine", gaps_shown()[0], "end –")
+	player.click(player.center(level.run_button))
+	expect("an unwired machine is not trained", level.message.text, "Nothing is reaching “chances” yet.")
+	var table := add_titled("Count table")
+	drag_wire(input_view(0), table.input_ports[0])
+	drag_wire(table, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("looking the counts up is refused with a reason", [
+		level.message.text.begins_with("Your machine looks the counts up"), board.is_locked
+	], [true, false])
+	player.click(player.center(table.remove_button))
+	var parts := wire_letter_model()
+	expect("the parts fit side by side", overlapping_parts(), 0)
+	expect("no text overlaps on the letter model", crowded_views(), [])
+	expect("at first every symbol gets the same chance", [level.average_error.text, gaps_shown()[Q]],
+		["Average error 3.2958", "q 0.93"])
+	await picture("counting-untrained")
+
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("a small step size crawls", [level.message.text.begins_with(
+		"In 1000 rounds the average error went from 3.2958 to 2.6363. The count table’s is 2.3939."),
+		level.message.text.ends_with("with more rounds or a bigger step size.")], [true, true])
+	type_into(panel.step_size, "50")
+	var error_before := shown_error()
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("a step size that is too big runs away", level.message.text.begins_with("The error ran away to "), true)
+	expect("the best dials so far are back on the board", shown_error() <= error_before, true)
+	await picture("counting-ran-away")
+
+	type_into(panel.step_size, "5")
+	type_into(panel.rounds, "20000")
+	var picture_before: PackedByteArray = parts[1].picture.shades
+	player.click(player.center(level.run_button))
+	var errors: Array[float] = []
+	var frames := 0
+	while panel.is_training():
+		errors.append(shown_error())
+		if frames == 3:
+			await picture("counting")
+		frames += 1
+		await process_frame
+	expect("training spans many frames", frames > 20, true)
+	var falling := errors.duplicate()
+	falling.sort()
+	falling.reverse()
+	expect("the error is seen falling", [errors == falling, errors[0] > errors[-1]], [true, true])
+	expect("the picture of the dials changes", parts[1].picture.shades == picture_before, false)
+	expect("the chances match the counts", [main.campaign.is_solved(LETTER_MODEL), level.message.text.contains(
+		"Every chance is now within 0.01 of your count table."), level.message.text.ends_with(
+		"Letter model is now in your toolbox.")], [true, true, true])
+	expect("the error ends close to the count table's", level.average_error.text, "Average error 2.3948")
+	expect("the plot covers the whole run", [panel.plot.errors[-1].x, panel.plot.rounds], [20000.0, 20000])
+	await picture("counting-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the level fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no place is cut off", places_cut_off(), [])
+	expect("no gap is cut off", texts_cut_off(level.gaps.letters), [])
+	expect("the level text keeps its room", level.brief.size.y > 200, true)
+	for shown: Control in [panel.step_size, panel.rounds, panel.progress, level.list_reader]:
+		expect("the settings and the list fit beside the board",
+			main.get_global_rect().encloses(shown.get_global_rect()), true)
+	expect("the plot has room", panel.plot.size.y >= 160.0 and panel.plot.size.x >= 200.0, true)
+	await picture("counting-smallest")
+	level.work.scroll_vertical = 10000
+	await picture("counting-smallest-below")
+	await resize_window(DESKTOP_WINDOW)
+	await picture("counting-desktop")
+
+
+func check_comparing_letters() -> void:
+	await resize_window(ROOMY_WINDOW)
+	var letters := level.gaps.letters
+	expect("the first case is the chosen letter", letters.selected_place(), Q)
+	expect("learned and counted chances are side by side", [level.list_reader.heading.text, places_read()[U]],
+		["Learned, counted after “q”", "u 0.96, 0.97"])
+	reach(letters)
+	player.type("a")
+	expect("typing a letter chooses it", input_view(0).value_labels[0].text, "a (1)")
+	player.press(KEY_LEFT)
+	await process_frame
+	expect("the end mark can be chosen by keyboard", [letters.selected_place(), input_view(0).value_labels[0].text,
+		level.list_reader.heading.text], [0, "end (0)", "Learned, counted after the end mark"])
+	expect("the heading fits", text_box(level.list_reader.heading).size.x < level.list_reader.size.x, true)
+	expect("a pair is never cut off", places_cut_off(), [])
+	player.press(KEY_RIGHT)
+	expect("the next letter follows", input_view(0).value_labels[0].text, "a (1)")
+	player.click(board.parts.get_child(1).global_position + Vector2(60, 12))
+	expect("the scores can still be read", level.list_reader.heading.text, "Place by place: Letter layer")
+	var x_box := letters.get_item_rect(X)
+	player.click(letters.global_position + x_box.get_center())
+	expect("choosing a letter goes back to comparing", [level.list_reader.heading.text, input_view(0).value_labels[0].text],
+		["Learned, counted after “x”", "x (24)"])
+
+
+func check_learning_lock() -> void:
+	await open_letter_training()
+	var parts := wire_letter_model()
+	var panel := level.training_panel
+	type_into(panel.step_size, "5")
+	type_into(panel.rounds, "100000")
+	expect("100,000 rounds can be read in full", panel.rounds.get_theme_font(&"font").get_string_size(
+		panel.rounds.text, HORIZONTAL_ALIGNMENT_LEFT, -1, panel.rounds.get_theme_font_size(&"font_size")
+	).x < panel.rounds.size.x - 10, true)
+	player.click(player.center(level.run_button))
+	await wait_for_round(50)
+	player.click(player.center(level.run_button))
+	var paused_at := panel.training.rounds_done()
+	var locked := [dials_of(parts[1]), parts[1].position, wires_into(parts[2])]
+	for frame in 5:
+		await process_frame
+	expect("a paused training stands still", [panel.is_paused(), panel.training.rounds_done()], [true, paused_at])
+	player.click(player.center(parts[1].remove_button))
+	player.click(player.center(parts[2].input_ports[0]))
+	player.click(player.center(level.reset.ask_button))
+	for field: NumberField in [panel.step_size, panel.rounds]:
+		player.click(player.center(field))
+		player.type("7")
+	expect("nothing can be changed", [[dials_of(parts[1]), parts[1].position, wires_into(parts[2])] == locked,
+		board.parts.get_child_count(), level.reset.choices.is_visible_in_tree(), panel.step_size.text, panel.rounds.text],
+		[true, 3, false, "5", "100000"])
+	var letters := level.gaps.letters
+	player.click(letters.global_position + letters.get_item_rect(1).get_center())
+	expect("another letter can still be looked at", input_view(0).value_labels[0].text, "a (1)")
+	player.click(player.center(level.run_button))
+	await wait_for_round(paused_at + 5)
+	player.click(player.center(level.stop_button))
+	expect("Stop ends training and says how far it got", [
+		panel.is_training(), level.message.text.begins_with("In "), level.stop_button.visible, board.is_locked
+	], [false, true, false, false])
+
+
+func check_learning_restart() -> void:
+	var before := dials_of(board.parts.get_child(1))
+	player.click(player.center(level.run_button))
+	await wait_for_round(200)
+	level.training_panel.seconds_since_save = TrainingPanel.SECONDS_BETWEEN_SAVES
+	await process_frame
+	expect("training saves its dials while it runs", [
+		level.training_panel.is_training(), saved_letter_dials() == before
+	], [true, false])
+	var last_shown := []
+	var layer: LetterLayerView = board.parts.get_child(1)
+	board.tree_exiting.connect(func() -> void: last_shown.append_array(dials_of(layer)))
+	await restart()
+	expect("closing the game in the middle keeps all 756 dials", [last_shown.size(), saved_letter_dials() == last_shown],
+		[756, true])
+	await choose_level(LETTER_MODEL)
+	expect("the trained dials are on the board", dials_of(board.parts.get_child(1)) == last_shown, true)
+	Engine.time_scale = 4.0
+	type_into(level.training_panel.step_size, "10")
+	type_into(level.training_panel.rounds, "10000")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("training goes on from there", main.campaign.is_solved(LETTER_MODEL), true)
+	await restart()
+	expect("the letter model survives a restart", main.campaign.toolbox_titles().has("Letter model"), true)
+
+
+func open_letter_training() -> void:
+	Engine.time_scale = 1.0
+	await start_game(write_levels({
+		"2-08.toml": FileAccess.get_file_as_string("res://levels/2-08.toml"),
+		"3-09.toml": FileAccess.get_file_as_string("res://levels/3-09.toml").replace(
+			'parts = ["letter_layer"]',
+			'parts = ["letter_layer", "divide", "letter_input", "count_table", "surprise", "entropy_meter",'
+			+ ' "softmax", "letter_error", "subtract", "letter_error_backward", %s]' % PARTS_BEFORE_CHAPTER_3
+		),
+	}), new_save_path())
+	main.campaign.run_loop(0, PackedStringArray(["guess", "blame", "turn", "clear"]))
+	main.map.refresh()
+	await choose_level(LETTER_MODEL)
+	Engine.time_scale = 4.0
+
+
+func wire_letter_model() -> Array[PartView]:
+	var parts: Array[PartView] = []
+	var source := input_view(0)
+	for title: String in ["Letter input", "Letter layer", "Softmax"]:
+		var part := add_titled(title)
+		drag_wire(source, part.input_ports[0])
+		parts.append(part)
+		source = part
+	drag_wire(source, output_view(0).input_ports[0])
+	return parts
+
+
+func dials_of(part: PartView) -> Array:
+	return range(board.board.dial_count(part.node_id)).map(
+		func(dial: int) -> float: return board.board.setting_of(part.node_id, dial)
+	)
+
+
+func saved_letter_dials() -> Array:
+	var saved := main.campaign.board(LETTER_MODEL)
+	var layer := saved.part_nodes()[1]
+	return range(saved.dial_count(layer)).map(func(dial: int) -> float: return saved.setting_of(layer, dial))
+
+
+func shown_error() -> float:
+	return level.average_error.text.get_slice(" ", 2).to_float()
+
+
+func gaps_shown() -> Array:
+	return Array(level.gaps.letters.shown_texts())
+
+
 func unusable_numbers(shown: BoardView) -> Array:
 	var texts := []
 	for view: NodeView in shown.views.values():
@@ -2547,12 +2764,17 @@ func places_read() -> Array:
 
 func places_cut_off() -> Array:
 	var places := level.list_reader.places
+	var cut_off := texts_cut_off(places)
+	if not main.get_global_rect().encloses(places.get_global_rect()):
+		cut_off.append("the whole list")
+	return cut_off
+
+
+func texts_cut_off(places: SymbolList) -> Array:
 	var room := Rect2(Vector2.ZERO, places.size)
 	var font := places.get_theme_font(&"font")
 	var font_size := places.get_theme_font_size(&"font_size")
 	var cut_off := []
-	if not main.get_global_rect().encloses(places.get_global_rect()):
-		cut_off.append("the whole list")
 	for place in places.item_count:
 		var shown := places.get_item_rect(place, false)
 		var text := places.get_item_text(place)

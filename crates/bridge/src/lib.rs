@@ -4,10 +4,10 @@ use std::rc::Rc;
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
 use babbage_core::mix_map::{self, Mix};
-use babbage_core::names::symbol_label;
-use babbage_core::number_text::{number_text, told_apart, typed_number};
+use babbage_core::names::{SYMBOLS, symbol_label, symbol_name};
+use babbage_core::number_text::{number_text, typed_number};
 use babbage_core::picking;
-use babbage_core::training;
+use babbage_core::training::{self, letters};
 use babbage_core::training_loop::{self, LoopStep, StepResult};
 use babbage_core::value::{Shape, Value};
 use babbage_core::{campaign, level};
@@ -280,17 +280,9 @@ impl Campaign {
 
     #[func]
     fn score_against_target(&self, index: u32, board: Gd<Board>) -> PackedStringArray {
-        let stage = &self.contents.stages[index as usize];
-        let (Ok(level), Some(target)) = (&stage.level, self.contents.target(index as usize)) else {
-            return PackedStringArray::new();
-        };
-        let error = level.average_error(&board.bind().wiring);
-        let [score, to_beat] = told_apart(error.unwrap_or(f64::INFINITY), target.error);
-        let score = error.map_or(NO_VALUE, |_| score.as_str());
-        texts([
-            format!("Average error {score}"),
-            format!("Get it below {to_beat}, {}", target.name),
-        ])
+        let wiring = &board.bind().wiring;
+        let score = self.contents.score_against_target(index as usize, wiring);
+        texts(score.into_iter().flatten())
     }
 
     #[func]
@@ -596,6 +588,52 @@ impl Level {
     }
 
     #[func]
+    fn is_matched_with_counts(&self) -> bool {
+        self.contents.is_matched_with_counts()
+    }
+
+    #[func]
+    fn error_of_equal_chances() -> f64 {
+        letters::error_of_equal_chances()
+    }
+
+    #[func]
+    fn likeness(&self, board: Gd<Board>) -> Option<Gd<Likeness>> {
+        let likeness = self.contents.likeness(&board.bind().wiring)?;
+        Some(Gd::from_object(Likeness { contents: likeness }))
+    }
+
+    #[func]
+    fn learned_and_counted(&self, board: Gd<Board>, case: u32) -> PackedStringArray {
+        let wiring = &board.bind().wiring;
+        let pairs = self.contents.learned_and_counted(wiring, case as usize);
+        texts(pairs.into_iter().flatten())
+    }
+
+    #[func]
+    fn letter_label(letter: u32) -> GString {
+        symbol_label(letter as usize).as_str().into()
+    }
+
+    #[func]
+    fn letter_name_in(&self, case: u32) -> GString {
+        let letter = self.contents.letter_in_case(case as usize);
+        letter.map_or_else(GString::new, |letter| symbol_name(letter).as_str().into())
+    }
+
+    #[func]
+    fn letter_in(&self, case: u32) -> i64 {
+        let letter = self.contents.letter_in_case(case as usize);
+        letter.map_or(Report::NO_CASE, |letter| letter as i64)
+    }
+
+    #[func]
+    fn case_with_letter(&self, letter: u32) -> i64 {
+        let case = self.contents.case_with_letter(letter as usize);
+        case.map_or(Report::NO_CASE, |case| case as i64)
+    }
+
+    #[func]
     fn has_curve(&self) -> bool {
         self.contents.spot(0).is_some()
     }
@@ -645,6 +683,25 @@ impl Level {
             .contents
             .values_at(&board.wiring, case as usize, setting);
         board.settle();
+    }
+}
+
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+struct Likeness {
+    contents: letters::Likeness,
+}
+
+#[godot_api]
+impl Likeness {
+    #[func]
+    fn text_after(&self, letter: u32) -> GString {
+        self.contents.text_after(letter as usize).as_str().into()
+    }
+
+    #[func]
+    fn is_close_after(&self, letter: u32) -> bool {
+        self.contents.is_close_after(letter as usize)
     }
 }
 
@@ -1052,8 +1109,20 @@ impl Board {
     fn neurons_side_by_side(&self, part: u32) -> u32 {
         match self.kind(part) {
             Some(PartKind::Layer) => board::LAYER_NEURONS as u32,
+            Some(PartKind::LetterLayer) => SYMBOLS as u32,
             _ => 0,
         }
+    }
+
+    #[func]
+    fn has_dial_picture(&self, part: u32) -> bool {
+        self.kind(part) == Some(PartKind::LetterLayer)
+    }
+
+    #[func]
+    fn dial_shades(&self, part: u32) -> PackedByteArray {
+        let settings = self.wiring.dial_settings(NodeId(part));
+        board::shades(settings).into()
     }
 
     #[func]

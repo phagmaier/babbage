@@ -48,12 +48,26 @@ pub struct LetterModel {
     output: Layer,
 }
 
-struct Signals {
+#[derive(Clone)]
+pub struct Signals {
     hidden: Vec<f64>,
     chances: [f64; SYMBOLS],
 }
 
 impl LetterModel {
+    pub fn with_one_layer(dials: &[f64]) -> Self {
+        let (weights, biases) = dials.split_at(dials.len() - SYMBOLS);
+        Self {
+            context_length: weights.len() / (SYMBOLS * SYMBOLS),
+            hidden: None,
+            output: Layer {
+                outputs: SYMBOLS,
+                weights: weights.to_vec(),
+                biases: biases.to_vec(),
+            },
+        }
+    }
+
     pub fn without_hidden_layer(context_length: usize, spread: f64, random: &mut Random) -> Self {
         Self {
             context_length,
@@ -123,52 +137,81 @@ impl LetterModel {
         name
     }
 
+    pub fn guess_every(&self, examples: &[ContextCounts]) -> Vec<Signals> {
+        let mut guesses = vec![self.quiet_signals(); examples.len()];
+        for (example, signals) in examples.iter().zip(&mut guesses) {
+            self.guess(&example.context, signals);
+        }
+        guesses
+    }
+
+    pub fn blame_from(&self, examples: &[ContextCounts], guesses: &[Signals]) -> Self {
+        let letters = letter_count(examples);
+        let mut blame = self.without_blame();
+        for (example, signals) in examples.iter().zip(guesses) {
+            self.add_blame(example, signals, letters, &mut blame);
+        }
+        blame
+    }
+
     fn error_and_blame(&self, examples: &[ContextCounts]) -> (f64, Self) {
         let letters = letter_count(examples);
         let mut signals = self.quiet_signals();
-        let mut hidden_blame = vec![0.0; signals.hidden.len()];
-        let mut blame = self.clone();
-        blame.dials_mut().for_each(|dial| *dial = 0.0);
+        let mut blame = self.without_blame();
         let mut surprise = 0.0;
-
         for example in examples {
             self.guess(&example.context, &mut signals);
             surprise += total_surprise(&example.next, &signals.chances);
-
-            let seen: f64 = example.next.iter().sum();
-            let mut score_blame = [0.0; SYMBOLS];
-            for ((blame, chance), count) in score_blame
-                .iter_mut()
-                .zip(signals.chances)
-                .zip(example.next)
-            {
-                *blame = (seen * chance - count) / letters;
-            }
-            add_scaled(&mut blame.output.biases, &score_blame, 1.0);
-
-            let Some(blame_hidden_layer) = &mut blame.hidden else {
-                for input in lit_inputs(&example.context) {
-                    add_scaled(blame.output.weights_from_mut(input), &score_blame, 1.0);
-                }
-                continue;
-            };
-            for (neuron, &value) in signals.hidden.iter().enumerate() {
-                hidden_blame[neuron] = 0.0;
-                if value > 0.0 {
-                    add_scaled(blame.output.weights_from_mut(neuron), &score_blame, value);
-                    hidden_blame[neuron] = dot(self.output.weights_from(neuron), &score_blame);
-                }
-            }
-            add_scaled(&mut blame_hidden_layer.biases, &hidden_blame, 1.0);
-            for input in lit_inputs(&example.context) {
-                add_scaled(
-                    blame_hidden_layer.weights_from_mut(input),
-                    &hidden_blame,
-                    1.0,
-                );
-            }
+            self.add_blame(example, &signals, letters, &mut blame);
         }
         (surprise / letters, blame)
+    }
+
+    fn without_blame(&self) -> Self {
+        let mut blame = self.clone();
+        blame.dials_mut().for_each(|dial| *dial = 0.0);
+        blame
+    }
+
+    fn add_blame(
+        &self,
+        example: &ContextCounts,
+        signals: &Signals,
+        letters: f64,
+        blame: &mut Self,
+    ) {
+        let seen: f64 = example.next.iter().sum();
+        let mut score_blame = [0.0; SYMBOLS];
+        for ((blame, chance), count) in score_blame
+            .iter_mut()
+            .zip(signals.chances)
+            .zip(example.next)
+        {
+            *blame = (seen * chance - count) / letters;
+        }
+        add_scaled(&mut blame.output.biases, &score_blame, 1.0);
+
+        let Some(blame_hidden_layer) = &mut blame.hidden else {
+            for input in lit_inputs(&example.context) {
+                add_scaled(blame.output.weights_from_mut(input), &score_blame, 1.0);
+            }
+            return;
+        };
+        let mut hidden_blame = vec![0.0; signals.hidden.len()];
+        for (neuron, &value) in signals.hidden.iter().enumerate() {
+            if value > 0.0 {
+                add_scaled(blame.output.weights_from_mut(neuron), &score_blame, value);
+                hidden_blame[neuron] = dot(self.output.weights_from(neuron), &score_blame);
+            }
+        }
+        add_scaled(&mut blame_hidden_layer.biases, &hidden_blame, 1.0);
+        for input in lit_inputs(&example.context) {
+            add_scaled(
+                blame_hidden_layer.weights_from_mut(input),
+                &hidden_blame,
+                1.0,
+            );
+        }
     }
 
     fn guess(&self, context: &[u8], signals: &mut Signals) {
@@ -204,14 +247,14 @@ impl LetterModel {
         }
     }
 
-    fn dials(&self) -> impl Iterator<Item = &f64> {
+    pub fn dials(&self) -> impl Iterator<Item = &f64> {
         self.hidden
             .iter()
             .flat_map(Layer::dials)
             .chain(self.output.dials())
     }
 
-    fn dials_mut(&mut self) -> impl Iterator<Item = &mut f64> {
+    pub fn dials_mut(&mut self) -> impl Iterator<Item = &mut f64> {
         self.hidden
             .iter_mut()
             .flat_map(Layer::dials_mut)
@@ -246,7 +289,7 @@ fn lit_inputs(context: &[u8]) -> impl Iterator<Item = usize> {
         .map(|(position, symbol)| position * SYMBOLS + usize::from(*symbol))
 }
 
-fn letter_count(examples: &[ContextCounts]) -> f64 {
+pub fn letter_count(examples: &[ContextCounts]) -> f64 {
     examples.iter().flat_map(|example| example.next).sum()
 }
 

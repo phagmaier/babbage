@@ -39,6 +39,8 @@ func _ready() -> void:
 func open(level: Level, target: float) -> void:
 	settings = level.training_settings()
 	plot.target = target
+	if level.is_matched_with_counts():
+		plot.zoom_to(TrainingPlot.COUNT_TABLE_LABEL, Level.error_of_equal_chances())
 	starting_dials.visible = level.has_random_start()
 	show_settings()
 

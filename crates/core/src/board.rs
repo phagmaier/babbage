@@ -11,8 +11,10 @@ const DIAL_STEPS_PER_UNIT: f64 = 100.0;
 pub const NEURON_CLUES: usize = 3;
 pub const LAYER_NEURONS: usize = 3;
 const NEURON_DIALS: usize = NEURON_CLUES + 1;
+const LETTER_LAYER_WEIGHTS: usize = SYMBOLS * SYMBOLS;
 const BUNDLE_PLACES: usize = 3;
 const SAME_WITHIN: f64 = 1e-6;
+const DARKEST_SHADE: u8 = 24;
 const LOWEST_LOG: f64 = -100.0;
 pub const NUDGE: f64 = 0.1;
 pub const INCOMING_BLAME: &str = "incoming blame";
@@ -85,10 +87,11 @@ pub enum PartKind {
     LetterError,
     Subtract,
     LetterErrorBackward,
+    LetterLayer,
 }
 
 impl PartKind {
-    const ALL: [Self; 33] = [
+    const ALL: [Self; 34] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -122,6 +125,7 @@ impl PartKind {
         Self::LetterError,
         Self::Subtract,
         Self::LetterErrorBackward,
+        Self::LetterLayer,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -163,6 +167,7 @@ impl PartKind {
             Self::LetterError => "letter_error",
             Self::Subtract => "subtract",
             Self::LetterErrorBackward => "letter_error_backward",
+            Self::LetterLayer => "letter_layer",
         }
     }
 
@@ -201,6 +206,7 @@ impl PartKind {
             Self::LetterError => "Letter error",
             Self::Subtract => "Subtract −",
             Self::LetterErrorBackward => "Letter error, backward",
+            Self::LetterLayer => "Letter layer",
         }
     }
 
@@ -254,6 +260,7 @@ impl PartKind {
             Self::Divide => &[Need::Anything, Need::Number],
             Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
             Self::LetterError | Self::LetterErrorBackward => &[Need::ListOf(SYMBOLS), Need::Number],
+            Self::LetterLayer => &[Need::ListOf(SYMBOLS)],
         }
     }
 
@@ -266,7 +273,7 @@ impl PartKind {
             Self::Error | Self::ErrorBackward => &["guess", "answer"],
             Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
             Self::Dot => &["list A", "list B"],
-            Self::Neuron | Self::Layer => &["clues"],
+            Self::Neuron | Self::Layer | Self::LetterLayer => &["clues"],
             Self::Nudge => &["error", "nudged error"],
             Self::Step => &["setting", "slope"],
             Self::AddBackward | Self::TotalBackward => &[INCOMING_BLAME],
@@ -316,6 +323,7 @@ impl PartKind {
             Self::SeveralDials => 3,
             Self::Neuron => NEURON_DIALS,
             Self::Layer => LAYER_NEURONS * NEURON_DIALS,
+            Self::LetterLayer => LETTER_LAYER_WEIGHTS + SYMBOLS,
             Self::Multiply
             | Self::Add
             | Self::Error
@@ -372,6 +380,7 @@ impl PartKind {
         match self {
             Self::Neuron => dial == NEURON_CLUES,
             Self::Layer => dial >= NEURON_CLUES * LAYER_NEURONS,
+            Self::LetterLayer => dial >= LETTER_LAYER_WEIGHTS,
             _ => false,
         }
     }
@@ -410,7 +419,8 @@ impl PartKind {
             | Self::Divide
             | Self::Log
             | Self::Exp
-            | Self::Subtract => &[],
+            | Self::Subtract
+            | Self::LetterLayer => &[],
         }
     }
 
@@ -448,7 +458,8 @@ impl PartKind {
             | Self::Divide
             | Self::Log
             | Self::Exp
-            | Self::Subtract => false,
+            | Self::Subtract
+            | Self::LetterLayer => false,
         }
     }
 
@@ -477,9 +488,11 @@ impl PartKind {
             Self::Layer => vec![Some(Shape::List(LAYER_NEURONS))],
             Self::TotalBackward => vec![each_clue],
             Self::Bundle => vec![Some(Shape::List(BUNDLE_PLACES))],
-            Self::LetterInput | Self::Tally | Self::CountTable | Self::LetterErrorBackward => {
-                vec![Some(Shape::List(SYMBOLS))]
-            }
+            Self::LetterInput
+            | Self::Tally
+            | Self::CountTable
+            | Self::LetterErrorBackward
+            | Self::LetterLayer => vec![Some(Shape::List(SYMBOLS))],
             Self::Divide | Self::Log | Self::Surprise | Self::Exp | Self::Softmax => {
                 vec![arriving[0]]
             }
@@ -558,6 +571,7 @@ impl PartKind {
                 }
                 return vec![Value::List(blame)];
             }
+            Self::LetterLayer => return vec![Value::List(letter_scores(&numbers, dials))],
             Self::LetterError => {
                 let (chances, letter) = numbers.split_at(SYMBOLS);
                 surprise(symbol_numbered(letter[0]).map_or(0.0, |symbol| chances[symbol]))
@@ -682,6 +696,34 @@ fn neurons_in_layer(dials: &[f64]) -> impl Iterator<Item = Vec<f64>> {
             .copied()
             .collect()
     })
+}
+
+pub fn shades(settings: &[f64]) -> Vec<u8> {
+    let lowest = settings.iter().copied().fold(f64::INFINITY, f64::min);
+    let highest = settings.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let reach = highest - lowest;
+    settings
+        .iter()
+        .map(|setting| {
+            let share = if reach > 0.0 {
+                (setting - lowest) / reach
+            } else {
+                0.5
+            };
+            (f64::from(DARKEST_SHADE) + share * f64::from(u8::MAX - DARKEST_SHADE)).round() as u8
+        })
+        .collect()
+}
+
+fn letter_scores(clues: &[f64], dials: &[f64]) -> Vec<f64> {
+    let (weights, starts) = dials.split_at(LETTER_LAYER_WEIGHTS);
+    let mut scores = starts.to_vec();
+    for (clue, weights) in clues.iter().zip(weights.as_chunks::<SYMBOLS>().0) {
+        for (score, weight) in scores.iter_mut().zip(weights) {
+            *score += clue * weight;
+        }
+    }
+    scores
 }
 
 fn is_same(first: f64, second: f64) -> bool {
@@ -1208,6 +1250,31 @@ mod tests {
         example.wire(product, example.blame_for_b, 0);
         assert_eq!(example.value(product), None);
         assert_eq!(example.value(example.blame_for_b), None);
+    }
+
+    #[test]
+    fn a_letter_layer_adds_the_row_of_each_lit_clue_to_the_starts() {
+        const LAST_WEIGHT: usize = SYMBOLS * SYMBOLS - 1;
+        let mut dials = vec![0.0; PartKind::LetterLayer.dial_count()];
+        assert_eq!(dials.len(), 756);
+        dials[2 * SYMBOLS + 5] = 1.5;
+        dials[LAST_WEIGHT] = 4.0;
+        dials[LAST_WEIGHT + 1 + 5] = 0.25;
+        assert!(!PartKind::LetterLayer.is_start(LAST_WEIGHT));
+        assert!(PartKind::LetterLayer.is_start(LAST_WEIGHT + 1));
+        for (letter, expected) in [(2.0, 1.75), (3.0, 0.25)] {
+            let clues = PartKind::LetterInput.outputs(&[Value::Letter(letter)], &[]);
+            let scores = PartKind::LetterLayer.outputs(&clues, &dials).remove(0);
+            assert_eq!(scores.numbers().len(), SYMBOLS);
+            assert_eq!(scores.numbers()[5], expected);
+            assert_eq!(scores.numbers().iter().sum::<f64>(), expected);
+        }
+    }
+
+    #[test]
+    fn shades_run_from_the_lowest_dial_to_the_highest() {
+        assert_eq!(shades(&[-2.0, 0.0, 2.0]), [DARKEST_SHADE, 140, u8::MAX]);
+        assert_eq!(shades(&[0.0, 0.0]), [140, 140]);
     }
 
     #[test]

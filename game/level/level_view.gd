@@ -57,6 +57,8 @@ var picking_report: PickingReport
 @onready var curve: CurvePanel = %Curve
 @onready var training_panel: TrainingPanel = %Training
 @onready var map: MixMapView = %MixMap
+@onready var gaps: LetterGaps = %Gaps
+@onready var plot_place: VBoxContainer = %PlotPlace
 @onready var score: HBoxContainer = %Score
 @onready var average_error: Label = %AverageError
 @onready var error_goal: Label = %ErrorGoal
@@ -85,6 +87,7 @@ func _ready() -> void:
 	board_view.changed.connect(show_score)
 	board_view.changed.connect(show_curve)
 	board_view.changed.connect(show_map)
+	board_view.changed.connect(show_gaps)
 	board_view.settled.connect(keep_board)
 	board_view.refreshed.connect(read_list)
 	loop.changed.connect(forget_results)
@@ -104,6 +107,7 @@ func _ready() -> void:
 	training_panel.advanced.connect(show_training)
 	training_panel.save_due.connect(keep_training)
 	training_panel.ended.connect(stop_training)
+	gaps.letter_chosen.connect(compare_letter)
 	board_view.opening_requested.connect(look_inside)
 	close_button.pressed.connect(close_inside)
 
@@ -168,15 +172,27 @@ func start_board() -> void:
 	map.visible = level.has_map()
 	map.open(level)
 	board_view.open(level, campaign.parts_for(index), campaign.board(index), campaign.places(index))
-	for case_index in level.visible_cases():
-		add_card(case_index)
+	if level.is_matched_with_counts():
+		start_gaps()
+	else:
+		for case_index in level.visible_cases():
+			add_card(case_index)
 	show_case(0)
-	score.visible = level.is_tuned()
+	score.visible = level.is_tuned() or level.is_matched_with_counts()
 	training_panel.visible = level.has_training()
 	if level.has_training():
 		training_panel.open(level, campaign.target_error(index))
 		run_button.text = TRAIN
 	show_score()
+
+
+func start_gaps() -> void:
+	cases.hide()
+	gaps.open(level)
+	gaps.show()
+	gaps.show_gaps(board_view.board)
+	training_panel.plot.reparent(plot_place, false)
+	plot_place.show()
 
 
 func start_over() -> void:
@@ -267,7 +283,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 func read_list() -> void:
-	list_reader.read(opened_board if opened_board else board_view)
+	if opened_board:
+		list_reader.read(opened_board)
+	elif level.is_matched_with_counts():
+		list_reader.read_against_counts(board_view, level, shown_case)
+	else:
+		list_reader.read(board_view)
 
 
 func offer_next_level() -> void:
@@ -314,6 +335,18 @@ func show_case(case_index: int) -> void:
 		curve.set_dial(level.setting_in(case_index))
 		show_curve()
 	show_map()
+	if level.is_matched_with_counts():
+		gaps.choose(case_index)
+
+
+func compare_letter(case_index: int) -> void:
+	board_view.chosen_list = BoardView.NO_LIST
+	show_case(case_index)
+
+
+func show_gaps() -> void:
+	if level.is_matched_with_counts():
+		gaps.show_gaps(board_view.board)
 
 
 func explore(setting: float) -> void:
@@ -390,6 +423,7 @@ func show_trained_board() -> void:
 	compare_guesses()
 	show_score()
 	show_map()
+	show_gaps()
 
 
 func keep_training() -> void:
@@ -409,6 +443,7 @@ func stop_training() -> void:
 	show_message(result.message, result.is_solved)
 	offer_next_level()
 	show_training_buttons()
+	get_tree().process_frame.connect(work.ensure_control_visible.bind(message), CONNECT_ONE_SHOT)
 
 
 func set_board_locked(is_locked: bool) -> void:

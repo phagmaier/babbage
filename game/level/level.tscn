@@ -1,4 +1,4 @@
-[gd_scene load_steps=17 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://level/brief.gd" id="2"]
@@ -15,6 +15,8 @@
 [ext_resource type="Script" path="res://board/list_reader.gd" id="13"]
 [ext_resource type="Script" path="res://code/code_panel.gd" id="14"]
 [ext_resource type="Script" path="res://code/code_editor.gd" id="15"]
+[ext_resource type="Script" path="res://look/symbol_list.gd" id="16"]
+[ext_resource type="Script" path="res://training/letter_gaps.gd" id="17"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -107,6 +109,7 @@ text_overrun_behavior = 3
 unique_name_in_owner = true
 layout_mode = 2
 auto_height = true
+script = ExtResource("16")
 
 [node name="Curve" type="VBoxContainer" parent="Side"]
 unique_name_in_owner = true
@@ -170,7 +173,7 @@ text = "Rounds"
 
 [node name="Rounds" type="LineEdit" parent="Side/Training/Settings/Run"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(68, 32)
+custom_minimum_size = Vector2(88, 32)
 layout_mode = 2
 accessibility_name = "Type how many rounds to train for"
 script = ExtResource("11")
@@ -401,6 +404,32 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Next level"
+
+[node name="Gaps" type="VBoxContainer" parent="Work/Content/Results/Scores"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 4
+script = ExtResource("17")
+
+[node name="GapsHeading" type="Label" parent="Work/Content/Results/Scores/Gaps"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"MutedLabel"
+text = "Biggest gap between learned and counted, after each letter"
+autowrap_mode = 3
+
+[node name="GapLetters" type="ItemList" parent="Work/Content/Results/Scores/Gaps"]
+unique_name_in_owner = true
+layout_mode = 2
+auto_height = true
+script = ExtResource("16")
+
+[node name="PlotPlace" type="VBoxContainer" parent="Work/Content/Results"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(232, 0)
+layout_mode = 2
 
 [node name="MixMap" type="Control" parent="Work/Content/Results"]
 unique_name_in_owner = true

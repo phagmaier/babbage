@@ -1,3 +1,5 @@
+pub mod letters;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -7,8 +9,14 @@ use crate::random::Random;
 use crate::training_loop::LoopStep;
 use crate::value::Value;
 
-const MOST_ROUNDS: usize = 5000;
-const LARGEST_STEP_SIZE: f64 = 10.0;
+const FOR_WIRED_MACHINES: Limits = Limits {
+    step_size: 10.0,
+    rounds: 5000,
+};
+const FOR_LETTERS: Limits = Limits {
+    step_size: 100.0,
+    rounds: 100_000,
+};
 const SLOWEST_ROUNDS_PER_SECOND: f64 = 60.0;
 const LONGEST_RUN_IN_SECONDS: f64 = 10.0;
 const LONGEST_ADVANCE: Duration = Duration::from_millis(8);
@@ -19,44 +27,70 @@ const NO_SEED: &str = "none";
 const STARTING_REACH: f64 = 0.5;
 const HIGHEST_START: f64 = 1.0;
 const NOTICEABLE_FALL: f64 = 0.02;
+const NOTHING_TO_TURN: &str = "Your machine has no dials, so there is nothing for Babbage to turn.";
 
 type Values = BTreeMap<Outlet, Value>;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Limits {
+    step_size: f64,
+    rounds: usize,
+}
+
+impl Limits {
+    fn check_step_size(self, step_size: f64) -> Result<f64, String> {
+        if step_size > 0.0 && step_size <= self.step_size {
+            return Ok(step_size);
+        }
+        let largest = number_text(self.step_size);
+        Err(format!(
+            "The step size has to be above 0 and at most {largest}."
+        ))
+    }
+
+    fn check_rounds(self, rounds: Option<usize>) -> Result<usize, String> {
+        let most = self.rounds;
+        rounds
+            .filter(|rounds| (1..=most).contains(rounds))
+            .ok_or_else(|| format!("The rounds need a whole number from 1 to {most}."))
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     step_size: f64,
     rounds: usize,
     seed: Option<u32>,
+    limits: Limits,
 }
 
 impl Settings {
     pub fn read(step_size: f64, rounds: usize) -> Result<Self, String> {
-        if !(step_size > 0.0 && step_size <= LARGEST_STEP_SIZE) {
-            return Err(format!(
-                "The step size has to be above 0 and at most {}.",
-                number_text(LARGEST_STEP_SIZE)
-            ));
-        }
-        if !(1..=MOST_ROUNDS).contains(&rounds) {
-            return Err(refused_rounds());
-        }
+        Self::within(FOR_WIRED_MACHINES, step_size, rounds)
+    }
+
+    pub fn for_letters(step_size: f64, rounds: usize) -> Result<Self, String> {
+        Self::within(FOR_LETTERS, step_size, rounds)
+    }
+
+    fn within(limits: Limits, step_size: f64, rounds: usize) -> Result<Self, String> {
         Ok(Self {
-            step_size,
-            rounds,
+            step_size: limits.check_step_size(step_size)?,
+            rounds: limits.check_rounds(Some(rounds))?,
             seed: None,
+            limits,
         })
     }
 
     pub fn type_step_size(&mut self, text: &str) -> Result<(), String> {
         let step_size =
             typed_number(text).ok_or("The step size needs a number, such as 0.05.".to_owned())?;
-        self.step_size = Self::read(step_size, self.rounds)?.step_size;
+        self.step_size = self.limits.check_step_size(step_size)?;
         Ok(())
     }
 
     pub fn type_rounds(&mut self, text: &str) -> Result<(), String> {
-        let rounds = text.trim().parse().map_err(|_| refused_rounds())?;
-        self.rounds = Self::read(self.step_size, rounds)?.rounds;
+        self.rounds = self.limits.check_rounds(text.trim().parse().ok())?;
         Ok(())
     }
 
@@ -114,10 +148,6 @@ fn pick_dials(board: &mut Board, random: &mut Random) {
     }
 }
 
-fn refused_rounds() -> String {
-    format!("The rounds need a whole number from 1 to {MOST_ROUNDS}.")
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Example {
     pub inputs: BTreeMap<NodeId, Value>,
@@ -130,18 +160,37 @@ pub struct Target {
     pub name: String,
 }
 
-struct Machine {
+trait Machine {
+    fn board(&self) -> &Board;
+    fn dials(&self) -> Vec<f64>;
+    fn set_dials(&mut self, dials: &[f64]);
+    fn place_dials(&self, board: &mut Board, dials: &[f64]);
+    fn guess(&mut self);
+    fn blame_from_last_guess(&self) -> Vec<f64>;
+    fn blame_now(&self) -> Vec<f64>;
+    fn error_now(&self) -> f64;
+    fn has_run_away(&self, error: f64) -> bool;
+
+    fn is_straight(&self) -> bool {
+        false
+    }
+
+    fn has_bend(&self) -> bool {
+        false
+    }
+}
+
+struct WiredMachine {
     board: Board,
     parts: Vec<(NodeId, PartKind)>,
     last_part: NodeId,
     examples: Vec<Example>,
+    guesses: Vec<Values>,
 }
 
-impl Machine {
+impl WiredMachine {
     fn read(board: &Board, examples: Vec<Example>) -> Result<Self, String> {
-        let nothing_to_turn =
-            "Your machine has no dials, so there is nothing for Babbage to turn.".to_owned();
-        let output = board.outputs().next().ok_or(&nothing_to_turn)?;
+        let output = board.outputs().next().ok_or(NOTHING_TO_TURN)?;
         let parts = board.parts_behind(output);
         if let Some((_, stuck)) = parts.iter().find(|(_, kind)| !kind.lets_blame_through()) {
             return Err(format!(
@@ -150,66 +199,16 @@ impl Machine {
             ));
         }
         if parts.iter().all(|(_, kind)| kind.dial_count() == 0) {
-            return Err(nothing_to_turn);
+            return Err(NOTHING_TO_TURN.to_owned());
         }
-        let (last_part, _) = *parts.last().ok_or(&nothing_to_turn)?;
+        let (last_part, _) = *parts.last().ok_or(NOTHING_TO_TURN)?;
         Ok(Self {
             board: board.clone(),
             parts,
             last_part,
             examples,
+            guesses: Vec::new(),
         })
-    }
-
-    fn is_straight(&self) -> bool {
-        let clues: BTreeSet<NodeId> = self.board.inputs().collect();
-        let mut follows_clues = clues;
-        for (id, kind) in &self.parts {
-            let sources = (0..kind.input_count())
-                .filter_map(|slot| self.board.source(Socket { node: *id, slot }));
-            let following = sources
-                .filter(|source| follows_clues.contains(&source.node))
-                .count();
-            let bends = match kind {
-                PartKind::Bend => following > 0,
-                PartKind::Multiply | PartKind::Dot => following > 1,
-                _ => false,
-            };
-            if bends {
-                return false;
-            }
-            if following > 0 {
-                follows_clues.insert(*id);
-            }
-        }
-        true
-    }
-
-    fn has_bend(&self) -> bool {
-        self.parts.iter().any(|(_, kind)| *kind == PartKind::Bend)
-    }
-
-    fn dials(&self) -> Vec<f64> {
-        let settings = self
-            .parts
-            .iter()
-            .map(|(id, _)| self.board.dial_settings(*id));
-        settings.flatten().copied().collect()
-    }
-
-    fn place_dials(&self, board: &mut Board, dials: &[f64]) {
-        let mut remaining = dials.iter();
-        for (id, kind) in &self.parts {
-            for (dial, setting) in (0..kind.dial_count()).zip(&mut remaining) {
-                board.set_dial(*id, dial, *setting);
-            }
-        }
-    }
-
-    fn set_dials(&mut self, dials: &[f64]) {
-        let mut board = std::mem::take(&mut self.board);
-        self.place_dials(&mut board, dials);
-        self.board = board;
     }
 
     fn guess_every_example(&self) -> Vec<Values> {
@@ -274,6 +273,87 @@ impl Machine {
     }
 }
 
+impl Machine for WiredMachine {
+    fn board(&self) -> &Board {
+        &self.board
+    }
+
+    fn is_straight(&self) -> bool {
+        let clues: BTreeSet<NodeId> = self.board.inputs().collect();
+        let mut follows_clues = clues;
+        for (id, kind) in &self.parts {
+            let sources = (0..kind.input_count())
+                .filter_map(|slot| self.board.source(Socket { node: *id, slot }));
+            let following = sources
+                .filter(|source| follows_clues.contains(&source.node))
+                .count();
+            let bends = match kind {
+                PartKind::Bend => following > 0,
+                PartKind::Multiply | PartKind::Dot => following > 1,
+                _ => false,
+            };
+            if bends {
+                return false;
+            }
+            if following > 0 {
+                follows_clues.insert(*id);
+            }
+        }
+        true
+    }
+
+    fn has_bend(&self) -> bool {
+        self.parts.iter().any(|(_, kind)| *kind == PartKind::Bend)
+    }
+
+    fn dials(&self) -> Vec<f64> {
+        let settings = self
+            .parts
+            .iter()
+            .map(|(id, _)| self.board.dial_settings(*id));
+        settings.flatten().copied().collect()
+    }
+
+    fn place_dials(&self, board: &mut Board, dials: &[f64]) {
+        let mut remaining = dials.iter();
+        for (id, kind) in &self.parts {
+            for (dial, setting) in (0..kind.dial_count()).zip(&mut remaining) {
+                board.set_dial(*id, dial, *setting);
+            }
+        }
+    }
+
+    fn set_dials(&mut self, dials: &[f64]) {
+        let mut board = std::mem::take(&mut self.board);
+        self.place_dials(&mut board, dials);
+        self.board = board;
+    }
+
+    fn guess(&mut self) {
+        self.guesses = self.guess_every_example();
+    }
+
+    fn blame_from_last_guess(&self) -> Vec<f64> {
+        self.average_blame(&self.guesses)
+    }
+
+    fn blame_now(&self) -> Vec<f64> {
+        self.average_blame(&self.guess_every_example())
+    }
+
+    fn error_now(&self) -> f64 {
+        self.average_error(&self.guess_every_example())
+    }
+
+    fn has_run_away(&self, _error: f64) -> bool {
+        has_a_dial_past_its_limit(&self.dials())
+    }
+}
+
+fn has_a_dial_past_its_limit(dials: &[f64]) -> bool {
+    dials.iter().any(|dial| dial.abs() > DIAL_LIMIT)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct Kept {
     round: usize,
@@ -282,10 +362,9 @@ struct Kept {
 }
 
 pub struct Training {
-    machine: Machine,
+    machine: Box<dyn Machine>,
     order: Vec<LoopStep>,
     settings: Settings,
-    guesses: Vec<Values>,
     blame: Vec<f64>,
     errors: Vec<f64>,
     kept: Kept,
@@ -300,14 +379,17 @@ impl Training {
         order: Vec<LoopStep>,
         settings: Settings,
     ) -> Result<Self, String> {
-        let machine = Machine::read(board, examples)?;
+        let machine = WiredMachine::read(board, examples)?;
+        Ok(Self::of(Box::new(machine), order, settings))
+    }
+
+    fn of(machine: Box<dyn Machine>, order: Vec<LoopStep>, settings: Settings) -> Self {
         let dials = machine.dials();
-        let error = machine.average_error(&machine.guess_every_example());
+        let error = machine.error_now();
         let mut training = Self {
             machine,
             order,
             settings,
-            guesses: Vec::new(),
             blame: vec![0.0; dials.len()],
             errors: vec![error],
             kept: Kept {
@@ -319,7 +401,7 @@ impl Training {
             is_over: false,
         };
         training.go_around();
-        Ok(training)
+        training
     }
 
     pub fn advance(&mut self, seconds: f64) {
@@ -336,9 +418,9 @@ impl Training {
     fn go_around(&mut self) {
         for step in &self.order {
             match step {
-                LoopStep::Guess => self.guesses = self.machine.guess_every_example(),
+                LoopStep::Guess => self.machine.guess(),
                 LoopStep::Blame => {
-                    let new = self.machine.average_blame(&self.guesses);
+                    let new = self.machine.blame_from_last_guess();
                     for (blame, new) in self.blame.iter_mut().zip(new) {
                         *blame += new;
                     }
@@ -354,19 +436,17 @@ impl Training {
             }
         }
         let dials = self.machine.dials();
-        let error = self
-            .machine
-            .average_error(&self.machine.guess_every_example());
-        let is_in_reach = error.is_finite() && dials.iter().all(|dial| dial.abs() <= DIAL_LIMIT);
+        let error = self.machine.error_now();
+        let has_run_away = !error.is_finite() || self.machine.has_run_away(error);
         self.errors.push(error);
-        if is_in_reach && error < self.kept.error {
+        if !has_run_away && error < self.kept.error {
             self.kept = Kept {
                 round: self.rounds_done(),
                 error,
                 dials,
             };
         }
-        self.is_over = !is_in_reach || self.rounds_done() == self.settings.rounds;
+        self.is_over = has_run_away || self.rounds_done() == self.settings.rounds;
     }
 
     pub fn is_over(&self) -> bool {
@@ -398,7 +478,7 @@ impl Training {
     }
 
     pub fn kept_board(&self) -> Board {
-        let mut board = self.machine.board.clone();
+        let mut board = self.machine.board().clone();
         self.keep_dials(&mut board);
         board
     }
@@ -408,40 +488,21 @@ impl Training {
     }
 
     pub fn report(&self, target: &Target, when_straight: Option<&str>) -> String {
-        let (first, last) = (self.errors[0], self.errors[self.rounds_done()]);
         let [kept, to_beat] = told_apart(self.kept.error, target.error);
-        let [first, _] = told_apart(first, self.kept.error);
-        let rounds = match self.rounds_done() {
-            1 => "1 round".to_owned(),
-            several => format!("{several} rounds"),
-        };
-        let was_cut_short = self.is_over && self.rounds_done() < self.settings.rounds;
-        let ends_below_target = self.beats(target) && last < target.error;
-        let has_climbed =
-            !last.is_finite() || (last > self.kept.error * VISIBLE_CLIMB && !ends_below_target);
+        let ends_below_target = self.beats(target) && self.last_error() < target.error;
         let verdict = if self.beats(target) {
             format!("That is below {to_beat}, {}.", target.name)
         } else {
             format!("It has to get below {to_beat}, {}.", target.name)
         };
-        if has_climbed {
-            let last = number_text(last);
-            let climb = if was_cut_short {
-                format!("The error ran away to {last} in {rounds}, so training stopped.")
-            } else {
-                format!("The error climbed to {last} by the end of {rounds}.")
-            };
-            return format!(
-                "{climb} The step size is probably too big: each step jumps past the bottom and \
-                 lands farther away than the last. The dials are back where the error was lowest, \
-                 at {kept}. {verdict}"
-            );
+        if self.has_climbed() && !ends_below_target {
+            return format!("{} {verdict}", self.climb(&kept));
         }
-        let fall = format!("In {rounds} the average error went from {first} to {kept}. {verdict}");
+        let fall = format!("{} {verdict}", self.fall(&kept));
         let lesson = when_straight.filter(|_| !self.beats(target) && self.machine.is_straight());
         if let Some(lesson) = lesson {
             format!("{fall} {lesson}")
-        } else if was_cut_short {
+        } else if self.was_cut_short() {
             let limit = number_text(DIAL_LIMIT);
             format!("{fall} Training stopped because the next step would turn a dial past {limit}.")
         } else if self.beats(target) {
@@ -461,14 +522,52 @@ impl Training {
         }
     }
 
+    fn last_error(&self) -> f64 {
+        self.errors[self.rounds_done()]
+    }
+
+    fn was_cut_short(&self) -> bool {
+        self.is_over && self.rounds_done() < self.settings.rounds
+    }
+
+    fn has_climbed(&self) -> bool {
+        let last = self.last_error();
+        !last.is_finite() || last > self.kept.error * VISIBLE_CLIMB
+    }
+
+    fn rounds_text(&self) -> String {
+        match self.rounds_done() {
+            1 => "1 round".to_owned(),
+            several => format!("{several} rounds"),
+        }
+    }
+
+    fn climb(&self, kept: &str) -> String {
+        let (last, rounds) = (number_text(self.last_error()), self.rounds_text());
+        let climb = if self.was_cut_short() {
+            format!("The error ran away to {last} in {rounds}, so training stopped.")
+        } else {
+            format!("The error climbed to {last} by the end of {rounds}.")
+        };
+        format!(
+            "{climb} The step size is probably too big: each step jumps past the bottom and lands \
+             farther away than the last. The dials are back where the error was lowest, at {kept}."
+        )
+    }
+
+    fn fall(&self, kept: &str) -> String {
+        let [first, _] = told_apart(self.errors[0], self.kept.error);
+        let rounds = self.rounds_text();
+        format!("In {rounds} the average error went from {first} to {kept}.")
+    }
+
     fn has_stopped_falling(&self) -> bool {
         let earlier = self.errors[self.rounds_done() * 3 / 4];
         self.kept.error > earlier * (1.0 - NOTICEABLE_FALL)
     }
 
     fn has_blame_left(&self) -> bool {
-        let guesses = self.machine.guess_every_example();
-        let blame = self.machine.average_blame(&guesses);
+        let blame = self.machine.blame_now();
         blame.iter().any(|blame| blame.abs() > NO_BLAME_LEFT)
     }
 }
@@ -609,7 +708,7 @@ mod tests {
         ] {
             wire(&mut board, source, node, slot);
         }
-        let mut machine = Machine::read(&board, level.examples(&board)).unwrap();
+        let mut machine = WiredMachine::read(&board, level.examples(&board)).unwrap();
         let settings: Vec<f64> = (0..12).map(|dial| 0.3 - 0.07 * f64::from(dial)).collect();
         assert_eq!(machine.dials().len(), settings.len());
         machine.set_dials(&settings);
@@ -865,7 +964,7 @@ mod tests {
     #[test]
     fn multiplying_clues_by_clues_is_not_straight_but_multiplying_by_a_dial_is() {
         let level = bend_level();
-        let read = |board: &Board| Machine::read(board, level.examples(board)).unwrap();
+        let read = |board: &Board| WiredMachine::read(board, level.examples(board)).unwrap();
         let squares = chain(&level, &[PartKind::Multiply, PartKind::Neuron]);
         assert!(!read(&squares).is_straight());
 
@@ -901,7 +1000,7 @@ mod tests {
             let mut board = chain(&level, &HIDDEN_LAYER);
             let mut settings = Settings::read(0.1, 1).unwrap();
             settings.start_from_typed_seed(seed, &mut board).unwrap();
-            let mut machine = Machine::read(&board, level.examples(&board)).unwrap();
+            let mut machine = WiredMachine::read(&board, level.examples(&board)).unwrap();
             let off_the_corners = machine.dials().into_iter().map(|dial| dial + 0.0031);
             let settings: Vec<f64> = off_the_corners.collect();
             assert_eq!(settings.len(), blamed.len());

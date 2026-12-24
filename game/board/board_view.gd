@@ -135,6 +135,8 @@ func adopt_part(id: int) -> PartView:
 
 
 func create_part(id: int) -> PartView:
+	if board.has_dial_picture(id):
+		return LetterLayerView.create_letter_layer(board, id)
 	if board.neurons_side_by_side(id):
 		return LayerView.create_layer(board, id)
 	var input_count := board.input_count(id)
@@ -330,6 +332,17 @@ func list_to_read() -> Vector2i:
 	return NO_LIST
 
 
+func is_final(outlet: Vector2i) -> bool:
+	for node in board.output_nodes():
+		if outlet == Vector2i(node, 0) or outlet == wire_into(node):
+			return true
+	return false
+
+
+func wire_into(node: int) -> Vector2i:
+	return Vector2i(board.wire_source(node, 0), board.wire_source_slot(node, 0))
+
+
 func title_of_list(outlet: Vector2i) -> String:
 	var view := views[outlet.x]
 	if view.output_names.size() > 1:
@@ -368,6 +381,8 @@ func refresh() -> void:
 				is_blame,
 				board.list_length(id, slot) > 0
 			)
+		if view is LetterLayerView:
+			view.show_dials(board)
 		if view is PartView:
 			for dial: int in view.dials.size():
 				view.dials[dial].show_setting(board.setting_of(id, dial), board.setting_text(id, dial))

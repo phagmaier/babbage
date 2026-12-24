@@ -7,15 +7,19 @@ use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::names::SYMBOLS;
+use crate::number_text::told_apart;
 use crate::picking::{PickingReport, Trial};
 use crate::player_code;
 use crate::save_file::{Opened, Progress, SaveFile, Work};
+use crate::training::letters::best_possible_error;
 use crate::training::{Settings, Target, Training};
 use crate::training_loop::{LoopRun, LoopStep, StepOrder};
 use crate::value::Value;
 
 const TRAINER: &str = "Trainer";
 const PICKER: &str = "Picker";
+const LETTER_MODEL: &str = "Letter model";
+const NO_ERROR_YET: &str = "–";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 struct Position {
@@ -235,11 +239,19 @@ impl Campaign {
         })
     }
 
+    fn has_letter_model(&self) -> bool {
+        (0..self.stages.len()).any(|index| {
+            let level = self.level(index);
+            level.is_some_and(Level::is_matched_with_counts) && self.is_solved(index)
+        })
+    }
+
     pub fn toolbox_titles(&self) -> Vec<&'static str> {
         let parts = self.toolbox().into_iter().map(PartKind::title);
         parts
             .chain(self.trainer().map(|_| TRAINER))
             .chain(self.picker().map(|_| PICKER))
+            .chain(self.has_letter_model().then_some(LETTER_MODEL))
             .collect()
     }
 
@@ -457,6 +469,12 @@ impl Campaign {
 
     pub fn target(&self, index: usize) -> Option<Target> {
         let level = self.level(index)?;
+        if level.is_matched_with_counts() {
+            return Some(Target {
+                error: best_possible_error(),
+                name: "the count table’s".to_owned(),
+            });
+        }
         let limit = level.error_limit()?;
         let Some(rival) = &level.contest.as_ref()?.rival else {
             return Some(Target {
@@ -479,6 +497,19 @@ impl Campaign {
         })
     }
 
+    pub fn score_against_target(&self, index: usize, board: &Board) -> Option<[String; 2]> {
+        let (level, target) = (self.level(index)?, self.target(index)?);
+        let error = level.average_error(board);
+        let [score, to_beat] = told_apart(error.unwrap_or(f64::INFINITY), target.error);
+        let score = error.map_or(NO_ERROR_YET, |_| &score);
+        let goal = if level.is_matched_with_counts() {
+            format!("The count table’s is {to_beat}, the best possible")
+        } else {
+            format!("Get it below {to_beat}, {}", target.name)
+        };
+        Some([format!("Average error {score}"), goal])
+    }
+
     pub fn begin_training(
         &self,
         index: usize,
@@ -495,6 +526,9 @@ impl Campaign {
         let order = self
             .trainer()
             .ok_or_else(|| self.how_to_get_the_trainer())?;
+        if level.is_matched_with_counts() {
+            return Training::begin_on_letters(board, order, settings);
+        }
         Training::begin(board, level.examples(board), order, settings)
     }
 
@@ -523,12 +557,19 @@ impl Campaign {
         training: &Training,
         places: &[Place],
     ) -> Option<TrainingResult> {
-        let target = self.target(index)?;
-        let is_solved = training.beats(&target);
-        let contest = self.level(index)?.contest.as_ref()?;
-        let mut message = training.report(&target, contest.when_straight.as_deref());
+        let level = self.level(index)?;
+        let board = training.kept_board();
+        let (is_solved, mut message) = if let Some(likeness) = level.likeness(&board) {
+            (likeness.is_close(), training.report_on_letters(&likeness))
+        } else {
+            let target = self.target(index)?;
+            let when_straight = level.contest.as_ref()?.when_straight.as_deref();
+            (
+                training.beats(&target),
+                training.report(&target, when_straight),
+            )
+        };
         if is_solved {
-            let board = training.kept_board();
             let verdict = self.level(index)?.parts_verdict(board.part_count());
             let solution = Work::Wiring(Layout::of(&board, places));
             message += &format!(" {verdict}{}", self.accept_solution(index, solution));
@@ -1782,6 +1823,91 @@ mod tests {
              toolbox. Bend is now in your toolbox."
         ));
         assert!(campaign.next_open_level(BEND).is_none());
+    }
+
+    #[test]
+    fn a_letter_model_is_solved_by_matching_the_counts_and_keeps_all_its_dials() {
+        const LETTERS: usize = 1;
+        let folder = TempDir::new().unwrap();
+        let open = || {
+            let files = [
+                ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+                ("3-09.toml", include_str!("../../../game/levels/3-09.toml")),
+            ];
+            Campaign::open(folder.path().join("progress.toml"), files)
+        };
+        let mut campaign = open();
+        let mut board = campaign.level(LETTERS).unwrap().empty_board();
+        let settings = Settings::for_letters(10.0, 10_000).unwrap();
+        let refusal = |campaign: &Campaign, board: &Board| {
+            let attempt = campaign.begin_training(LETTERS, board, settings);
+            attempt.err().unwrap_or_default()
+        };
+        assert_eq!(
+            refusal(&campaign, &board),
+            "Nothing is reaching “chances” yet."
+        );
+        assert_eq!(
+            campaign.score_against_target(LETTERS, &board).unwrap(),
+            [
+                "Average error –",
+                "The count table’s is 2.3939, the best possible"
+            ]
+        );
+        let mut last = board.inputs().next().unwrap();
+        for kind in [
+            PartKind::LetterInput,
+            PartKind::LetterLayer,
+            PartKind::Softmax,
+        ] {
+            let node = board.add_part(kind);
+            board.connect(last, Socket { node, slot: 0 }).unwrap();
+            last = node;
+        }
+        let node = board.outputs().next().unwrap();
+        board.connect(last, Socket { node, slot: 0 }).unwrap();
+        assert_eq!(
+            refusal(&campaign, &board),
+            "Training uses your Trainer. Solve 2.8 again to get it back."
+        );
+        campaign.run_loop(0, &WORKING_LOOP).unwrap();
+
+        let train = |campaign: &mut Campaign, rounds| {
+            let settings = Settings::for_letters(10.0, rounds).unwrap();
+            let board = campaign.board(LETTERS).0;
+            let mut training = campaign.begin_training(LETTERS, &board, settings).unwrap();
+            while !training.is_over() {
+                training.advance(1.0);
+            }
+            let places = [(1.0, 2.0); 3];
+            (
+                campaign.end_training(LETTERS, &training, &places).unwrap(),
+                training.kept_board(),
+            )
+        };
+        campaign.keep_board(LETTERS, &board, &[]);
+        let (short, _) = train(&mut campaign, 1000);
+        assert!(!short.is_solved && !campaign.is_solved(LETTERS));
+        assert_eq!(campaign.toolbox_titles(), ["Trainer"]);
+        let (longer, trained) = train(&mut campaign, 10_000);
+        assert!(longer.is_solved, "{}", longer.message);
+        assert!(longer.message.ends_with(
+            "You used the fewest parts possible: 3. Letter model is now in your toolbox."
+        ));
+
+        drop(campaign);
+        let mut campaign = open();
+        assert_eq!(campaign.notice, None);
+        assert!(campaign.is_solved(LETTERS));
+        let settings_on = |board: &Board| {
+            let layer = board.parts().nth(1).unwrap().0;
+            board.dial_settings(layer).to_vec()
+        };
+        let restored = settings_on(&campaign.board(LETTERS).0);
+        assert_eq!(restored.len(), 756);
+        assert_eq!(restored, settings_on(&trained));
+        campaign.reset_level(LETTERS);
+        assert_eq!(campaign.toolbox_titles(), ["Trainer"]);
     }
 
     #[test]

@@ -12,12 +12,13 @@ use crate::board::{
     squared_error, surprise,
 };
 use crate::curve::{Curve, Spot};
-use crate::letter_model::{count_table_error, scores_counted_in, softmax};
+use crate::letter_model::{count_table_error, letter_count, scores_counted_in, softmax};
 use crate::mix_map::{self, Mix, MixMap};
 use crate::names::{SYMBOLS, pair_counts, symbol_name};
 use crate::number_text::{number_text, score_text};
 use crate::picking::{Picking, PickingEntry};
 use crate::random::Random;
+use crate::training::letters::{Likeness, learned_and_counted};
 use crate::training::{Example, Settings};
 use crate::training_loop::TrainingLoop;
 use crate::value::{Shape, Value};
@@ -77,6 +78,9 @@ enum Task {
         answers: Vec<f64>,
         error_limit: f64,
     },
+    MatchCounts {
+        largest_gap: f64,
+    },
     Descend {
         steps: usize,
         label: String,
@@ -107,6 +111,7 @@ impl Task {
                 PartKind::Softmax => inputs[0].shape,
                 _ => Shape::Number,
             },
+            Self::MatchCounts { .. } => Shape::List(SYMBOLS),
             _ => Shape::Number,
         }
     }
@@ -1010,6 +1015,7 @@ impl Level {
         let wanted_name = match self.task {
             Task::Build(_) => "needed",
             Task::MatchPattern(_) | Task::Tune { .. } => "answer",
+            Task::MatchCounts { .. } => "counted",
             Task::Descend { .. } => "bottom",
             Task::BackwardSide(_) => return Vec::new(),
         };
@@ -1069,7 +1075,45 @@ impl Level {
             .collect()
     }
 
+    pub fn is_matched_with_counts(&self) -> bool {
+        matches!(self.task, Task::MatchCounts { .. })
+    }
+
+    pub fn likeness(&self, board: &Board) -> Option<Likeness> {
+        let Task::MatchCounts { largest_gap } = self.task else {
+            return None;
+        };
+        let learned = self.chances_after_every_letter(board)?;
+        Some(Likeness::to_counts(&learned, largest_gap))
+    }
+
+    pub fn learned_and_counted(&self, board: &Board, case: usize) -> Option<Vec<String>> {
+        let learned = self.results(board, &self.cases[case]).next()??;
+        Some(learned_and_counted(self.letter_in_case(case)?, &learned))
+    }
+
+    pub fn letter_in_case(&self, case: usize) -> Option<usize> {
+        self.inputs.first()?.symbols()?;
+        Some(self.cases.get(case)?[0].single()? as usize)
+    }
+
+    pub fn case_with_letter(&self, letter: usize) -> Option<usize> {
+        (0..self.cases.len()).find(|case| self.letter_in_case(*case) == Some(letter))
+    }
+
+    fn chances_after_every_letter(&self, board: &Board) -> Option<Vec<Value>> {
+        (0..SYMBOLS)
+            .map(|letter| {
+                self.results(board, &[Value::Letter(letter as f64)])
+                    .next()?
+            })
+            .collect()
+    }
+
     pub fn average_error(&self, board: &Board) -> Option<f64> {
+        if self.is_matched_with_counts() {
+            return Some(average_surprise(&self.chances_after_every_letter(board)?));
+        }
         self.error_limit()?;
         let misses = self.distances(board)?;
         let total: f64 = misses.iter().map(|distance| distance.powi(2)).sum();
@@ -1302,7 +1346,7 @@ impl Level {
             Task::Build(parts) if parts[output] == PartKind::EntropyMeter => self
                 .slip_in_average(board, &case[0], actual)
                 .map_or(Fault::WrongResult, Fault::Slip),
-            Task::Build(_) | Task::Descend { .. } => Fault::WrongResult,
+            Task::Build(_) | Task::Descend { .. } | Task::MatchCounts { .. } => Fault::WrongResult,
         }
     }
 
@@ -1429,6 +1473,7 @@ impl Level {
             Task::MatchPattern(pattern) => pattern.answer(case),
             Task::Tune { answers, .. } => answers[case_index],
             Task::Descend { .. } => self.spots[case_index].curve.bottom(),
+            Task::MatchCounts { .. } => return PartKind::CountTable.outputs(case, &[]).remove(0),
             Task::Build(parts) => {
                 let part = parts[output];
                 let ingredients = &case[..part.built_from().len()];
@@ -1495,6 +1540,16 @@ impl Level {
             format!("You used {parts_used} parts. Optional goal: do it with {fewest}.")
         }
     }
+}
+
+fn average_surprise(chances: &[Value]) -> f64 {
+    let after_letters = pair_counts().iter().zip(chances);
+    let total: f64 = after_letters
+        .flat_map(|(counts, chances)| counts.next.iter().zip(chances.numbers()))
+        .filter(|(count, _)| **count > 0.0)
+        .map(|(count, chance)| count * surprise(*chance))
+        .sum();
+    total / letter_count(pair_counts())
 }
 
 fn chance_in(case: &[Value]) -> f64 {
@@ -1711,6 +1766,7 @@ struct TrainingEntry {
     #[serde(default)]
     random_start: bool,
     when_straight: Option<String>,
+    largest_gap: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -1751,9 +1807,17 @@ impl LevelFile {
             Some(curve) => self.curve_puzzle(curve)?,
             None => self.board_puzzle()?,
         };
+        let has_largest_gap = self.largest_gap().is_some();
         let contest = self.training.map(TrainingEntry::read).transpose()?;
-        if contest.is_some() && !matches!(puzzle.task, Task::Tune { .. }) {
-            return Err("training needs a pattern and an error_limit".to_owned());
+        let can_train = match puzzle.task {
+            Task::Tune { .. } => !has_largest_gap,
+            Task::MatchCounts { .. } => true,
+            _ => false,
+        };
+        if contest.is_some() && !can_train {
+            return Err(
+                "training needs a pattern and an error_limit, or only a largest_gap".to_owned(),
+            );
         }
         let map = match (self.map.take(), &puzzle.task) {
             (None, _) => None,
@@ -1812,6 +1876,9 @@ impl LevelFile {
         let names = inputs.iter().map(|input| &input.name);
         refuse_repeats(names.chain(outputs.iter().map(|output| &output.name)))?;
         let mut task = match (&self.builds, &self.backward_side_of, &self.pattern) {
+            (None, None, None) if let Some(largest_gap) = self.largest_gap() => {
+                match_counts(largest_gap, &inputs, outputs)?
+            }
             (None, None, None) if self.gives_answers() => return self.answered_puzzle(inputs),
             _ if self.shown_cases.is_some() => {
                 return Err("shown_cases needs an answer in the cases".to_owned());
@@ -1846,6 +1913,10 @@ impl LevelFile {
             visible_cases,
             spots: Vec::new(),
         })
+    }
+
+    fn largest_gap(&self) -> Option<f64> {
+        self.training.as_ref()?.largest_gap
     }
 
     fn gives_answers(&self) -> bool {
@@ -2008,9 +2079,21 @@ fn spots(cases: &[BTreeMap<String, Value>], curve: &Curve) -> Result<Vec<Spot>, 
 
 impl TrainingEntry {
     fn read(self) -> Result<Contest, String> {
+        let has_other_goal =
+            self.beats.is_some() || self.random_start || self.when_straight.is_some();
+        if self.largest_gap.is_some() && has_other_goal {
+            return Err(
+                "training with a largest_gap can’t have beats, random_start, or when_straight"
+                    .to_owned(),
+            );
+        }
+        let read_settings = match self.largest_gap {
+            Some(_) => Settings::for_letters,
+            None => Settings::read,
+        };
         Ok(Contest {
             rival: self.beats,
-            settings: Settings::read(self.step_size, self.rounds)?,
+            settings: read_settings(self.step_size, self.rounds)?,
             has_random_start: self.random_start,
             when_straight: self.when_straight,
         })
@@ -2200,6 +2283,24 @@ fn refuse_lists(what: &str, inputs: &[Input]) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+fn match_counts(
+    largest_gap: f64,
+    inputs: &[Input],
+    outputs: &[OutputEntry],
+) -> Result<Task, String> {
+    check_forward_only("a level with a largest_gap", inputs, outputs)?;
+    let has_only_a_letter = inputs.len() == 1 && inputs[0].symbols() == Some(SYMBOLS);
+    if !has_only_a_letter || outputs.len() != 1 {
+        return Err(format!(
+            "a largest_gap needs one input with {SYMBOLS} symbols and one output"
+        ));
+    }
+    if !(largest_gap > 0.0 && largest_gap < 1.0) {
+        return Err("the largest_gap needs to be between 0 and 1".to_owned());
+    }
+    Ok(Task::MatchCounts { largest_gap })
 }
 
 fn build(parts: Vec<PartKind>, inputs: &[Input], outputs: &[OutputEntry]) -> Result<Task, String> {
@@ -3701,6 +3802,46 @@ mod tests {
             .replace("noise = 1.2\n", "");
         let message = Level::parse("2-09.toml", &exact).unwrap_err().to_string();
         assert!(message.contains("training needs a pattern and an error_limit"));
+    }
+
+    #[test]
+    fn malformed_training_on_letters_is_explained() {
+        const LETTERS: &str = include_str!("../../../game/levels/3-09.toml");
+        for (sound, broken, problem) in [
+            ("largest_gap = 0.01", "largest_gap = 0", "between 0 and 1"),
+            ("largest_gap = 0.01", "largest_gap = nan", "between 0 and 1"),
+            ("largest_gap = 0.01\n", "", "exactly one of builds"),
+            (
+                "symbols = 27",
+                "symbols = 26",
+                "one input with 27 symbols and one output",
+            ),
+            (
+                "rounds = 1000",
+                "rounds = 100001",
+                "whole number from 1 to 100000",
+            ),
+            ("step_size = 0.1", "step_size = 101", "at most 100"),
+            (
+                "step_size = 0.1",
+                "step_size = 0.1\nrandom_start = true",
+                "can’t have beats, random_start, or when_straight",
+            ),
+            (
+                "fewest_parts = 3",
+                "fewest_parts = 3\nerror_limit = 1",
+                "an error_limit needs a pattern",
+            ),
+        ] {
+            assert!(LETTERS.contains(sound), "{sound}");
+            let text = LETTERS.replacen(sound, broken, 1);
+            let message = Level::parse("3-09.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+        let tuned = include_str!("../../../game/levels/2-09.toml");
+        let both = tuned.replacen("beats = \"1-07\"", "largest_gap = 0.01", 1);
+        let message = Level::parse("2-09.toml", &both).unwrap_err().to_string();
+        assert!(message.contains("or only a largest_gap"), "{message}");
     }
 
     const THE_BEND: &str = include_str!("../../../game/levels/2-10.toml");

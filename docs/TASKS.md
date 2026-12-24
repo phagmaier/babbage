@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-027
-- Last done: BAB-026
+- Next: BAB-028
+- Last done: BAB-027
 
 M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 stays an outline until M4 is done.
 
@@ -20,16 +20,10 @@ M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-
 
 Uses the letter models and settings already in `crates/core`. The names, which of them are held out, and the counts of letter pairs are in `names.rs`. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
 
-- [ ] BAB-027: Train a one-letter model in level 3.9 and compare it with the counts
-  - Spec: LEVELS.md 3.9, Letter models, Training, Acceptance (3.9)
-  - Files: `crates/core/src/training.rs`, `crates/core/src/letter_model.rs`, `crates/core/src/board.rs`, `crates/bridge/`, `game/training/`, `game/levels/`
-  - Note: Neuron and Layer only take 3 clues, and Layer has only 3 neurons, so this needs a layer from 27 places to 27 scores. Softmax, Letter error, and their backward side are parts now, but `lets_blame_through` in `board.rs` refuses all three. Train through `LetterModel` with the player's own Trainer, because the board's general way of running a machine wasn't made for this size. With a step size of 5, the largest gap to the count table is 0.026 after 5,000 rounds, today's most, and 0.0013 after 100,000, which take 1.4 s. So raise the limit for letter models and keep the error plot light. The training panel and the list reader both sit under the level text and leave it little room in the smallest window. Check whether the limit of −10 to 10 on dials gets in the way. `count_table_error` in `letter_model.rs` gives the count table's error, which 3.5 has already shown to the player as the best possible score.
-  - Done when: the player wires and trains the model with the error seen falling toward the count table's, which is 2.394 with one name in ten held out; the learned chances and the counts can be compared letter by letter, and the level passes only when they closely match, with the bar recorded in SPEC.md; pausing, stopping, locking, a runaway step size, and restarting work as in 2.9; wiring that can't be trained is refused with a reason; the 756 dials survive a restart; the Letter model is unlocked.
-
 - [ ] BAB-028: Train the name model in level 3.10
-  - Spec: LEVELS.md 3.10, Letter models, Pace of training, Acceptance (3.10) · Depends on: BAB-027
+  - Spec: LEVELS.md 3.10, Letter models, Pace of training, Acceptance (3.10)
   - Files: `crates/core/`, `crates/bridge/`, `game/training/`, `game/levels/`
-  - Note: the riskiest change here. One round takes about 12 ms, more than the 8 ms that training may use between frames, so it needs a thread of its own. The model has 13,979 dials, and the save is one text file rewritten after every change and every 2 seconds of training, so decide where big sets of dials are kept. Only lists of 27 are summed up, so longer ones would still be written out in full. The recorded settings are 128 hidden neurons, a step size of 2, and 1,300 rounds.
+  - Note: the riskiest change here. One round takes about 12 ms, more than the 8 ms that training may use between frames, so it needs a thread of its own. The model has 13,979 dials, and the save is one text file rewritten after every change and every 2 seconds of training, so decide where big sets of dials are kept. Only lists of 27 are summed up, so longer ones would still be written out in full. The recorded settings are 128 hidden neurons, a step size of 2, and 1,300 rounds. `training/letters.rs` trains the one-letter model of 3.9 through the `Machine` trait in `training.rs`, and the name model can join it there. Each round guesses twice, once for the blame and once for the error afterward, so using the second guess again in the next round would save almost half of the guessing. Saving during training already holds up one frame for about 40 ms every 2 seconds, because it waits for the disk between frames.
   - Done when: the level shows the machine doing better with three letters than any one-letter machine can; training to the error limit takes under a minute on the i5-9400 while the game stays responsive; stopping, leaving the level, and closing the game in the middle each keep the best dials; the same seed and settings give the same dials twice; a damaged file of dials is kept aside and reported; saving anything else is no slower than before; the Name model is unlocked.
 
 - [ ] BAB-029: Catch the machine memorizing in level 3.11
@@ -51,11 +45,11 @@ Uses the letter models and settings already in `crates/core`. The names, which o
   - Done when: passing each one unlocks the same parts as its two levels and opens the level after them, with both levels still playable; each asks for more than either level does alone.
 
 - [ ] BAB-032: Review what the chapter 3 tasks share
-  - Range: `a4b105f`..HEAD · Depends on: BAB-027 to BAB-031
+  - Range: `a4b105f`..HEAD · Depends on: BAB-028 to BAB-031
   - Check that saves from before chapter 3 open with nothing cleared, that code and big sets of dials can't damage or slow down other progress, that no input can change a machine while its thread trains, that player code can't outlive its level, and that 3.1 to 3.12 can be solved in order using only parts and ideas from earlier levels.
 
 ## M5: First release (outline)
 
 Goal: other people can download and play it. Spec: Acceptance for the first version.
 
-Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720, the three parts of 2.10 overlap at 1366 × 768 once the whole toolbox is on screen, and in 3.8 the last part lies under the end of the board at 1040 × 600; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
+Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720, the three parts of 2.10 overlap at 1366 × 768 once the whole toolbox is on screen, and at 1040 × 600 the last part of 3.8 lies under the end of the board and the three parts of 3.9 overlap; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.

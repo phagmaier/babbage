@@ -10,6 +10,9 @@ const LINE_WIDTH := 2.0
 const DASH := 6.0
 const MARKER_RADIUS := 6.0
 const TARGET_LABEL := "to beat"
+const COUNT_TABLE_LABEL := "count table"
+const ROOM_BELOW_TARGET := 0.35
+const ROOM_ABOVE_START := 0.1
 const TARGETS_IN_VIEW := 4.0
 const LATEST_ERRORS_IN_VIEW := 2.0
 const FARTHEST := 10000.0
@@ -18,6 +21,8 @@ var errors := PackedVector2Array()
 var marker := Vector2.ZERO
 var target := 0.0
 var rounds := 0
+var target_label := TARGET_LABEL
+var start_error := 0.0
 
 
 func _init() -> void:
@@ -29,7 +34,22 @@ func room() -> Rect2:
 	return Rect2(MARGIN, size - MARGIN * 2 - Vector2(0, LABEL_ROOM))
 
 
+func zoom_to(label: String, error_at_start: float) -> void:
+	target_label = label
+	start_error = error_at_start
+
+
+func is_zoomed() -> bool:
+	return start_error > target
+
+
+func lowest_error() -> float:
+	return target - (start_error - target) * ROOM_BELOW_TARGET if is_zoomed() else 0.0
+
+
 func highest_error() -> float:
+	if is_zoomed():
+		return start_error + (start_error - target) * ROOM_ABOVE_START
 	var latest := errors[-1].y if errors else 0.0
 	return maxf(target * TARGETS_IN_VIEW, latest * LATEST_ERRORS_IN_VIEW)
 
@@ -38,7 +58,7 @@ func place_of(point: Vector2) -> Vector2:
 	var inner := room()
 	var place := Vector2(
 		inner.position.x + point.x / maxi(rounds, 1) * inner.size.x,
-		inner.end.y - point.y / highest_error() * inner.size.y
+		inner.end.y - inverse_lerp(lowest_error(), highest_error(), point.y) * inner.size.y
 	)
 	return place.clampf(-FARTHEST, FARTHEST)
 
@@ -68,7 +88,8 @@ func draw_target() -> void:
 	)
 	var baseline := height + LABEL_GAP + get_theme_default_font().get_ascent(FONT_SIZE)
 	if baseline < inner.end.y:
-		write(TARGET_LABEL, Vector2(inner.position.x, baseline), Palette.PASS)
+		var label := "%s %.2f" % [target_label, target] if is_zoomed() else target_label
+		write(label, Vector2(inner.position.x, baseline), Palette.PASS)
 
 
 func draw_below_line(text: String, left: float) -> void:
