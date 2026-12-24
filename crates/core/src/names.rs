@@ -6,6 +6,7 @@ pub const SYMBOLS: usize = 27;
 pub const END_MARK: u8 = 0;
 pub const CONTEXT_LETTERS: usize = 3;
 pub const NAMES: &str = include_str!("../../../data/names/names.txt");
+const RUDE_WORDS: &str = include_str!("rude_words.txt");
 const FEW_NAMES: usize = 500;
 const SPLIT_SEED: u64 = 1;
 
@@ -79,6 +80,15 @@ pub fn is_in_training(name: &Name) -> bool {
     static TRAINING: LazyLock<HashSet<&Name>> =
         LazyLock::new(|| names_in_the_game().training.iter().collect());
     TRAINING.contains(name)
+}
+
+pub fn is_rude(name: &Name) -> bool {
+    static RUDE: LazyLock<HashSet<Name>> = LazyLock::new(|| rude_words().into_iter().collect());
+    RUDE.contains(name)
+}
+
+pub fn rude_words() -> Vec<Name> {
+    parse_names(RUDE_WORDS).expect("the rude words are lowercase letters")
 }
 
 pub fn pair_counts() -> &'static [ContextCounts] {
@@ -251,6 +261,19 @@ mod tests {
         for quoted in ["kade", "braden", "tadeo"] {
             assert!(held_out.iter().any(|name| name == quoted), "{quoted}");
         }
+    }
+
+    #[test]
+    fn no_real_name_counts_as_rude_even_with_a_rude_word_in_it() {
+        let split = names_in_the_game();
+        for name in split.training.iter().chain(&split.held_out) {
+            assert!(!is_rude(name), "{}", spell(name));
+        }
+        let is_rude_when_spelled = |text| is_rude(&parse_names(text).unwrap()[0]);
+        for name in ["cassie", "dick", "hassan", "titus"] {
+            assert!(!is_rude_when_spelled(name), "{name}");
+        }
+        assert!(is_rude_when_spelled("ass"));
     }
 
     #[test]

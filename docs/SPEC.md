@@ -216,6 +216,7 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Test split:** the held-out names from 3.11, listed in the toolbox once it is solved. The Name model still comes only from 3.10.
 - **Babbage's voice:** the loop that passed 3.12, with the Picker and the Name model. Once the level is solved, 12 made-up names appear under the level text, split into new ones and ones among the 6,857 names 3.10 trains on. Editing the code afterwards changes nothing until it passes again.
 - **Temperature:** from 0.1 to 2 in steps of 0.1, starting at 1. Every score is divided by it before Softmax. Turning it keeps the same rolls, so any change in the names comes from the temperature, and "Other names" brings new rolls. It is saved with the level as `temperature` and used by the ending. Resetting the level brings back 1.
+- **Rude words:** when a made-up name is exactly a word in `crates/core/src/rude_words.txt`, Babbage quietly rolls again, in 3.12 and in the ending, so every name shown is still the model's own. The user chose this on 2026-12-24, because the ending is the moment players will share. Names that only contain such a word stay, and so do real names: a test keeps all 7,618 off the list. Trained models made a listed word about once in 3,000 to 50,000 names.
 - **Longest made-up name:** after 20 letters the end mark is certain, however often the loop calls `guess` for each.
 - **"Blame" first:** the plain word comes before the technical one.
 

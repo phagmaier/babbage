@@ -7,7 +7,7 @@ use crate::code_trial::CodeReport;
 use crate::letter_model::{LONGEST_NAME, LetterModel, chances_counted_in};
 use crate::names::{
     CONTEXT_LETTERS, ContextCounts, END_MARK, Name, SYMBOLS, count_contexts, counts_after_context,
-    is_in_training, names_in_the_game, parse_names, spell,
+    is_in_training, is_rude, names_in_the_game, parse_names, spell,
 };
 use crate::picking::{LONGEST_ADVANCE, PICK, letter_in, returned_text};
 use crate::player_code::{Answer, CodeValue, Mistake, Program, Supplied, Supplier, check_length};
@@ -783,7 +783,7 @@ impl Speech {
 
     fn hear(&mut self, name: &Name) {
         let (is_new, spelled) = (!is_in_training(name), spell(name));
-        if name.is_empty() {
+        if name.is_empty() || is_rude(name) {
             return;
         }
         if let Some(earlier) = self.said.iter_mut().find(|said| said.name == spelled) {
@@ -807,7 +807,7 @@ impl Speech {
 mod tests {
     use super::*;
     use crate::level::Level;
-    use crate::names::{counts_after_three_letters, symbol_spelled};
+    use crate::names::{counts_after_three_letters, few_names, rude_words, symbol_spelled};
 
     const FIRST_WORDS: &str = include_str!("../../../game/levels/3-12.toml");
     const PICKER: &str = "\
@@ -1313,6 +1313,40 @@ def make_name():
             assert!(said.iter().any(|said| said.is_new), "{said:?}");
             for (place, first) in said.iter().enumerate() {
                 assert!(said[place + 1..].iter().all(|it| it.name != first.name));
+            }
+        }
+    }
+
+    #[test]
+    fn babbage_rolls_again_instead_of_saying_a_rude_word() {
+        let knows_rude_words = Practice::with([few_names(), &rude_words()].concat());
+        let voice = voice_that_knows(&knows_rude_words.counts, 1.0);
+        for temperature in [0.3, 0.7, 1.0, 1.5, 2.0] {
+            let mut random = Random::from_seed(1);
+            let made: Vec<Name> = (0..300)
+                .map(|_| voice.say(temperature, &mut random).unwrap())
+                .collect();
+            assert!(made.iter().any(is_rude), "{temperature}");
+            let mut names_said = 0;
+            for seed in 0.. {
+                let speech = speak(&voice, temperature, seed, Occasion::Sample);
+                assert_eq!(speech.names_said(), NAMES_IN_A_SAMPLE);
+                for said in speech.said() {
+                    let name = letters(&said.name);
+                    assert!(!is_rude(&name), "{said:?}");
+                    assert_eq!(said.is_new, !is_in_training(&name), "{said:?}");
+                }
+                names_said += speech.names_said();
+                if names_said >= 2000 {
+                    break;
+                }
+            }
+            for seed in 0..20 {
+                let speech = speak(&voice, temperature, seed, Occasion::Finale);
+                let said = speech.said();
+                assert_eq!(said.len(), NAMES_IN_THE_FINALE);
+                assert!(said.iter().any(|said| said.is_new), "{said:?}");
+                assert!(said.iter().all(|said| !is_rude(&letters(&said.name))));
             }
         }
     }

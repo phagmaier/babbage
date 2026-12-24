@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: nothing until the user decides BAB-040 or BAB-041, or finds players for BAB-012 or BAB-042
-- Last done: BAB-048
+- Next: BAB-041
+- Last done: BAB-040
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -21,14 +21,8 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
-- [ ] BAB-040: Decide what to do when Babbage makes up a rude word
-  - Blocked: the user decides whether to filter. Recommended: skip words from a short list and roll again, because the ending is the moment players will share.
-  - Spec: Story, Ending of chapter 3, Babbage's voice, Temperature · Files: `crates/core/src/speaking.rs`, `docs/SPEC.md`
-  - Note: the names are random, and one of the 12 in the picture `words-solved` is “ass”. Skipping keeps every word the model's own, so nothing comes from a script. Real names that only contain such a word have to stay.
-  - Done when: the choice is in SPEC.md; if names are filtered, a test makes 2,000 at each of several temperatures and none on the list is shown, the ending still says five different names with one new, and the counts of new and known names stay right.
-
 - [ ] BAB-041: Settle the name, the price, and the licences
-  - Blocked: the user decides whether the game is called Babbage, whether it stays free, and which licence the code gets.
+  - Decided by the user on 2026-12-24: the game is called Babbage, it is free, and the code is under MIT.
   - Spec: Open questions · Files: `LICENSE`, `README.md`, `game/project.godot`, `docs/SPEC.md`
   - Note: settle the name before release, because the save folder is named after it. The repository is public but has no licence, so nobody else may legally reuse the code. Whatever the user chooses, downloads need the licence of Godot (MIT), including the parts it is made of, and those of the Rust libraries. godot-rust is under MPL-2.0, which also asks for a pointer to its source code. The Windows library also contains parts of MinGW-w64 and GCC.
   - Done when: the choices are in SPEC.md and no longer open questions; the repository has the chosen licence; both downloads hold every notice they need, and the check fails if one is missing.
@@ -40,7 +34,7 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-040, BAB-041, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-041 and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version
