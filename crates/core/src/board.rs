@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::slice;
 
+use crate::names::SYMBOLS;
 use crate::value::{Shape, Value};
 
 pub const DIAL_LIMIT: f64 = 10.0;
@@ -9,6 +10,8 @@ const DIAL_STEPS_PER_UNIT: f64 = 100.0;
 pub const NEURON_CLUES: usize = 3;
 pub const LAYER_NEURONS: usize = 3;
 const NEURON_DIALS: usize = NEURON_CLUES + 1;
+const BUNDLE_PLACES: usize = 3;
+const SAME_WITHIN: f64 = 1e-6;
 pub const NUDGE: f64 = 0.1;
 pub const INCOMING_BLAME: &str = "incoming blame";
 
@@ -66,10 +69,13 @@ pub enum PartKind {
     TotalBackward,
     NeuronBackward,
     SplitBackward,
+    Match,
+    Bundle,
+    LetterInput,
 }
 
 impl PartKind {
-    const ALL: [Self; 19] = [
+    const ALL: [Self; 22] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -89,6 +95,9 @@ impl PartKind {
         Self::TotalBackward,
         Self::NeuronBackward,
         Self::SplitBackward,
+        Self::Match,
+        Self::Bundle,
+        Self::LetterInput,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -116,6 +125,9 @@ impl PartKind {
             Self::TotalBackward => "total_backward",
             Self::NeuronBackward => "neuron_backward",
             Self::SplitBackward => "split_backward",
+            Self::Match => "match",
+            Self::Bundle => "bundle",
+            Self::LetterInput => "letter_input",
         }
     }
 
@@ -140,6 +152,9 @@ impl PartKind {
             Self::TotalBackward => "Total, backward",
             Self::NeuronBackward => "Neuron, backward",
             Self::SplitBackward => "Split, backward",
+            Self::Match => "Match",
+            Self::Bundle => "Bundle",
+            Self::LetterInput => "Letter input",
         }
     }
 
@@ -174,11 +189,12 @@ impl PartKind {
             Self::MultiplyBackward => &[Need::Anything; 3],
             Self::Error | Self::Nudge | Self::Step | Self::ErrorBackward => &[Need::Number; 2],
             Self::SeveralDials => &[Need::Number; 3],
+            Self::Bundle => &[Need::Number; BUNDLE_PLACES],
             Self::AverageError => &[Need::Number; 4],
             Self::Total => &[Need::AnyList],
             Self::Dot => &[Need::AnyList; 2],
             Self::Neuron | Self::Layer => &[Need::ListOf(NEURON_CLUES)],
-            Self::TotalBackward => &[Need::Number],
+            Self::TotalBackward | Self::Match | Self::LetterInput => &[Need::Number],
             Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
         }
     }
@@ -199,12 +215,15 @@ impl PartKind {
             Self::MultiplyBackward => &["a", "b", INCOMING_BLAME],
             Self::NeuronBackward => &["clues", INCOMING_BLAME],
             Self::SplitBackward => &["road A", "road B"],
+            Self::Match => &["number"],
+            Self::LetterInput => &["letter"],
             Self::Dial
             | Self::Multiply
             | Self::Add
             | Self::SeveralDials
             | Self::Total
-            | Self::Bend => &[],
+            | Self::Bend
+            | Self::Bundle => &[],
         }
     }
 
@@ -225,7 +244,7 @@ impl PartKind {
 
     pub fn dial_count(self) -> usize {
         match self {
-            Self::Dial | Self::Step => 1,
+            Self::Dial | Self::Step | Self::Match => 1,
             Self::SeveralDials => 3,
             Self::Neuron => NEURON_DIALS,
             Self::Layer => LAYER_NEURONS * NEURON_DIALS,
@@ -242,7 +261,9 @@ impl PartKind {
             | Self::ErrorBackward
             | Self::TotalBackward
             | Self::NeuronBackward
-            | Self::SplitBackward => 0,
+            | Self::SplitBackward
+            | Self::Bundle
+            | Self::LetterInput => 0,
         }
     }
 
@@ -283,7 +304,8 @@ impl PartKind {
             | Self::Nudge
             | Self::AddBackward
             | Self::MultiplyBackward
-            | Self::ErrorBackward => self.input_names(),
+            | Self::ErrorBackward
+            | Self::LetterInput => self.input_names(),
             Self::Dot => &["clues", "dials"],
             Self::Neuron => &["clues", "dials", "start"],
             Self::Dial
@@ -296,7 +318,9 @@ impl PartKind {
             | Self::Step
             | Self::TotalBackward
             | Self::NeuronBackward
-            | Self::SplitBackward => &[],
+            | Self::SplitBackward
+            | Self::Match
+            | Self::Bundle => &[],
         }
     }
 
@@ -313,14 +337,17 @@ impl PartKind {
             | Self::MultiplyBackward
             | Self::ErrorBackward
             | Self::NeuronBackward
-            | Self::SplitBackward => true,
+            | Self::SplitBackward
+            | Self::LetterInput => true,
             Self::Dial
             | Self::Multiply
             | Self::Add
             | Self::Total
             | Self::Layer
             | Self::Bend
-            | Self::TotalBackward => false,
+            | Self::TotalBackward
+            | Self::Match
+            | Self::Bundle => false,
         }
     }
 
@@ -347,6 +374,8 @@ impl PartKind {
             }
             Self::Layer => vec![Some(Shape::List(LAYER_NEURONS))],
             Self::TotalBackward => vec![each_clue],
+            Self::Bundle => vec![Some(Shape::List(BUNDLE_PLACES))],
+            Self::LetterInput => vec![Some(Shape::List(SYMBOLS))],
             Self::NeuronBackward => vec![each_clue, Some(Shape::Number)],
             _ => vec![Some(Shape::Number)],
         })
@@ -390,6 +419,12 @@ impl PartKind {
                 let for_dials = clues.iter().map(|clue| clue * blame[0]).collect();
                 return vec![Value::List(for_dials), Value::Number(blame[0])];
             }
+            Self::Bundle => return vec![Value::List(numbers)],
+            Self::LetterInput => {
+                let places = (0..SYMBOLS).map(|symbol| one_if_same(numbers[0], symbol as f64));
+                return vec![Value::List(places.collect())];
+            }
+            Self::Match => one_if_same(numbers[0], dials[0]),
             Self::Dial => dials[0],
             Self::Error => squared_error(numbers[0], numbers[1]),
             Self::ErrorBackward => 2.0 * (numbers[0] - numbers[1]),
@@ -505,6 +540,14 @@ fn neurons_in_layer(dials: &[f64]) -> impl Iterator<Item = Vec<f64>> {
             .copied()
             .collect()
     })
+}
+
+fn one_if_same(first: f64, second: f64) -> f64 {
+    if (first - second).abs() < SAME_WITHIN {
+        1.0
+    } else {
+        0.0
+    }
 }
 
 fn dot(first: &[f64], second: &[f64]) -> f64 {
@@ -985,6 +1028,28 @@ mod tests {
     }
 
     #[test]
+    fn letter_input_puts_a_1_in_the_place_of_its_symbol_only() {
+        for symbol in 0..SYMBOLS {
+            let list = PartKind::LetterInput.outputs(&[Value::Letter(symbol as f64)], &[]);
+            let mut expected = vec![0.0; SYMBOLS];
+            expected[symbol] = 1.0;
+            assert_eq!(list, [Value::List(expected)]);
+        }
+        for stray in [-1.0, 0.5, 27.0, f64::NAN] {
+            let list = PartKind::LetterInput.outputs(&[Value::Number(stray)], &[]);
+            assert_eq!(list, [Value::List(vec![0.0; SYMBOLS])]);
+        }
+    }
+
+    #[test]
+    fn a_match_forgives_only_rounding() {
+        for (number, result) in [(0.3, 1.0), (0.31, 0.0), (-0.3, 0.0)] {
+            let sent = PartKind::Match.outputs(&[Value::Number(number)], &[0.1 + 0.2]);
+            assert_eq!(sent, [Value::Number(result)]);
+        }
+    }
+
+    #[test]
     fn a_dial_sends_out_its_setting_and_stays_within_reach() {
         let mut example = example();
         let dial = example.board.add_part(PartKind::Dial);
@@ -1189,7 +1254,7 @@ mod tests {
     ) -> f64 {
         let mut inputs = inputs.to_vec();
         match &mut inputs[nudged.0] {
-            Value::Number(number) => *number += nudge,
+            Value::Number(number) | Value::Letter(number) => *number += nudge,
             Value::List(numbers) => numbers[nudged.1] += nudge,
         }
         let output = kind.outputs(&inputs, &[]).remove(0);
@@ -1518,7 +1583,7 @@ mod tests {
                 None => remaining -= numbers.len(),
             }
             match value {
-                Value::Number(_) => Value::Number(numbers[0]),
+                Value::Number(_) | Value::Letter(_) => Value::Number(numbers[0]),
                 Value::List(_) => Value::List(numbers),
             }
         });

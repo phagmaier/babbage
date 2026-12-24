@@ -4,6 +4,7 @@ extends VBoxContainer
 signal changed
 signal settled
 signal opening_requested(part: BuiltView)
+signal refreshed
 
 const END_EDGE := 16.0
 const DROP_REACH := 30.0
@@ -16,6 +17,7 @@ const COLUMN_SHIFT := 28.0
 const ROW_SHIFT := 124.0
 const PLACES_TO_TRY := 24
 const PART_GAP := 24.0
+const NO_LIST := Vector2i(Board.NOTHING, 0)
 const NO_PICK_MESSAGE := "Take a wire from a filled dot first, then choose this one."
 const LOCKED_LOOK := Color(1, 1, 1, 0.4)
 const HELP_LOCKED := "The board is locked while Babbage trains."
@@ -36,6 +38,8 @@ var loose_end := NOWHERE
 var drag_start := NOWHERE
 var is_for_looking := false
 var is_locked := false
+var symbols := 0
+var chosen_list := NO_LIST
 
 @onready var toolbar: HBoxContainer = %Toolbar
 @onready var part_buttons: HFlowContainer = %PartButtons
@@ -62,6 +66,7 @@ func open(
 	level: Level, kinds: PackedStringArray, restored: Board, places: PackedVector2Array
 ) -> void:
 	board = restored
+	symbols = level.symbols()
 	for kind in kinds:
 		offer_part(kind)
 	add_ends(board.input_nodes(), level.input_names(), NodeView.create_input, inputs)
@@ -130,13 +135,15 @@ func adopt_part(id: int) -> PartView:
 
 
 func create_part(id: int) -> PartView:
-	if board.is_built_by_player(id) or not board.output_names(id).is_empty():
+	if board.neurons_side_by_side(id):
+		return LayerView.create_layer(board, id)
+	var has_dials := board.dial_count(id) > 0
+	var needs_rows := not board.output_names(id).is_empty() or has_dials and board.input_count(id) > 0
+	if board.is_built_by_player(id) or needs_rows:
 		var built := BuiltView.create_built(board, id)
 		built.opening_requested.connect(opening_requested.emit)
 		return built
-	if board.neurons_side_by_side(id):
-		return LayerView.create_layer(board, id)
-	if board.dial_count(id):
+	if has_dials:
 		return DialView.create_dial(id, board.title_of(id))
 	return PartView.create(id, board.title_of(id), board.input_count(id))
 
@@ -275,6 +282,55 @@ func follow_focus(control: Control) -> void:
 		loose_end = control.center_in(surface) if not control.is_output else NOWHERE
 		refresh_wires()
 	refresh_help()
+	if control and is_ancestor_of(control):
+		choose_list(list_at(control))
+
+
+func choose_list(outlet: Vector2i) -> void:
+	if has_symbols(outlet):
+		chosen_list = outlet
+		refreshed.emit()
+
+
+func list_at(control: Control) -> Vector2i:
+	if control is Port:
+		if control.is_output:
+			return Vector2i(control.node_id, control.slot)
+		return Vector2i(
+			board.wire_source(control.node_id, control.slot),
+			board.wire_source_slot(control.node_id, control.slot)
+		)
+	return first_list_from(control) if control is NodeView else NO_LIST
+
+
+func first_list_from(view: NodeView) -> Vector2i:
+	for slot in view.value_labels.size():
+		var outlet := Vector2i(view.node_id, slot)
+		if has_symbols(outlet):
+			return outlet
+	return NO_LIST
+
+
+func has_symbols(outlet: Vector2i) -> bool:
+	return views.has(outlet.x) and board.list_length(outlet.x, outlet.y) == symbols
+
+
+func list_to_read() -> Vector2i:
+	if has_symbols(chosen_list):
+		return chosen_list
+	for layer: Control in [outputs, parts, inputs]:
+		for view: NodeView in layer.get_children():
+			var outlet := first_list_from(view)
+			if outlet != NO_LIST:
+				return outlet
+	return NO_LIST
+
+
+func title_of_list(outlet: Vector2i) -> String:
+	var view := views[outlet.x]
+	if view.output_names:
+		return "%s of %s" % [view.output_names[outlet.y], view.title]
+	return view.title
 
 
 func accept_change() -> void:
@@ -320,6 +376,7 @@ func refresh() -> void:
 			var takes_blame := is_blame if is_end else wired and board.carries_blame(source)
 			port.show_state(wired, takes_blame, false, picked != null)
 	refresh_wires()
+	refreshed.emit()
 
 
 func refresh_wires() -> void:

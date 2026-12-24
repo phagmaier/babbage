@@ -41,6 +41,7 @@ static func build() -> Theme:
 	add_case_card(theme, CASE_CARD, Palette.TEXT, Palette.LINE)
 	add_case_card(theme, PASSED_CASE, Palette.PASS, Palette.PASS)
 	add_case_card(theme, MISSED_CASE, Palette.FAIL, Palette.FAIL)
+	add_item_list(theme)
 	theme.set_stylebox(&"focus", &"ScrollContainer", focus_box())
 	return theme
 
@@ -109,6 +110,25 @@ static func add_case_card(theme: Theme, variation: StringName, text: Color, edge
 	theme.set_stylebox(&"hover", variation, button_box(Palette.PANEL, edge, 1))
 	theme.set_stylebox(&"pressed", variation, button_box(Palette.LINE, edge, 2))
 	theme.set_stylebox(&"hover_pressed", variation, button_box(Palette.LINE, edge, 2))
+
+
+static func add_item_list(theme: Theme) -> void:
+	var panel := box(Palette.INK, Palette.LINE, 1)
+	panel.set_content_margin_all(5)
+	theme.set_stylebox(&"panel", &"ItemList", panel)
+	theme.set_stylebox(&"focus", &"ItemList", box(Color.TRANSPARENT, Palette.TEXT, 2))
+	theme.set_font_size(&"font_size", &"ItemList", 14)
+	theme.set_constant(&"h_separation", &"ItemList", 6)
+	theme.set_constant(&"v_separation", &"ItemList", 2)
+	for state: StringName in [
+		&"font_color", &"font_hovered_color", &"font_selected_color", &"font_hovered_selected_color"
+	]:
+		theme.set_color(state, &"ItemList", Palette.TEXT)
+	for state: StringName in [&"hovered", &"cursor_unfocused", &"selected"]:
+		theme.set_stylebox(state, &"ItemList", StyleBoxEmpty.new())
+	for state: StringName in [&"cursor", &"selected_focus", &"hovered_selected_focus"]:
+		theme.set_stylebox(state, &"ItemList", box(Color.TRANSPARENT, Palette.TEXT, 1))
+	theme.set_stylebox(&"hovered_selected", &"ItemList", StyleBoxEmpty.new())
 
 
 static func set_button_text(theme: Theme, type: StringName, color: Color) -> void:

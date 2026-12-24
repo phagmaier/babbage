@@ -11,6 +11,7 @@ use crate::board::{
 };
 use crate::curve::{Curve, Spot};
 use crate::mix_map::{self, Mix, MixMap};
+use crate::names::{SYMBOLS, symbol_name};
 use crate::number_text::number_text;
 use crate::random::Random;
 use crate::training::{Example, Settings};
@@ -31,6 +32,7 @@ const SLOPE_LINE_REACH: f64 = 2.0;
 const SPLIT: &str = "split";
 const ANSWER: &str = "answer";
 const ROADS: [&str; 2] = ["road A", "road B"];
+const TOO_BIG: &str = "The numbers on your board grew too big to use.";
 
 #[derive(Debug)]
 pub struct Level {
@@ -91,9 +93,12 @@ impl Task {
         }
     }
 
-    fn output_shape(&self, output: usize) -> Shape {
+    fn output_shape(&self, output: usize, inputs: &[Input]) -> Shape {
         match self {
             Self::BackwardSide(blamed) => blamed[output].shape(),
+            Self::Build(parts) if parts[output] == PartKind::LetterInput => {
+                Shape::List(alphabet(inputs))
+            }
             _ => Shape::Number,
         }
     }
@@ -144,8 +149,26 @@ pub struct Input {
     pub name: String,
     signal: Signal,
     shape: Shape,
-    lowest: f64,
-    highest: f64,
+    range: InputRange,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum InputRange {
+    Between(f64, f64),
+    Symbols(usize),
+}
+
+impl Input {
+    fn symbols(&self) -> Option<usize> {
+        match self.range {
+            InputRange::Symbols(symbols) => Some(symbols),
+            InputRange::Between(..) => None,
+        }
+    }
+}
+
+fn alphabet(inputs: &[Input]) -> usize {
+    inputs.iter().find_map(Input::symbols).unwrap_or(SYMBOLS)
 }
 
 #[derive(Debug)]
@@ -210,6 +233,10 @@ enum Miss<'a> {
         expected: f64,
         actual: f64,
     },
+    WrongPlaces {
+        wanted: Value,
+        actual: Value,
+    },
 }
 
 enum Fault<'a> {
@@ -245,6 +272,9 @@ impl Miss<'_> {
                 output,
                 without_blame,
             } => return unreached_meaning(output, without_blame),
+            Self::WrongPlaces { wanted, actual } => {
+                return format!("Case {}: {}", case + 1, places_meaning(wanted, actual));
+            }
             Self::Wrong {
                 fault,
                 output,
@@ -328,7 +358,7 @@ impl Miss<'_> {
         let meaning = if actual.is_finite() {
             meaning
         } else {
-            "The numbers on your board grew too big to use.".to_owned()
+            TOO_BIG.to_owned()
         };
         format!("Case {case}: {comparison} {meaning}")
     }
@@ -341,6 +371,44 @@ fn unreached_meaning(output: &str, without_blame: &[String]) -> String {
         [others @ .., last] => format!(", so {}, and {last} get no blame", others.join(", ")),
     };
     format!("Nothing is reaching “{output}” yet{consequence}.")
+}
+
+fn places_meaning(wanted: &Value, actual: &Value) -> String {
+    let holding_1 = |list: &Value| -> Vec<String> {
+        let numbered = list.numbers().iter().enumerate();
+        numbered
+            .filter(|(_, number)| agree(1.0, **number))
+            .map(|(symbol, _)| symbol_name(symbol))
+            .collect()
+    };
+    let symbol = holding_1(wanted).join("");
+    let is_switch = |number: f64| agree(0.0, number) || agree(1.0, number);
+    let mut numbered = actual.numbers().iter().enumerate();
+    let odd_one = numbered.find(|(_, number)| !is_switch(**number));
+    let meaning = match (odd_one, &holding_1(actual)[..]) {
+        (Some((_, number)), _) if !number.is_finite() => TOO_BIG.to_owned(),
+        (Some((place, number)), _) => format!(
+            "The place for {} is {}, but a place can only be 0 or 1.",
+            symbol_name(place),
+            number_text(*number)
+        ),
+        (None, []) => format!("No place is 1, so Babbage can’t tell that it was {symbol}."),
+        (None, [only]) => {
+            format!("The 1 is in the place for {only}, so Babbage would take it for {only}.")
+        }
+        (None, [first, second]) => format!(
+            "The places for {first} and {second} are both 1, so Babbage can’t tell which it was."
+        ),
+        (None, [others @ .., last]) => format!(
+            "The places for {}, and {last} are all 1, so Babbage can’t tell which it was.",
+            others.join(", ")
+        ),
+    };
+    format!(
+        "{symbol} should become {}, but yours is {}. {meaning}",
+        wanted.text(),
+        actual.text()
+    )
 }
 
 fn cancelling_meaning(distance: f64, when_low: f64, when_high: f64) -> String {
@@ -444,6 +512,10 @@ impl Level {
             board.add_output(output.signal, output.shape);
         }
         board
+    }
+
+    pub fn symbols(&self) -> usize {
+        alphabet(&self.inputs)
     }
 
     pub fn visible_cases(&self) -> usize {
@@ -744,21 +816,24 @@ impl Level {
         };
         let wanted = self.expected(output, case);
         let mut places = wanted.numbers().iter().zip(actual.numbers()).enumerate();
-        let (place, (expected, actual)) =
+        let (place, (expected, actual_here)) =
             places.find(|(_, (expected, actual))| !self.is_met(**expected, **actual))?;
+        if matches!(&self.task, Task::Build(parts) if parts[output] == PartKind::LetterInput) {
+            return Some(Miss::WrongPlaces { wanted, actual });
+        }
         let fault = match (&self.task, self.spot(case)) {
             (Task::Descend { label, .. }, Some(spot)) => Fault::OffTheBottom {
                 label,
                 slope: spot.curve.slope_at(spot.setting),
                 path: self.path(board, &spot.curve, spot.setting),
             },
-            _ => self.fault(board, output, place, &self.cases[case], *actual),
+            _ => self.fault(board, output, place, &self.cases[case], *actual_here),
         };
         Some(Miss::Wrong {
             fault,
             output: self.name_of_place(output, place),
             expected: *expected,
-            actual: *actual,
+            actual: *actual_here,
         })
     }
 
@@ -868,7 +943,11 @@ impl Level {
                 let ingredients = &case[..part.built_from().len()];
                 let (inputs, dials) = ingredients.split_at(part.input_count());
                 let dials: Vec<f64> = dials.iter().flat_map(Value::numbers).copied().collect();
-                return part.outputs(inputs, &dials).remove(0);
+                let result = part.outputs(inputs, &dials).remove(0);
+                return match self.outputs[output].shape {
+                    Shape::Number => result,
+                    Shape::List(length) => Value::List(result.numbers()[..length].to_vec()),
+                };
             }
         };
         Value::Number(number)
@@ -898,10 +977,11 @@ impl Level {
     }
 
     fn praise(&self, parts_used: usize) -> String {
-        let cases = format!(
-            "All {} cases pass, including {GENERATED_CASES} you hadn’t seen.",
-            self.cases.len()
-        );
+        let count = self.cases.len();
+        let cases = match count - self.visible_cases {
+            0 => format!("All {count} cases pass."),
+            unseen => format!("All {count} cases pass, including {unseen} you hadn’t seen."),
+        };
         format!("{cases} {}", self.parts_verdict(parts_used))
     }
 
@@ -1062,8 +1142,9 @@ struct InputEntry {
     name: String,
     signal: SignalName,
     length: Option<usize>,
-    lowest: f64,
-    highest: f64,
+    symbols: Option<usize>,
+    lowest: Option<f64>,
+    highest: Option<f64>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -1153,6 +1234,8 @@ impl LevelFile {
             (Some(_), _) => return Err("a map needs an error_limit".to_owned()),
         };
 
+        let output_shape = |index| puzzle.task.output_shape(index, &puzzle.inputs);
+
         Ok(Level {
             title: self.title,
             story: self.story,
@@ -1161,13 +1244,12 @@ impl LevelFile {
             hints: self.hints,
             parts,
             unlocks,
-            inputs: puzzle.inputs,
             outputs: self
                 .outputs
                 .into_iter()
                 .enumerate()
                 .map(|(index, output)| Output {
-                    shape: puzzle.task.output_shape(index),
+                    shape: output_shape(index),
                     signal: match output.blame_for {
                         Some(_) => Signal::Blame,
                         None => Signal::Forward,
@@ -1175,6 +1257,7 @@ impl LevelFile {
                     name: output.name,
                 })
                 .collect(),
+            inputs: puzzle.inputs,
             training_loop: None,
             contest,
             map,
@@ -1220,7 +1303,7 @@ impl LevelFile {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let visible_cases = cases.len();
-        cases.extend(generated_cases(&inputs));
+        cases.extend(unseen_cases(&inputs, &cases));
         let noise = self.pattern.as_ref().map_or(0.0, |pattern| pattern.noise);
         task = with_error_limit(task, self.error_limit, noise, &cases)?;
         Ok(Puzzle {
@@ -1346,8 +1429,7 @@ fn number_between(name: &str, limit: f64) -> Input {
         name: name.to_owned(),
         signal: Signal::Forward,
         shape: Shape::Number,
-        lowest: -limit,
-        highest: limit,
+        range: InputRange::Between(-limit, limit),
     }
 }
 
@@ -1401,11 +1483,29 @@ impl TrainingEntry {
 impl InputEntry {
     fn read(&self) -> Result<Input, String> {
         let name = self.name.clone();
-        if !(self.lowest.is_finite() && self.highest.is_finite() && self.lowest < self.highest) {
-            return Err(format!(
-                "“{name}” needs a lowest value below its highest value"
-            ));
-        }
+        let range = match (self.symbols, self.lowest, self.highest) {
+            (Some(symbols), None, None) if self.length.is_none() => {
+                if !(2..=SYMBOLS).contains(&symbols) {
+                    return Err(format!("“{name}” needs from 2 to {SYMBOLS} symbols"));
+                }
+                InputRange::Symbols(symbols)
+            }
+            (Some(_), ..) => {
+                return Err(format!(
+                    "“{name}” is a letter, so it can’t have a length, lowest, or highest"
+                ));
+            }
+            (None, Some(lowest), Some(highest))
+                if lowest.is_finite() && highest.is_finite() && lowest < highest =>
+            {
+                InputRange::Between(lowest, highest)
+            }
+            _ => {
+                return Err(format!(
+                    "“{name}” needs a lowest value below its highest value"
+                ));
+            }
+        };
         if self.length == Some(0) {
             return Err(format!("“{name}” needs a length of at least 1"));
         }
@@ -1416,8 +1516,7 @@ impl InputEntry {
                 SignalName::Forward => Signal::Forward,
                 SignalName::Blame => Signal::Blame,
             },
-            lowest: self.lowest,
-            highest: self.highest,
+            range,
         })
     }
 }
@@ -1567,6 +1666,9 @@ fn check_ingredients(part: PartKind, inputs: &[Input]) -> Result<(), String> {
             needed.join(", ")
         ));
     }
+    if part == PartKind::LetterInput && inputs[0].symbols().is_none() {
+        return Err(format!("“{name}” needs an input with symbols"));
+    }
     let (arriving, dials) = inputs[..needed.len()].split_at(part.input_count());
     let shapes: Vec<_> = arriving.iter().map(|input| Some(input.shape)).collect();
     part.output_shapes(&shapes)
@@ -1714,6 +1816,20 @@ fn input_values(values: &BTreeMap<String, Value>, inputs: &[Input]) -> Result<Ve
             let Some(value) = values.get(name) else {
                 return Err(format!("has no value for “{name}”"));
             };
+            match (value, input.symbols()) {
+                (Value::Letter(symbol), Some(symbols)) if *symbol >= symbols as f64 => {
+                    return Err(format!(
+                        "needs one of the first {symbols} symbols for “{name}”"
+                    ));
+                }
+                (Value::Number(_) | Value::List(_), Some(_)) => {
+                    return Err(format!("needs a letter for “{name}”"));
+                }
+                (Value::Letter(_), None) => {
+                    return Err(format!("needs {needed} for “{name}”, not a letter"));
+                }
+                _ => {}
+            }
             let given = value.shape();
             if given != needed {
                 return Err(format!("needs {needed} for “{name}”, not {given}"));
@@ -1723,6 +1839,16 @@ fn input_values(values: &BTreeMap<String, Value>, inputs: &[Input]) -> Result<Ve
             }
             Ok(value.clone())
         })
+        .collect()
+}
+
+fn unseen_cases(inputs: &[Input], seen: &[Vec<Value>]) -> Vec<Vec<Value>> {
+    let [Some(symbols)] = inputs.iter().map(Input::symbols).collect::<Vec<_>>()[..] else {
+        return generated_cases(inputs);
+    };
+    (0..symbols)
+        .map(|symbol| vec![Value::Letter(symbol as f64)])
+        .filter(|case| !seen.contains(case))
         .collect()
 }
 
@@ -1739,8 +1865,14 @@ fn generated_cases(inputs: &[Input]) -> Vec<Vec<Value>> {
 }
 
 fn generated_value(input: &Input, random: &mut Random) -> Value {
+    let (lowest, highest) = match input.range {
+        InputRange::Between(lowest, highest) => (lowest, highest),
+        InputRange::Symbols(symbols) => {
+            return Value::Letter(random.between(0.0, symbols as f64).floor());
+        }
+    };
     let mut number = || {
-        let value = random.between(input.lowest, input.highest);
+        let value = random.between(lowest, highest);
         (value * GENERATED_STEPS_PER_UNIT).round() / GENERATED_STEPS_PER_UNIT
     };
     match input.shape {
@@ -1769,6 +1901,7 @@ mod tests {
     const WHERE_BLAME_BEGINS: &str = include_str!("../../../game/levels/2-05.toml");
     const THE_CHAIN: &str = include_str!("../../../game/levels/2-06.toml");
     const TWO_ROADS: &str = include_str!("../../../game/levels/2-07.toml");
+    const LETTERS_IN: &str = include_str!("../../../game/levels/3-01.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -3008,7 +3141,16 @@ mod tests {
                 "case 1 needs a list of 3 for “clues”, not a list of 2",
             ),
             ("[4, 10, 5]", "4", "not a single number"),
-            ("[4, 10, 5]", "\"4\"", "a number or a list of numbers"),
+            (
+                "[4, 10, 5]",
+                "\"4\"",
+                "a number, a list of numbers, or a letter",
+            ),
+            (
+                "[4, 10, 5]",
+                "\"d\"",
+                "a list of 3 for “clues”, not a letter",
+            ),
             ("[4, 10, 5]", "[4, nan, 5]", "ordinary numbers for “clues”"),
             (
                 "length = 3",
@@ -3299,6 +3441,139 @@ mod tests {
             let message = Level::parse("2-02.toml", &text).unwrap_err().to_string();
             assert!(message.contains(problem), "{message}");
         }
+    }
+
+    fn matches_in_a_bundle(level: &Level, settings: [f64; 3]) -> Board {
+        let mut board = level.empty_board();
+        let letter = board.inputs().next().unwrap();
+        let bundle = board.add_part(PartKind::Bundle);
+        for (slot, setting) in settings.into_iter().enumerate() {
+            let node = board.add_part(PartKind::Match);
+            board.turn_dial(node, 0, setting);
+            board.connect(letter, Socket { node, slot: 0 }).unwrap();
+            board.connect(node, Socket { node: bundle, slot }).unwrap();
+        }
+        deliver(&mut board, bundle, 0);
+        board
+    }
+
+    #[test]
+    fn a_match_for_every_place_turns_letters_into_lists() {
+        let level = Level::parse("3-01.toml", LETTERS_IN).unwrap();
+        let board = matches_in_a_bundle(&level, [0.0, 1.0, 2.0]);
+        let report = level.test(&board);
+        assert_eq!(report.missed, []);
+        assert_eq!(
+            report.message,
+            "All 3 cases pass. You used the fewest parts possible: 4."
+        );
+        let texts = [0, 1, 2].map(|case| level.case_text(case));
+        let texts = texts.each_ref().map(|text| text.replace('\u{a0}', " "));
+        assert_eq!(texts, ["letter b (2)", "letter end (0)", "letter a (1)"]);
+        assert_eq!(
+            level.comparisons(&board, 0)[0].wanted,
+            Value::List(vec![0.0, 0.0, 1.0])
+        );
+    }
+
+    #[test]
+    fn each_kind_of_wrong_list_is_explained() {
+        let level = Level::parse("3-01.toml", LETTERS_IN).unwrap();
+        for (settings, message) in [
+            (
+                [0.0, 2.0, 1.0],
+                "Case 1: “b” should become [0, 0, 1], but yours is [0, 1, 0]. \
+                 The 1 is in the place for “a”, so Babbage would take it for “a”.",
+            ),
+            (
+                [0.0, 0.0, 0.0],
+                "Case 1: “b” should become [0, 0, 1], but yours is [0, 0, 0]. \
+                 No place is 1, so Babbage can’t tell that it was “b”.",
+            ),
+            (
+                [0.0, 2.0, 2.0],
+                "Case 1: “b” should become [0, 0, 1], but yours is [0, 1, 1]. \
+                 The places for “a” and “b” are both 1, so Babbage can’t tell which it was.",
+            ),
+            (
+                [2.0, 2.0, 2.0],
+                "Case 1: “b” should become [0, 0, 1], but yours is [1, 1, 1]. \
+                 The places for the end mark, “a”, and “b” are all 1, so Babbage can’t tell which it was.",
+            ),
+            (
+                [1.0, 0.0, 2.0],
+                "Case 2: the end mark should become [1, 0, 0], but yours is [0, 1, 0]. \
+                 The 1 is in the place for “a”, so Babbage would take it for “a”.",
+            ),
+        ] {
+            let board = matches_in_a_bundle(&level, settings);
+            assert_eq!(level.test(&board).message, message);
+        }
+
+        let mut board = level.empty_board();
+        let letter = board.inputs().next().unwrap();
+        let node = board.add_part(PartKind::Bundle);
+        for slot in 0..3 {
+            board.connect(letter, Socket { node, slot }).unwrap();
+        }
+        deliver(&mut board, node, 0);
+        assert_eq!(
+            level.test(&board).message,
+            "Case 1: “b” should become [0, 0, 1], but yours is [2, 2, 2]. \
+             The place for the end mark is 2, but a place can only be 0 or 1."
+        );
+        assert_eq!(
+            level.test(&level.empty_board()).message,
+            "Nothing is reaching “list” yet."
+        );
+    }
+
+    #[test]
+    fn the_whole_alphabet_is_tried_when_only_some_of_it_is_shown() {
+        let text = LETTERS_IN.replace("symbols = 3", "symbols = 27");
+        let level = Level::parse("3-01.toml", &text).unwrap();
+        let board = with_one_part(&level, PartKind::LetterInput, &[]);
+        assert!(
+            level
+                .test(&board)
+                .message
+                .starts_with("All 27 cases pass, including 24 you hadn’t seen.")
+        );
+    }
+
+    #[test]
+    fn malformed_letters_are_explained() {
+        for (sound, broken, problem) in [
+            ("\"b\"", "\"c\"", "case 1 needs one of the first 3 symbols"),
+            ("\"b\"", "2", "case 1 needs a letter for “letter”"),
+            ("\"b\"", "\"B\"", "a letter from a to z"),
+            ("symbols = 3", "symbols = 1", "from 2 to 27 symbols"),
+            ("symbols = 3", "symbols = 28", "from 2 to 27 symbols"),
+            (
+                "symbols = 3",
+                "symbols = 3\nlowest = 0",
+                "it can’t have a length, lowest, or highest",
+            ),
+            (
+                "symbols = 3",
+                "lowest = 0",
+                "a lowest value below its highest",
+            ),
+        ] {
+            assert!(LETTERS_IN.contains(sound), "{sound}");
+            let text = LETTERS_IN.replacen(sound, broken, 1);
+            let message = Level::parse("3-01.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+        let numbered = LETTERS_IN
+            .replace("symbols = 3", "lowest = 0\nhighest = 2")
+            .replace("\"b\"", "2")
+            .replace("\".\"", "0")
+            .replace("\"a\"", "1");
+        let message = Level::parse("3-01.toml", &numbered)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("needs an input with symbols"), "{message}");
     }
 
     #[test]

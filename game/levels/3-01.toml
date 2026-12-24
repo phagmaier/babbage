@@ -1,0 +1,32 @@
+title = "Letters in"
+story = [
+  "Babbage is going to learn names, one letter at a time. It also has to know where a name stops, so every name finishes with an end mark. That makes 27 symbols: the end mark, written “end”, and a to z.",
+  "Each symbol has a number: 0 for the end mark, 1 for a, 2 for b, and so on up to 26 for z. A neuron can’t use that number as it is. It would treat z as 26 times as much as a, and a letter isn’t an amount.",
+  "So give every symbol a place of its own in a list. The place of the symbol that came in is 1, and all the others are 0. This is called one-hot encoding.",
+  "Two parts are new. Match sends out 1 if a number is the same as the one on its dial, and 0 if it isn’t. Bundle puts three numbers into one list, in order from top to bottom.",
+  "Here the symbols stop at b, so three places are enough. The part you get for it has all 27. Below this text you can read a list place by place. Choose a part or a dot to read the list it carries.",
+]
+goal = "Turn the letter into a list where its own place is 1 and every other place is 0."
+hints = [
+  "Think about one place at a time. When should the place for b be 1, and when should it be 0?",
+  "A Match with its dial set to 2 answers the question “Is it b?” Every place needs its own question, so it needs its own Match, set to the number of its symbol.",
+  "Wire letter into three Matches and set their dials to 0, 1, and 2. Wire them into a Bundle in that order, from top to bottom, and the Bundle to “list”. In case 1 the letter is b, which is 2. Only the last Match sends out 1, so the list is [0, 0, 1].",
+]
+parts = ["match", "bundle"]
+fewest_parts = 4
+builds = ["letter_input"]
+unlocks = ["letter_input"]
+
+cases = [
+  { letter = "b" },
+  { letter = "." },
+  { letter = "a" },
+]
+
+[[inputs]]
+name = "letter"
+signal = "forward"
+symbols = 3
+
+[[outputs]]
+name = "list"

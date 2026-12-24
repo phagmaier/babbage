@@ -44,6 +44,7 @@ var shown_case := 0
 @onready var work: ScrollContainer = %Work
 @onready var board_view: BoardView = %Board
 @onready var loop: LoopPanel = %Loop
+@onready var list_reader: ListReader = %ListReader
 @onready var curve: CurvePanel = %Curve
 @onready var training_panel: TrainingPanel = %Training
 @onready var map: MixMapView = %MixMap
@@ -76,6 +77,7 @@ func _ready() -> void:
 	board_view.changed.connect(show_curve)
 	board_view.changed.connect(show_map)
 	board_view.settled.connect(keep_board)
+	board_view.refreshed.connect(read_list)
 	loop.changed.connect(forget_results)
 	loop.settled.connect(keep_loop)
 	curve.turned.connect(explore)
@@ -200,6 +202,7 @@ func look_inside(part: BuiltView) -> void:
 	opened_board = BOARD_SCENE.instantiate()
 	opened_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inside.add_child(opened_board)
+	opened_board.refreshed.connect(read_list)
 	opened_board.open_for_looking(contents.level, contents.board, contents.places)
 	inside_caption.text = contents.caption
 	work.hide()
@@ -215,6 +218,7 @@ func close_inside() -> void:
 	opened_board.queue_free()
 	opened_board = null
 	work.show()
+	read_list()
 	curve.visible = level.has_curve()
 	training_panel.visible = level.has_training()
 	opened_part.open_button.grab_focus(hide_focus)
@@ -224,6 +228,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if opened_board and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close_inside()
+
+
+func read_list() -> void:
+	list_reader.read(opened_board if opened_board else board_view)
 
 
 func offer_next_level() -> void:

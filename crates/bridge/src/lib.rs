@@ -4,6 +4,7 @@ use std::rc::Rc;
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
 use babbage_core::mix_map::{self, Mix};
+use babbage_core::names::symbol_label;
 use babbage_core::number_text::{number_text, told_apart, typed_number};
 use babbage_core::training;
 use babbage_core::training_loop::{self, LoopStep, StepResult};
@@ -483,6 +484,11 @@ impl Level {
     }
 
     #[func]
+    fn symbols(&self) -> u32 {
+        self.contents.symbols() as u32
+    }
+
+    #[func]
     fn visible_cases(&self) -> i64 {
         self.contents.visible_cases() as i64
     }
@@ -924,7 +930,12 @@ impl Board {
 
     #[func]
     fn add_part(&mut self, kind: GString) -> i64 {
-        part_kind(&kind).map_or(Self::NOTHING, |kind| self.wiring.add_part(kind).0.into())
+        let Some(kind) = part_kind(&kind) else {
+            return Self::NOTHING;
+        };
+        let part = self.wiring.add_part(kind);
+        self.settle();
+        part.0.into()
     }
 
     #[func]
@@ -1029,6 +1040,26 @@ impl Board {
             Some(Shape::List(length)) => *length as u32,
             Some(Shape::Number) | None => 0,
         }
+    }
+
+    #[func]
+    fn list_by_symbol(&self, node: u32, slot: u32) -> PackedStringArray {
+        match self.values.get(&outlet(node, slot)) {
+            Some(value) => texts(value.by_symbol()),
+            None => {
+                let symbols = 0..self.list_length(node, slot) as usize;
+                texts(symbols.map(|symbol| format!("{} {NO_VALUE}", symbol_label(symbol))))
+            }
+        }
+    }
+
+    #[func]
+    fn list_shares(&self, node: u32, slot: u32) -> PackedFloat64Array {
+        let value = self.values.get(&outlet(node, slot));
+        value.map_or_else(
+            || vec![0.0; self.list_length(node, slot) as usize].into(),
+            |value| value.shares_of_largest().into(),
+        )
     }
 
     fn kind(&self, part: u32) -> Option<PartKind> {

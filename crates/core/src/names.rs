@@ -30,6 +30,24 @@ pub fn spell(name: &[u8]) -> String {
         .collect()
 }
 
+pub fn symbol_label(symbol: usize) -> String {
+    match symbol {
+        0 => "end".to_owned(),
+        letter => spell(&[letter as u8]),
+    }
+}
+
+pub fn symbol_name(symbol: usize) -> String {
+    match symbol {
+        0 => "the end mark".to_owned(),
+        letter => format!("“{}”", symbol_label(letter)),
+    }
+}
+
+pub fn symbol_spelled(text: &str) -> Option<usize> {
+    (0..SYMBOLS).find(|symbol| spell(&[*symbol as u8]) == text)
+}
+
 pub struct SplitNames {
     pub training: Vec<Name>,
     pub held_out: Vec<Name>,
@@ -75,6 +93,18 @@ mod tests {
             parse_names("ada\nZoë\n").unwrap_err(),
             "line 2: \"Zoë\" must contain only the letters a to z"
         );
+    }
+
+    #[test]
+    fn every_symbol_is_read_back_from_its_spelling() {
+        for symbol in 0..SYMBOLS {
+            assert_eq!(symbol_spelled(&spell(&[symbol as u8])), Some(symbol));
+        }
+        for text in ["", "A", "ab", "end", "2", "é"] {
+            assert_eq!(symbol_spelled(text), None);
+        }
+        assert_eq!([0, 1, 26].map(symbol_label), ["end", "a", "z"]);
+        assert_eq!([0, 26].map(symbol_name), ["the end mark", "“z”"]);
     }
 
     #[test]

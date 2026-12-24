@@ -1937,6 +1937,129 @@ func check_damaged_save() -> void:
 	expect("the damaged save is kept", FileAccess.get_file_as_string(kept), "version = ")
 
 
+func check_letters() -> void:
+	await start_game(write_levels(levels_with_letters()), new_save_path())
+	await choose_level(0)
+	expect("letters open first", level.title.text, "3.1 Letters in")
+	expect("a case shows its letter and its number", card(0).text, "Case 1\nletter\u00a0b (2)\nneeded [0, 0, 1]\nlist –")
+	expect("a case shows the end mark", card(1).text.get_slice("\n", 1), "letter\u00a0end (0)")
+	expect("the board shows the letter", input_view(0).value_labels[0].text, "b (2)")
+	expect("there is no list to read yet", level.list_reader.visible, false)
+
+	var matches: Array[PartView] = [add_titled("Match"), add_titled("Match"), add_titled("Match")]
+	var bundle := add_titled("Bundle")
+	expect("a list can be read as soon as there is one", [level.list_reader.visible, places_read()],
+		[true, ["end –", "a –", "b –"]])
+	for slot in 3:
+		drag_wire(input_view(0), matches[slot].input_ports[0])
+		drag_wire(matches[slot], bundle.input_ports[slot])
+	drag_wire(bundle, output_view(0).input_ports[0])
+	expect("three Matches and a Bundle fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("no place at 1 is explained", level.message.text.contains("No place is 1"), true)
+	player.click(player.center(card(1)))
+	expect("several places at 1 are on the board", output_view(0).value_labels[0].text, "[1, 1, 1]")
+	type_dials(matches[1], ["2"])
+	type_dials(matches[2], ["1"])
+	player.click(player.center(level.run_button))
+	expect("the wrong place is explained", level.message.text.contains("The 1 is in the place for “a”"), true)
+	await picture("letters-wrong-place")
+	type_dials(matches[1], ["1"])
+	type_dials(matches[2], ["2"])
+	player.click(player.center(level.run_button))
+	expect("three Matches solve it", main.campaign.is_solved(0), true)
+	expect("Letter input joins the toolbox", level.message.text.ends_with("Letter input is now in your toolbox."), true)
+	player.click(player.center(card(2)))
+	expect("the list is read with its letters", places_read(), ["end 0", "a 1", "b 0"])
+	expect("no text overlaps", crowded_views(), [])
+	await picture("letters-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("letters fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("every place fits in the smallest window", places_cut_off(), [])
+	await picture("letters-smallest")
+
+
+func check_letter_input() -> void:
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var part: BuiltView = add_titled("Letter input")
+	drag_wire(input_view(0), part.input_ports[0])
+	drag_wire(part, output_view(0).input_ports[0])
+	expect("a long list is summed up", [part.value_labels[0].text, output_view(0).value_labels[0].text],
+		["q 1, rest 0", "q 1, rest 0"])
+	expect("a screen reader hears the sum", part.accessibility_name, "Letter input, q 1, rest 0")
+	expect("only the wire with the list says how long it is", list_lengths(), [27, 0])
+	expect("a card sums it up too", card(0).text.ends_with("needed q 1, rest 0\nlist q 1, rest 0"), true)
+	expect("no text overlaps with long lists", crowded_views(), [])
+	var texts := places_read()
+	expect("every place is there", [texts.size(), texts[0], texts[17], texts[26]], [27, "end 0", "q 1", "z 0"])
+	await picture("letter-input")
+	player.click(player.center(part.open_button))
+	expect("Letter input opens to the small wiring", [level.inside_caption.text.begins_with(
+		"Your wiring from 3.1, with the letter from its case 1."), ends_inside()], [true, ["[0, 0, 1]"]])
+	expect("the reader follows the opened wiring", places_read(), ["end 0", "a 0", "b 1"])
+	await picture("letter-input-opened")
+	player.click(player.center(level.close_button))
+	expect("closing brings the long list back", places_read().size(), 27)
+
+
+func check_reading_by_keyboard() -> void:
+	var reader := level.list_reader
+	var scale: PartView = add_titled("Multiply ×")
+	var sum: PartView = add_titled("Add +")
+	var part: PartView = board.parts.get_child(0)
+	drag_wire(part, scale.input_ports[0])
+	drag_wire(part, scale.input_ports[1])
+	drag_wire(part, sum.input_ports[0])
+	drag_wire(scale, sum.input_ports[1])
+	reach(sum)
+	expect("focusing a part reads its list", [reader.heading.text, places_read()[17]], ["Place by place: Add +", "q 2"])
+	player.click(output_view(0).get_global_rect().position + Vector2(40, 12))
+	expect("choosing an end reads its list", [reader.heading.text, places_read()[17]], ["Place by place: list", "q 1"])
+	reach(sum.input_ports[1])
+	expect("choosing an input dot reads what arrives", reader.heading.text, "Place by place: Multiply ×")
+	reach(reader.places)
+	for place in 6:
+		player.press(KEY_RIGHT)
+	expect("the Right key goes on to the next row", reader.places.get_selected_items(), PackedInt32Array([5]))
+	for place in 2:
+		player.press(KEY_LEFT)
+	expect("the Left key goes back to the row before", reader.places.get_selected_items(), PackedInt32Array([3]))
+	expect("the arrow keys stay in the list", root.gui_get_focus_owner(), reader.places)
+	player.type("q")
+	expect("a letter key jumps to its place", reader.places.get_selected_items(), PackedInt32Array([17]))
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("27 places fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no place is cut off", places_cut_off(), [])
+	await picture("letter-input-smallest")
+	reach(card(1))
+	player.press(KEY_ENTER)
+	expect("another case is read right away", [places_read()[0], places_read()[17]], ["end 1", "q 0"])
+	expect("the chosen place stays chosen", reader.places.get_selected_items(), PackedInt32Array([17]))
+
+
+func places_read() -> Array:
+	return Array(level.list_reader.shown_places())
+
+
+func places_cut_off() -> Array:
+	var places := level.list_reader.places
+	var room := Rect2(Vector2.ZERO, places.size)
+	var font := places.get_theme_font(&"font")
+	var font_size := places.get_theme_font_size(&"font_size")
+	var cut_off := []
+	if not main.get_global_rect().encloses(places.get_global_rect()):
+		cut_off.append("the whole list")
+	for place in places.item_count:
+		var shown := places.get_item_rect(place, false)
+		var text := places.get_item_text(place)
+		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		if not room.encloses(shown) or width > shown.size.x:
+			cut_off.append(text)
+	return cut_off
+
+
 func levels_from_error() -> Dictionary[String, String]:
 	var texts: Dictionary[String, String] = {}
 	for number in [3, 4, 5, 5]:
@@ -2016,6 +2139,20 @@ func levels_with_roads() -> Dictionary[String, String]:
 		+ ' "total_backward", "neuron_backward"]'
 	)
 	return {"1-01.toml": roads, "1-02.toml": roads}
+
+
+func levels_with_letters() -> Dictionary[String, String]:
+	var text := FileAccess.get_file_as_string("res://levels/3-01.toml").replace(
+		'parts = ["match", "bundle"]',
+		'parts = ["match", "bundle", "dial", "multiply", "add", "error", "average_error",'
+		+ ' "several_dials", "total", "dot", "neuron", "nudge", "step", "add_backward",'
+		+ ' "multiply_backward", "error_backward", "total_backward", "neuron_backward",'
+		+ ' "split_backward", "layer", "bend"]'
+	)
+	return {
+		"3-01.toml": text,
+		"3-02.toml": text.replace("symbols = 3", "symbols = 27").replace('"b"', '"q"'),
+	}
 
 
 func levels_with_loop() -> Dictionary[String, String]:

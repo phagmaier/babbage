@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
+use crate::names::SYMBOLS;
 use crate::save_file::{Opened, Progress, SaveFile, Work};
 use crate::training::{Settings, Target, Training};
 use crate::training_loop::{LoopRun, LoopStep, StepOrder};
@@ -273,7 +274,16 @@ impl Campaign {
             }
         })?;
         let (inside, places) = solution.restore(level.empty_board()).ok_or_else(nothing)?;
-        let (inputs, caption) = if kind.built_from().is_empty() {
+        let (inputs, caption) = if kind == PartKind::LetterInput {
+            (
+                level.values_on(&inside, 0),
+                format!(
+                    "Your wiring from {label}, with the letter from its case 1. It has {} places, \
+                     and this part has one for each of the {SYMBOLS} symbols.",
+                    level.symbols()
+                ),
+            )
+        } else if kind.built_from().is_empty() {
             let numbers = if kind.dial_count() > 0 {
                 "its case 1 and the dials you set there"
             } else {
@@ -1881,6 +1891,51 @@ mod tests {
         let campaign = Campaign::open(folder.path().join("progress.toml"), files);
         let problem = campaign.stages[0].level.as_ref().unwrap_err().to_string();
         assert!(problem.contains("there is no level 1.6"), "{problem}");
+    }
+
+    #[test]
+    fn letter_input_opens_to_the_small_wiring_it_grew_from() {
+        let folder = TempDir::new().unwrap();
+        let text = include_str!("../../../game/levels/3-01.toml");
+        let files = [("3-01.toml", text), ("3-02.toml", text)];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let mut board = campaign.board(FIRST).0;
+        let letter = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        let bundle = board.add_part(PartKind::Bundle);
+        for slot in 0..3 {
+            let node = board.add_part(PartKind::Match);
+            board.turn_dial(node, 0, slot as f64);
+            board.connect(letter, Socket { node, slot: 0 }).unwrap();
+            board.connect(node, Socket { node: bundle, slot }).unwrap();
+        }
+        let list = Socket {
+            node: output,
+            slot: 0,
+        };
+        board.connect(bundle, list).unwrap();
+        let report = campaign.test(FIRST, &board, &[]).unwrap();
+        assert!(
+            report
+                .message
+                .ends_with("Letter input is now in your toolbox.")
+        );
+
+        let mut later = campaign.board(SECOND).0;
+        let part = later.add_part(PartKind::LetterInput);
+        let inside = campaign
+            .look_inside(&later, &BTreeMap::new(), part)
+            .unwrap();
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 3.1, with the letter from its case 1. It has 3 places, and this \
+             part has one for each of the 27 symbols."
+        );
+        let values = inside.board.evaluate(&inside.inputs);
+        assert_eq!(
+            values.get(&output.into()),
+            Some(&Value::List(vec![0.0, 0.0, 1.0]))
+        );
     }
 
     #[test]

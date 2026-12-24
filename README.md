@@ -10,7 +10,7 @@ It is inspired by [Turing Complete](https://store.steampowered.com/app/1444480/T
 
 ## Status
 
-Babbage is in development. Seventeen levels and one skip challenge can be played today, out of 29 levels planned for the first version.
+Babbage is in development. Eighteen levels and two skip challenges can be played today, out of 29 levels planned for the first version.
 
 | Chapter | What you build | Playable now |
 | --- | --- | --- |

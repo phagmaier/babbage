@@ -12,5 +12,6 @@
   "trained": ["check_training_restart", "check_training_by_keyboard"],
   "bend": ["check_bend", "check_chapter_2_ending"],
   "starting": ["check_starting_dials_by_keyboard"],
+  "letters": ["check_letters", "check_letter_input", "check_reading_by_keyboard"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]
 }

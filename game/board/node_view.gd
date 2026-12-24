@@ -31,6 +31,7 @@ static func create_output(id: int, node_title: String) -> NodeView:
 
 func prepare_end(id: int, node_title: String, text_left: float) -> void:
 	prepare(id, node_title, END_EXTENT, GameTheme.END_PANEL)
+	focus_mode = Control.FOCUS_CLICK
 	title_label.position = Vector2(text_left, 6)
 	value_labels[0].position = Vector2(text_left, 26)
 

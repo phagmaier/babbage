@@ -1,7 +1,9 @@
 use std::fmt;
 
-use serde::Deserialize;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
 
+use crate::names::{SYMBOLS, symbol_label, symbol_spelled};
 use crate::number_text::number_text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,30 +22,41 @@ impl fmt::Display for Shape {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(untagged, expecting = "expected a number or a list of numbers")]
+#[serde(
+    untagged,
+    expecting = "expected a number, a list of numbers, or a letter from a to z, with “.” for the end mark"
+)]
 pub enum Value {
     Number(f64),
     List(Vec<f64>),
+    #[serde(deserialize_with = "read_letter")]
+    Letter(f64),
+}
+
+fn read_letter<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let symbol = symbol_spelled(&text).ok_or_else(|| D::Error::custom("not a letter"))?;
+    Ok(symbol as f64)
 }
 
 impl Value {
     pub fn shape(&self) -> Shape {
         match self {
-            Self::Number(_) => Shape::Number,
+            Self::Number(_) | Self::Letter(_) => Shape::Number,
             Self::List(numbers) => Shape::List(numbers.len()),
         }
     }
 
     pub fn numbers(&self) -> &[f64] {
         match self {
-            Self::Number(number) => std::slice::from_ref(number),
+            Self::Number(number) | Self::Letter(number) => std::slice::from_ref(number),
             Self::List(numbers) => numbers,
         }
     }
 
     pub fn single(&self) -> Option<f64> {
         match self {
-            Self::Number(number) => Some(*number),
+            Self::Number(number) | Self::Letter(number) => Some(*number),
             Self::List(_) => None,
         }
     }
@@ -55,6 +68,10 @@ impl Value {
     pub fn text(&self) -> String {
         match self {
             Self::Number(number) => number_text(*number),
+            Self::Letter(number) => {
+                format!("{} ({number})", symbol_label(*number as usize))
+            }
+            Self::List(numbers) if numbers.len() == SYMBOLS => summary(numbers),
             Self::List(numbers) => {
                 let texts: Vec<String> = numbers.iter().copied().map(number_text).collect();
                 format!("[{}]", texts.join(", "))
@@ -62,9 +79,30 @@ impl Value {
         }
     }
 
+    pub fn by_symbol(&self) -> Vec<String> {
+        let numbered = self.numbers().iter().enumerate();
+        numbered
+            .map(|(symbol, number)| symbol_and_number(symbol, *number))
+            .collect()
+    }
+
+    pub fn shares_of_largest(&self) -> Vec<f64> {
+        let sizes = self.numbers().iter().map(|number| number.abs());
+        let largest = sizes.clone().fold(0.0, f64::max);
+        sizes
+            .map(|size| {
+                if size > 0.0 && largest.is_finite() {
+                    size / largest
+                } else {
+                    0.0
+                }
+            })
+            .collect()
+    }
+
     pub fn place_by_place(&self, other: &Self, combine: fn(f64, f64) -> f64) -> Self {
-        match (self, other) {
-            (Self::Number(first), Self::Number(second)) => Self::Number(combine(*first, *second)),
+        match (self.single(), other.single()) {
+            (Some(first), Some(second)) => Self::Number(combine(first, second)),
             _ => Self::List(
                 self.numbers()
                     .iter()
@@ -76,9 +114,76 @@ impl Value {
     }
 }
 
+fn symbol_and_number(symbol: usize, number: f64) -> String {
+    format!("{} {}", symbol_label(symbol), number_text(number))
+}
+
+fn summary(numbers: &[f64]) -> String {
+    let first = numbers[0];
+    if numbers.iter().all(|number| *number == first) {
+        return format!("all {}", number_text(first));
+    }
+    let largest_first = |a: &(usize, &f64), b: &(usize, &f64)| b.1.total_cmp(a.1);
+    let mut filled = numbers.iter().enumerate().filter(|(_, it)| **it != 0.0);
+    if let (Some((symbol, number)), None) = (filled.next(), filled.next()) {
+        return format!("{}, rest 0", symbol_and_number(symbol, *number));
+    }
+    numbers
+        .iter()
+        .enumerate()
+        .min_by(largest_first)
+        .map_or_else(String::new, |(symbol, number)| {
+            format!("most {}", symbol_and_number(symbol, *number))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn list_with(places: &[(usize, f64)]) -> Value {
+        let mut numbers = vec![0.0; SYMBOLS];
+        for (symbol, number) in places {
+            numbers[*symbol] = *number;
+        }
+        Value::List(numbers)
+    }
+
+    #[test]
+    fn a_letter_shows_its_number_and_counts_as_one() {
+        assert_eq!(Value::Letter(2.0).text(), "b (2)");
+        assert_eq!(Value::Letter(0.0).text(), "end (0)");
+        assert_eq!(Value::Letter(2.0).shape(), Shape::Number);
+        let sum = Value::Letter(2.0).place_by_place(&Value::Number(1.0), |a, b| a + b);
+        assert_eq!(sum, Value::Number(3.0));
+    }
+
+    #[test]
+    fn a_list_with_a_place_for_every_symbol_is_summed_up() {
+        for (list, text) in [
+            (list_with(&[]), "all 0"),
+            (list_with(&[(17, 1.0)]), "q 1, rest 0"),
+            (list_with(&[(0, 0.25), (5, 0.5), (9, 0.25)]), "most e 0.5"),
+            (list_with(&[(3, -4.0), (4, 2.0), (5, 2.0)]), "most d 2"),
+            (Value::List(vec![0.5; SYMBOLS]), "all 0.5"),
+        ] {
+            assert_eq!(list.text(), text);
+        }
+    }
+
+    #[test]
+    fn every_place_can_be_read_with_its_symbol() {
+        let list = list_with(&[(0, 0.5), (26, -2.0)]);
+        let lines = list.by_symbol();
+        assert_eq!(lines.len(), SYMBOLS);
+        assert_eq!(
+            [&lines[0], &lines[1], &lines[26]],
+            ["end 0.5", "a 0", "z −2"]
+        );
+        let shares = list.shares_of_largest();
+        assert_eq!([shares[0], shares[1], shares[26]], [0.25, 0.0, 1.0]);
+        assert_eq!(list_with(&[]).shares_of_largest(), vec![0.0; SYMBOLS]);
+    }
 
     #[test]
     fn lists_are_written_in_brackets_with_short_numbers() {

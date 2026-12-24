@@ -3,6 +3,7 @@ extends PartView
 
 signal opening_requested(part: BuiltView)
 
+const ONE_DIAL_WIDTH := 184.0
 const NAMED_WIDTH := 208.0
 const WIDE_WIDTH := 252.0
 const BUILT_TITLE_LEFT := 14.0
@@ -38,6 +39,8 @@ static func create_built(board: Board, id: int) -> BuiltView:
 	var dials_top := ROWS_TOP + slots_height if names_inputs else ROWS_TOP
 	var dials_bottom := dials_top + dial_count * DIAL_ROW
 	var width := WIDE_WIDTH if dial_count or view.output_names else NAMED_WIDTH
+	if dial_count == 1 and not dial_names:
+		width = ONE_DIAL_WIDTH
 	view.prepare_part(id, board.title_of(id), Vector2(width, dials_bottom + ROWS_BOTTOM))
 	view.title_label.position = Vector2(BUILT_TITLE_LEFT, 8)
 	for dial in dial_count:

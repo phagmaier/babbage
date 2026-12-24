@@ -35,7 +35,8 @@ static func create(id: int, part_title: String, input_count: int) -> PartView:
 
 
 func build(id: int, part_title: String, input_count: int) -> void:
-	prepare_part(id, part_title, EXTENT)
+	var inputs_height := FIRST_INPUT_TOP * 2 + INPUT_SPACING * (input_count - 1) + Port.EXTENT
+	prepare_part(id, part_title, Vector2(EXTENT.x, maxf(EXTENT.y, inputs_height)))
 	title_label.position = Vector2(TITLE_LEFT, 8)
 	value_labels[0].position = Vector2(TITLE_LEFT, 44)
 	for slot in input_count:
