@@ -9,6 +9,7 @@ const TEXT := Color("f3ecdd")
 const MUTED := Color("a9b8bd")
 const FORWARD := Color("7fd6ca")
 const BLAME := Color("ffa25c")
+const HELD_OUT := Color("b39dff")
 const PASS := Color("a4dc7c")
 const FAIL := Color("ff8a80")
 

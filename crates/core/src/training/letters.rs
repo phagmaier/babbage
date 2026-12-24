@@ -1,12 +1,14 @@
 use super::{
-    DialPlaces, Machine, NOTHING_TO_TURN, Settings, Target, Training, has_a_dial_past_its_limit,
+    DialPlaces, Machine, NOTHING_TO_TURN, Settings, Target, Training, VISIBLE_CLIMB,
+    has_a_dial_past_its_limit,
 };
 use crate::board::{Board, HIDDEN_NEURONS, NodeId, PartKind};
 use crate::letter_model::{
     LetterModel, Signals, chances_counted_in, count_table_error, error_of, letter_count,
 };
 use crate::names::{
-    ContextCounts, SYMBOLS, counts_after_three_letters, pair_counts, symbol_label, symbol_name,
+    ContextCounts, SYMBOLS, counts_after_three_letters, counts_in_few_names,
+    counts_in_held_out_names, pair_counts, symbol_label, symbol_name,
 };
 use crate::number_text::{score_text, told_apart, whole_number_text};
 use crate::training_loop::LoopStep;
@@ -34,6 +36,9 @@ const RARE_SHARE: f64 = 0.01;
 const BOUNCING_SHARE: f64 = 0.25;
 const GAP_STEPS_PER_UNIT: f64 = 100.0;
 const SAME_GAP: f64 = 1e-9;
+const GAP_WHEN_MEMORIZED: f64 = 0.5;
+const ANY_RISE: f64 = 1.0;
+const FEWEST_ROUNDS_TO_BOUNCE: usize = 5;
 const STILL_FALLING: &str =
     "The error was still falling, so train again, with more rounds or a bigger step size.";
 
@@ -47,6 +52,7 @@ enum Newest {
 struct LetterMachine {
     model: LetterModel,
     examples: &'static [ContextCounts],
+    held_out: Option<&'static [ContextCounts]>,
     last_guess: Vec<Signals>,
     reading: Vec<Signals>,
     newest: Newest,
@@ -59,6 +65,7 @@ impl LetterMachine {
         Self {
             model,
             examples,
+            held_out: None,
             last_guess: Vec::new(),
             reading: Vec::new(),
             newest: Newest::Neither,
@@ -75,6 +82,16 @@ impl LetterMachine {
         let parts = parts_that_learn(board, &NAME_MACHINE)?;
         let model = name_model(board, &parts);
         Ok((Self::new(model, counts_after_three_letters()), parts))
+    }
+
+    fn of_few_names(board: &Board) -> Result<(Self, Parts), String> {
+        let (every_name, parts) = Self::of_three_letters(board)?;
+        let few_names = Self {
+            examples: counts_in_few_names(),
+            held_out: Some(counts_in_held_out_names()),
+            ..every_name
+        };
+        Ok((few_names, parts))
     }
 }
 
@@ -175,6 +192,10 @@ impl Machine for LetterMachine {
             Newest::Reading | Newest::Neither => &self.reading,
         };
         error_of(guesses, self.examples)
+    }
+
+    fn held_out_error(&self) -> Option<f64> {
+        self.held_out.map(|names| self.model.error(names))
     }
 
     fn has_run_away(&self, error: f64) -> bool {
@@ -312,9 +333,13 @@ pub fn best_possible_error() -> f64 {
     count_table_error(pair_counts())
 }
 
-pub fn error_on_names(board: &Board) -> Option<f64> {
+pub fn lowest_possible_error_on_few_names() -> f64 {
+    count_table_error(counts_in_few_names())
+}
+
+pub fn error_on_names(board: &Board, names: &[ContextCounts]) -> Option<f64> {
     let parts = parts_that_learn(board, &NAME_MACHINE).ok()?;
-    Some(name_model(board, &parts).error(counts_after_three_letters()))
+    Some(name_model(board, &parts).error(names))
 }
 
 impl Training {
@@ -338,7 +363,25 @@ impl Training {
         order: Vec<LoopStep>,
         settings: Settings,
     ) -> Result<Self, String> {
-        let (machine, parts) = LetterMachine::of_three_letters(board)?;
+        let machine_and_parts = LetterMachine::of_three_letters(board)?;
+        Self::begin_with_hidden_layer(board, machine_and_parts, order, settings)
+    }
+
+    pub fn begin_on_few_names(
+        board: &Board,
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> Result<Self, String> {
+        let machine_and_parts = LetterMachine::of_few_names(board)?;
+        Self::begin_with_hidden_layer(board, machine_and_parts, order, settings)
+    }
+
+    fn begin_with_hidden_layer(
+        board: &Board,
+        (machine, parts): (LetterMachine, Parts),
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> Result<Self, String> {
         let (hidden, kind) = parts[1];
         if board.dial_settings(hidden).iter().all(|dial| *dial == 0.0) {
             return Err(format!(
@@ -378,13 +421,102 @@ impl Training {
         let fall = format!("{} {verdict}", self.fall(&kept));
         if self.beats(target) {
             fall
-        } else if self.has_climbed() && (self.was_cut_short() || !self.keeps_bouncing()) {
-            format!("{} {verdict}", self.climb(&kept))
-        } else if self.keeps_bouncing() {
-            format!("{} {verdict}", self.bounce(&kept))
+        } else if let Some(overshoot) = self.overshoot(&kept, VISIBLE_CLIMB) {
+            format!("{overshoot} {verdict}")
         } else {
             format!("{fall} {STILL_FALLING}")
         }
+    }
+
+    pub fn report_on_held_out_names(&self, target: &Target) -> String {
+        let [held_out, limit] = told_apart(self.kept_score(), target.error);
+        let to_beat = format!("It has to get below {limit}, {}", target.name);
+        if self.rounds_done() == 0 {
+            return format!(
+                "Training stopped before its first round was done, so the dials are as they were, \
+                 with an error of {held_out} on the held-out names. {to_beat}."
+            );
+        }
+        let [started, trained] = told_apart(self.errors[0], self.kept.error);
+        let rounds = self.rounds_text();
+        let fall =
+            format!("In {rounds} the error on its 500 names went from {started} to {trained}.");
+        if self.beats(target) {
+            return format!(
+                "{fall} On the held-out names, which it never trains on, it is {held_out}. That is \
+                 below {limit}, {}, so what Babbage learned also works for names it has never \
+                 seen.",
+                target.name
+            );
+        }
+        let on_held_out = format!("On the held-out names it is {held_out}. {to_beat} there.");
+        if self.was_cut_short() {
+            return format!("{} {on_held_out}", self.climb(&trained));
+        }
+        if self.knows_names_by_heart_after(self.kept.round) {
+            return self.report_on_memorizing(&fall, &to_beat, target);
+        }
+        if let Some(overshoot) = self.overshoot(&trained, VISIBLE_CLIMB) {
+            return format!("{overshoot} {on_held_out}");
+        }
+        let advice = if self.is_held_out_error_falling() {
+            STILL_FALLING
+        } else {
+            "Train again, with more rounds."
+        };
+        format!("{fall} {on_held_out} {advice}")
+    }
+
+    fn report_on_memorizing(&self, fall: &str, to_beat: &str, target: &Target) -> String {
+        let started = self.held_out_errors[0];
+        if started >= target.error && self.knows_names_by_heart_after(0) {
+            return format!(
+                "Babbage already knew its 500 names by heart when this run began: its error was \
+                 {} on them, but {} on the held-out names. Training on from there mostly makes \
+                 that worse. {to_beat} on the held-out names, so choose “New starting dials” \
+                 before you train.",
+                score_text(self.errors[0]),
+                score_text(started)
+            );
+        }
+        let (lowest_round, lowest) = self.lowest_held_out_error();
+        let [lowest_text, _] = told_apart(lowest, target.error);
+        if lowest >= target.error {
+            return format!(
+                "{fall} On the held-out names it never got below {lowest_text} before Babbage \
+                 began to learn its 500 names by heart. {to_beat}, so choose “New starting dials” \
+                 and a smaller step size."
+            );
+        }
+        let when = match lowest_round {
+            0 => "before the first round".to_owned(),
+            round => format!("after round {round}"),
+        };
+        let held_out = score_text(self.kept_score());
+        format!(
+            "{fall} On the held-out names it was lowest {when}, at {lowest_text}, and has risen to \
+             {held_out} since. From there on Babbage was learning its 500 names by heart, and that \
+             doesn’t help with any other name. {to_beat}, so choose “New starting dials” and train \
+             for fewer rounds."
+        )
+    }
+
+    fn knows_names_by_heart_after(&self, round: usize) -> bool {
+        self.held_out_errors[round] - self.errors[round] > GAP_WHEN_MEMORIZED
+    }
+
+    fn is_held_out_error_falling(&self) -> bool {
+        let (_, lowest) = self.lowest_held_out_error();
+        let earlier = self.held_out_errors[self.kept.round * 3 / 4];
+        self.kept_score() < earlier && self.kept_score() <= lowest * VISIBLE_CLIMB
+    }
+
+    fn lowest_held_out_error(&self) -> (usize, f64) {
+        let up_to_kept = self.held_out_errors[..=self.kept.round].iter().copied();
+        up_to_kept
+            .enumerate()
+            .min_by(|(_, first), (_, second)| first.total_cmp(second))
+            .expect("there is an error before the first round")
     }
 
     pub fn report_on_letters(&self, likeness: &Likeness) -> String {
@@ -396,12 +528,20 @@ impl Training {
         );
         if likeness.is_close() {
             fall
-        } else if self.has_climbed() && (self.was_cut_short() || !self.keeps_bouncing()) {
-            format!("{} {verdict}", self.climb(&kept))
-        } else if self.keeps_bouncing() {
-            format!("{} {verdict}", self.bounce(&kept))
+        } else if let Some(overshoot) = self.overshoot(&kept, ANY_RISE) {
+            format!("{overshoot} {verdict}")
         } else {
             format!("{fall} {STILL_FALLING}")
+        }
+    }
+
+    fn overshoot(&self, kept: &str, smallest_rise: f64) -> Option<String> {
+        let bounces = self.keeps_bouncing(smallest_rise);
+        let is_short = self.rounds_done() < FEWEST_ROUNDS_TO_BOUNCE;
+        if self.has_climbed() && (self.was_cut_short() || is_short || !bounces) {
+            Some(self.climb(kept))
+        } else {
+            bounces.then(|| self.bounce(kept))
         }
     }
 
@@ -412,9 +552,12 @@ impl Training {
         )
     }
 
-    fn keeps_bouncing(&self) -> bool {
+    fn keeps_bouncing(&self, smallest_rise: f64) -> bool {
         let late = &self.errors[self.rounds_done() * 3 / 4..];
-        let rises = late.windows(2).filter(|pair| pair[1] > pair[0]).count();
+        let rises = late
+            .windows(2)
+            .filter(|pair| pair[1] > pair[0] * smallest_rise)
+            .count();
         rises as f64 > late.len() as f64 * BOUNCING_SHARE
     }
 }
@@ -557,6 +700,15 @@ mod tests {
     }
 
     #[test]
+    fn a_step_size_with_small_jumps_that_never_settle_is_too_big_for_letters() {
+        let message = report(&train(&chain(&LETTER_MACHINE), ORDER, 15.0, 2000));
+        assert!(
+            message.starts_with("The error keeps jumping up and down"),
+            "{message}"
+        );
+    }
+
+    #[test]
     fn a_step_size_that_never_settles_is_too_big_and_leaves_dials_that_can_still_learn() {
         for rounds in [2000, 2001, 40_000] {
             let bouncing = train(&chain(&LETTER_MACHINE), ORDER, 20.0, rounds);
@@ -694,7 +846,7 @@ mod tests {
         assert!((1..20).contains(&caught_up), "{caught_up}");
         let kept = training.kept_board();
         let error = names_level().average_error(&kept).unwrap();
-        assert_eq!(error, training.kept_error());
+        assert_eq!(error, training.kept_score());
         assert_eq!(error, training.errors()[training.kept_round()]);
         drop(training);
     }
@@ -733,10 +885,154 @@ mod tests {
         let board = falls_short.kept_board();
         let ran_away = finish(begin_on_names(&board, ORDER, 100.0, 50));
         assert!(ran_away.rounds_done() < 50, "{}", ran_away.rounds_done());
-        assert!(ran_away.kept_error() <= falls_short.kept_error() + 1e-12);
+        assert!(ran_away.kept_score() <= falls_short.kept_score() + 1e-12);
         let message = ran_away.report_on_names(&below(2.05));
         assert!(message.starts_with("The error ran away to "), "{message}");
         assert!(message.contains("step size is probably too big"));
+    }
+
+    #[test]
+    fn a_sound_step_size_is_not_blamed_for_tiny_rises_on_the_way_down() {
+        let short = finish(begin_on_names(&name_board("1"), ORDER, 2.0, 60));
+        let late = &short.errors()[45..];
+        assert!(late.windows(2).any(|pair| pair[1] > pair[0]));
+        let message = short.report_on_names(&below(2.05));
+        assert!(message.ends_with(STILL_FALLING), "{message}");
+    }
+
+    const LEARNED_OR_MEMORIZED: &str = include_str!("../../../../game/levels/3-11.toml");
+
+    fn train_on_few_names(board: &Board, step_size: f64, rounds: usize) -> Training {
+        let settings = Settings::for_names(step_size, rounds).unwrap();
+        finish(Training::begin_on_few_names(board, ORDER.to_vec(), settings).unwrap())
+    }
+
+    fn limit_in_3_11() -> Target {
+        let level = Level::parse("3-11.toml", LEARNED_OR_MEMORIZED).unwrap();
+        below(level.error_limit().unwrap())
+    }
+
+    fn assert_says(training: &Training, expected: &[&str]) {
+        let message = training.report_on_held_out_names(&limit_in_3_11());
+        for part in expected {
+            assert!(message.contains(part), "“{part}” is not in: {message}");
+        }
+    }
+
+    #[test]
+    fn held_out_names_are_guessed_after_every_round_but_never_turn_a_dial() {
+        const ROUNDS: usize = 4;
+        let board = name_board("3");
+        let mut model = LetterMachine::of_three_letters(&board).unwrap().0.model;
+        let errors_now = |model: &LetterModel| {
+            [counts_in_few_names(), counts_in_held_out_names()].map(|names| model.error(names))
+        };
+        let mut errors = vec![errors_now(&model)];
+        for _ in 0..ROUNDS {
+            model.train_step(counts_in_few_names(), 2.0);
+            errors.push(errors_now(&model));
+        }
+        let training = train_on_few_names(&board, 2.0, ROUNDS);
+        let pairs = training.errors().iter().zip(training.held_out_errors());
+        let seen: Vec<[f64; 2]> = pairs.map(|(error, held_out)| [*error, *held_out]).collect();
+        assert_eq!(seen, errors);
+        let trained: Vec<f64> = model.dials().copied().collect();
+        assert_eq!(training.kept.dials, trained);
+        assert_eq!(training.kept_score(), errors[ROUNDS][1]);
+
+        let without_held_out = finish(begin_on_names(&board, ORDER, 2.0, 1));
+        assert_eq!(without_held_out.held_out_errors(), &[] as &[f64]);
+    }
+
+    #[test]
+    fn the_first_settings_of_3_11_memorize_and_more_rounds_do_not_help() {
+        let settings = Level::parse("3-11.toml", LEARNED_OR_MEMORIZED)
+            .unwrap()
+            .contest
+            .unwrap()
+            .settings;
+        let memorized = train_on_few_names(&name_board("1"), settings.step_size, settings.rounds());
+        let limit = limit_in_3_11();
+        let (lowest_round, lowest) = memorized.lowest_held_out_error();
+        assert!((70..300).contains(&lowest_round), "{lowest_round}");
+        assert!(lowest < limit.error && memorized.kept_score() > lowest + 0.3);
+        assert!(memorized.kept.error < 1.5, "{}", memorized.kept.error);
+        assert!(!memorized.beats(&limit));
+        assert_says(
+            &memorized,
+            &[
+                &format!(
+                    "lowest after round {lowest_round}, at {}",
+                    score_text(lowest)
+                ),
+                "learning its 500 names by heart",
+                "It has to get below 2.36, the limit, so choose “New starting dials” and train for \
+                 fewer rounds.",
+            ],
+        );
+        let longer = train_on_few_names(&memorized.kept_board(), settings.step_size, 20);
+        assert!(!longer.beats(&limit));
+        assert_says(
+            &longer,
+            &[
+                "already knew its 500 names by heart",
+                "choose “New starting dials” before",
+            ],
+        );
+    }
+
+    #[test]
+    fn dials_that_passed_in_3_11_are_not_called_memorized_from_the_start() {
+        let passed = train_on_few_names(&name_board("1"), 2.0, 250);
+        assert!(passed.beats(&limit_in_3_11()));
+        let longer = train_on_few_names(&passed.kept_board(), 2.0, 120);
+        assert_says(&longer, &["and has risen to 2.", "train for fewer rounds."]);
+    }
+
+    #[test]
+    fn the_last_hint_of_3_11_passes_from_any_starting_dials() {
+        std::thread::scope(|scope| {
+            for seed in ["1", "2", "3", "4"] {
+                scope.spawn(move || {
+                    let training = train_on_few_names(&name_board(seed), 2.0, 150);
+                    assert!(training.beats(&limit_in_3_11()), "seed {seed}");
+                    assert_says(
+                        &training,
+                        &[
+                            "In 150 rounds the error on its 500 names went from 3.",
+                            "On the held-out names, which it never trains on, it is 2.",
+                            "That is below 2.36, the limit",
+                        ],
+                    );
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn every_other_way_to_miss_the_limit_in_3_11_has_its_own_report() {
+        const ONLY_MORE_ROUNDS: &str = "limit there. Train again, with more rounds.";
+        for (step_size, rounds, expected) in [
+            (2.0, 30, STILL_FALLING),
+            (2.0, 21, ONLY_MORE_ROUNDS),
+            (10.0, 1, "The error climbed to "),
+            (10.0, 100, "keeps jumping up and down"),
+            (100.0, 50, "The error ran away to "),
+            (10.0, 300, "and a smaller step size."),
+        ] {
+            let training = train_on_few_names(&name_board("1"), step_size, rounds);
+            assert_says(&training, &[expected, "below 2.36, the limit"]);
+        }
+        let begin = |order: [LoopStep; 4], rounds| {
+            let settings = Settings::for_names(2.0, rounds).unwrap();
+            Training::begin_on_few_names(&name_board("1"), order.to_vec(), settings).unwrap()
+        };
+        let turned_nothing_yet = finish(begin([Turn, Guess, Clear, Blame], 1));
+        assert_says(&turned_nothing_yet, &["In 1 round", ONLY_MORE_ROUNDS]);
+        assert_says(
+            &begin(ORDER, 1000),
+            &["Training stopped before its first round was done"],
+        );
     }
 
     #[test]

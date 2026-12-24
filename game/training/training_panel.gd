@@ -42,6 +42,9 @@ func open(level: Level, target: float) -> void:
 	plot.target = target
 	if level.is_matched_with_counts():
 		plot.zoom_to(TrainingPlot.COUNT_TABLE_LABEL, Level.error_of_equal_chances())
+	elif level.holds_out_names():
+		plot.zoom_to(TrainingPlot.TARGET_LABEL, Level.error_of_equal_chances())
+		plot.hold_out_names(Level.lowest_possible_error_on_few_names())
 	elif level.learns_names():
 		plot.zoom_to(TrainingPlot.TARGET_LABEL, Level.error_of_equal_chances())
 		plot.add_milestone(TrainingPlot.ONE_LETTER_LABEL, Level.best_error_with_one_letter())
@@ -95,6 +98,7 @@ func finish() -> Training:
 	var finished := training
 	show_errors(training.rounds_done())
 	plot.marker = training.kept_point()
+	plot.held_out_marker = training.kept_held_out_point()
 	training = null
 	set_process(false)
 	set_settings_locked(false)
@@ -121,6 +125,7 @@ func _process(delta: float) -> void:
 func show_errors(rounds_across: int) -> void:
 	plot.errors = training.error_points()
 	plot.marker = plot.errors[-1]
+	plot.show_held_out_errors(training.held_out_error_points())
 	plot.rounds = rounds_across
 	plot.queue_redraw()
 	show_progress()

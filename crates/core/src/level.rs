@@ -16,7 +16,10 @@ use crate::letter_model::{
     chances_counted_in, count_table_error, letter_count, scores_counted_in, softmax,
 };
 use crate::mix_map::{self, Mix, MixMap};
-use crate::names::{CONTEXT_LETTERS, SYMBOLS, counts_after, pair_counts, symbol_name};
+use crate::names::{
+    CONTEXT_LETTERS, ContextCounts, SYMBOLS, counts_after, counts_after_three_letters,
+    counts_in_few_names, counts_in_held_out_names, pair_counts, symbol_name,
+};
 use crate::number_text::{number_text, score_text};
 use crate::picking::{Picking, PickingEntry};
 use crate::random::Random;
@@ -85,6 +88,7 @@ enum Task {
     },
     LearnNames {
         error_limit: f64,
+        holds_out_names: bool,
     },
     Descend {
         steps: usize,
@@ -118,6 +122,24 @@ impl Task {
             },
             Self::MatchCounts { .. } | Self::LearnNames { .. } => Shape::List(SYMBOLS),
             _ => Shape::Number,
+        }
+    }
+
+    fn holds_out_names(&self) -> bool {
+        matches!(
+            self,
+            Self::LearnNames {
+                holds_out_names: true,
+                ..
+            }
+        )
+    }
+
+    fn names_that_decide(&self) -> &'static [ContextCounts] {
+        if self.holds_out_names() {
+            counts_in_held_out_names()
+        } else {
+            counts_after_three_letters()
         }
     }
 }
@@ -1030,6 +1052,10 @@ impl Level {
         let wanted_name = match self.task {
             Task::Build(_) => "needed",
             Task::MatchPattern(_) | Task::Tune { .. } => "answer",
+            Task::LearnNames {
+                holds_out_names: true,
+                ..
+            } => "held out",
             Task::MatchCounts { .. } | Task::LearnNames { .. } => "counted",
             Task::Descend { .. } => "bottom",
             Task::BackwardSide(_) => return Vec::new(),
@@ -1072,7 +1098,9 @@ impl Level {
 
     pub fn error_limit(&self) -> Option<f64> {
         match self.task {
-            Task::Tune { error_limit, .. } | Task::LearnNames { error_limit } => Some(error_limit),
+            Task::Tune { error_limit, .. } | Task::LearnNames { error_limit, .. } => {
+                Some(error_limit)
+            }
             _ => None,
         }
     }
@@ -1096,6 +1124,21 @@ impl Level {
 
     pub fn learns_names(&self) -> bool {
         matches!(self.task, Task::LearnNames { .. })
+    }
+
+    pub fn holds_out_names(&self) -> bool {
+        self.task.holds_out_names()
+    }
+
+    pub fn learns_every_name(&self) -> bool {
+        self.learns_names() && !self.holds_out_names()
+    }
+
+    pub fn error_on_few_names(&self, board: &Board) -> Option<f64> {
+        if !self.holds_out_names() {
+            return None;
+        }
+        error_on_names(board, counts_in_few_names())
     }
 
     pub fn likeness(&self, board: &Board) -> Option<Likeness> {
@@ -1134,7 +1177,7 @@ impl Level {
             return Some(average_surprise(&self.chances_after_every_letter(board)?));
         }
         if self.learns_names() {
-            return error_on_names(board);
+            return error_on_names(board, self.task.names_that_decide());
         }
         self.error_limit()?;
         let misses = self.distances(board)?;
@@ -1506,8 +1549,9 @@ impl Level {
             Task::Descend { .. } => self.spots[case_index].curve.bottom(),
             Task::MatchCounts { .. } => return PartKind::CountTable.outputs(case, &[]).remove(0),
             Task::LearnNames { .. } => {
-                let counted = counts_after(case[0].numbers()).map(chances_counted_in);
-                return Value::List(counted.unwrap_or([0.0; SYMBOLS]).to_vec());
+                let counted = counts_after(case[0].numbers(), self.task.names_that_decide());
+                let chances = counted.map_or([0.0; SYMBOLS], chances_counted_in);
+                return Value::List(chances.to_vec());
             }
             Task::Build(parts) => {
                 let part = parts[output];
@@ -1800,6 +1844,8 @@ struct TrainingEntry {
     rounds: usize,
     #[serde(default)]
     random_start: bool,
+    #[serde(default)]
+    holds_out_names: bool,
     when_straight: Option<String>,
     largest_gap: Option<f64>,
 }
@@ -1921,7 +1967,7 @@ impl LevelFile {
                 match_counts(largest_gap, &inputs, outputs)?
             }
             (None, None, None) if inputs.iter().any(Input::is_last_letters) => {
-                learn_names(self.error_limit, &inputs, outputs)?
+                learn_names(self.error_limit, self.holds_out_names(), &inputs, outputs)?
             }
             (None, None, None) if self.gives_answers() => return self.answered_puzzle(inputs),
             _ if self.shown_cases.is_some() => {
@@ -1946,6 +1992,18 @@ impl LevelFile {
                     .map_err(|problem| format!("case {} {problem}", index + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        if matches!(task, Task::LearnNames { .. }) {
+            let is_unknown = |case: &Vec<Value>| {
+                counts_after(case[0].numbers(), task.names_that_decide()).is_none()
+            };
+            if let Some(index) = cases.iter().position(is_unknown) {
+                return Err(format!(
+                    "case {} has letters for “{}” that never come up in the names",
+                    index + 1,
+                    inputs[0].name
+                ));
+            }
+        }
         let visible_cases = cases.len();
         cases.extend(unseen_cases(&inputs, &cases));
         let noise = self.pattern.as_ref().map_or(0.0, |pattern| pattern.noise);
@@ -1961,6 +2019,11 @@ impl LevelFile {
 
     fn largest_gap(&self) -> Option<f64> {
         self.training.as_ref()?.largest_gap
+    }
+
+    fn holds_out_names(&self) -> bool {
+        let training = self.training.as_ref();
+        training.is_some_and(|training| training.holds_out_names)
     }
 
     fn gives_answers(&self) -> bool {
@@ -2124,6 +2187,9 @@ fn spots(cases: &[BTreeMap<String, Value>], curve: &Curve) -> Result<Vec<Spot>, 
 impl TrainingEntry {
     fn read(self, task: &Task) -> Result<Contest, String> {
         let learns_names = matches!(task, Task::LearnNames { .. });
+        if self.holds_out_names && !learns_names {
+            return Err("only training on the last letters can have holds_out_names".to_owned());
+        }
         let has_rival = self.beats.is_some() || self.when_straight.is_some();
         if learns_names && (has_rival || !self.random_start) {
             return Err(
@@ -2365,6 +2431,7 @@ fn match_counts(
 
 fn learn_names(
     error_limit: Option<f64>,
+    holds_out_names: bool,
     inputs: &[Input],
     outputs: &[OutputEntry],
 ) -> Result<Task, String> {
@@ -2375,6 +2442,7 @@ fn learn_names(
     let error_limit = error_limit.ok_or("the last letters need an error_limit")?;
     Ok(Task::LearnNames {
         error_limit: sound_error_limit(error_limit)?,
+        holds_out_names,
     })
 }
 
@@ -2623,13 +2691,7 @@ fn input_values(values: &BTreeMap<String, Value>, inputs: &[Input]) -> Result<Ve
                 (Value::Number(_) | Value::List(_), Some(_)) => {
                     return Err(format!("needs a letter for “{name}”"));
                 }
-                (Value::Letters(letters), _) if input.is_last_letters() => {
-                    if letters.len() == CONTEXT_LETTERS && counts_after(letters).is_none() {
-                        return Err(format!(
-                            "has letters for “{name}” that never come up in the names"
-                        ));
-                    }
-                }
+                (Value::Letters(_), _) if input.is_last_letters() => {}
                 (_, _) if input.is_last_letters() => {
                     return Err(format!("needs {CONTEXT_LETTERS} letters for “{name}”"));
                 }
@@ -2710,6 +2772,7 @@ mod tests {
     use super::*;
     use crate::board::{Outlet, Socket};
     use crate::letter_model::chances_counted_in;
+    use crate::names::spell;
 
     const BLAME_THE_INPUTS: &str = include_str!("../../../game/levels/2-04.toml");
     const ONE_DIAL: &str = include_str!("../../../game/levels/1-01.toml");
@@ -3933,6 +3996,11 @@ mod tests {
         let both = tuned.replacen("beats = \"1-07\"", "largest_gap = 0.01", 1);
         let message = Level::parse("2-09.toml", &both).unwrap_err().to_string();
         assert!(message.contains("or only a largest_gap"), "{message}");
+        let held_out = tuned.replacen("beats = \"1-07\"", "holds_out_names = true", 1);
+        let message = Level::parse("2-09.toml", &held_out)
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("can have holds_out_names"), "{message}");
     }
 
     #[test]
@@ -3963,6 +4031,11 @@ mod tests {
                 "can’t have beats",
             ),
             ("rounds = 500", "rounds = 5001", "from 1 to 5000"),
+            (
+                "random_start = true",
+                "random_start = true\nholds_out_names = 1",
+                "invalid type",
+            ),
             (
                 "[training]\nstep_size = 0.5\nrounds = 500\nrandom_start = true\n",
                 "",
@@ -3996,6 +4069,33 @@ mod tests {
         assert_eq!(
             level.missing_wire(&level.empty_board()).unwrap(),
             "Nothing is reaching “chances” yet."
+        );
+    }
+
+    #[test]
+    fn cases_with_held_out_names_are_compared_with_those_names_only() {
+        const HELD_OUT: &str = include_str!("../../../game/levels/3-11.toml");
+        let level = Level::parse("3-11.toml", HELD_OUT).unwrap();
+        assert!(level.learns_names() && level.holds_out_names() && !level.learns_every_name());
+        assert_eq!(level.case_text(0), "last letters\u{a0}a, d, e");
+        let comparison = level.comparisons(&level.empty_board(), 0).remove(0);
+        assert_eq!(
+            (comparison.wanted_name, comparison.wanted.text().as_str()),
+            ("held out", "most end 0.5")
+        );
+        let only_in_training = counts_after_three_letters()
+            .iter()
+            .map(|counted| &counted.context)
+            .find(|context| {
+                let letters: Vec<f64> = context.iter().map(|letter| f64::from(*letter)).collect();
+                counts_after(&letters, counts_in_held_out_names()).is_none()
+            })
+            .unwrap();
+        let text = HELD_OUT.replacen("ade\" }", &format!("{}\" }}", spell(only_in_training)), 1);
+        let problem = Level::parse("3-11.toml", &text).unwrap_err();
+        assert!(
+            problem.to_string().contains("case 1 has letters"),
+            "{problem}"
         );
     }
 

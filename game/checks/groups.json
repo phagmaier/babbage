@@ -20,6 +20,7 @@
   "counted": ["check_learning_lock", "check_learning_restart"],
   "names": ["check_name_model"],
   "named": ["check_name_lock", "check_name_restart", "check_damaged_dials"],
+  "memorizing": ["check_memorizing"],
   "code": ["check_code_by_mouse", "check_code_restart"],
   "typing": ["check_code_by_keyboard", "check_slow_code"],
   "progress": ["check_progress", "check_resets", "check_failed_save", "check_damaged_save", "check_broken_files"]

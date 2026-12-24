@@ -20,6 +20,7 @@ const TRAINER: &str = "Trainer";
 const PICKER: &str = "Picker";
 const LETTER_MODEL: &str = "Letter model";
 const NAME_MODEL: &str = "Name model";
+const TEST_SPLIT: &str = "Test split";
 const NO_ERROR_YET: &str = "–";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -250,12 +251,14 @@ impl Campaign {
     pub fn toolbox_titles(&self) -> Vec<&'static str> {
         let parts = self.toolbox().into_iter().map(PartKind::title);
         let has_letter_model = self.has_solved(Level::is_matched_with_counts);
-        let has_name_model = self.has_solved(Level::learns_names);
+        let has_name_model = self.has_solved(Level::learns_every_name);
+        let has_test_split = self.has_solved(Level::holds_out_names);
         parts
             .chain(self.trainer().map(|_| TRAINER))
             .chain(self.picker().map(|_| PICKER))
             .chain(has_letter_model.then_some(LETTER_MODEL))
             .chain(has_name_model.then_some(NAME_MODEL))
+            .chain(has_test_split.then_some(TEST_SPLIT))
             .collect()
     }
 
@@ -272,7 +275,23 @@ impl Campaign {
             .levels
             .get(&self.stages[index].id)
             .and_then(|progress| progress.board.wiring()?.restore(level.empty_board()))
+            .or_else(|| self.untrained_name_model(level))
             .unwrap_or_else(|| (level.empty_board(), Vec::new()))
+    }
+
+    fn untrained_name_model(&self, level: &Level) -> Option<(Board, Vec<Place>)> {
+        if !level.holds_out_names() {
+            return None;
+        }
+        let trained = (0..self.stages.len())
+            .filter(|index| self.level(*index).is_some_and(Level::learns_every_name))
+            .find_map(|index| self.solution(index))?;
+        let (mut board, places) = trained.restore(level.empty_board())?;
+        let parts: Vec<NodeId> = board.parts().map(|(part, _)| part).collect();
+        for part in parts {
+            board.set_dials(part, &vec![0.0; board.dial_settings(part).len()]);
+        }
+        Some((board, places))
     }
 
     pub fn loop_steps(&self, index: usize) -> Vec<LoopStep> {
@@ -505,17 +524,41 @@ impl Campaign {
     }
 
     pub fn score_against_target(&self, index: usize, board: &Board) -> Option<[String; 2]> {
-        self.score_of(index, self.level(index)?.average_error(board))
+        let level = self.level(index)?;
+        self.score_of(
+            index,
+            level.average_error(board),
+            level.error_on_few_names(board),
+        )
     }
 
     pub fn score_in_training(&self, index: usize, training: &Training) -> Option<[String; 2]> {
-        self.score_of(index, Some(training.last_error()))
+        self.score_of(
+            index,
+            Some(training.last_score()),
+            Some(training.last_error()),
+        )
     }
 
-    fn score_of(&self, index: usize, error: Option<f64>) -> Option<[String; 2]> {
+    fn score_of(
+        &self,
+        index: usize,
+        error: Option<f64>,
+        error_in_training: Option<f64>,
+    ) -> Option<[String; 2]> {
         let (level, target) = (self.level(index)?, self.target(index)?);
         let [score, to_beat] = told_apart(error.unwrap_or(f64::INFINITY), target.error);
         let score = error.map_or(NO_ERROR_YET, |_| &score);
+        if level.holds_out_names() {
+            let in_training = error_in_training.map_or(NO_ERROR_YET.to_owned(), score_text);
+            return Some([
+                format!("Held-out error {score}"),
+                format!(
+                    "Get it below {to_beat}, {}. On its 500 names: {in_training}",
+                    target.name
+                ),
+            ]);
+        }
         let goal = if level.is_matched_with_counts() {
             format!("The count table’s is {to_beat}, the best possible")
         } else if level.learns_names() {
@@ -549,6 +592,9 @@ impl Campaign {
         if level.is_matched_with_counts() {
             return Training::begin_on_letters(board, order, settings);
         }
+        if level.holds_out_names() {
+            return Training::begin_on_few_names(board, order, settings);
+        }
         if level.learns_names() {
             return Training::begin_on_names(board, order, settings);
         }
@@ -581,7 +627,7 @@ impl Campaign {
     }
 
     fn note_training(&mut self, index: usize, training: &Training, places: &[Place]) {
-        let error = Some(training.kept_error());
+        let error = Some(training.kept_score());
         self.note_board(index, &training.kept_board(), places, error);
     }
 
@@ -597,7 +643,12 @@ impl Campaign {
             (likeness.is_close(), training.report_on_letters(&likeness))
         } else if level.learns_names() {
             let target = self.target(index)?;
-            (training.beats(&target), training.report_on_names(&target))
+            let report = if level.holds_out_names() {
+                training.report_on_held_out_names(&target)
+            } else {
+                training.report_on_names(&target)
+            };
+            (training.beats(&target), report)
         } else {
             let target = self.target(index)?;
             let when_straight = level.contest.as_ref()?.when_straight.as_deref();
@@ -607,9 +658,11 @@ impl Campaign {
             )
         };
         if is_solved {
-            let verdict = self.level(index)?.parts_verdict(board.part_count());
+            if !level.holds_out_names() {
+                message += &format!(" {}", level.parts_verdict(board.part_count()));
+            }
             let solution = Work::Wiring(Layout::of(&board, places));
-            message += &format!(" {verdict}{}", self.accept_solution(index, solution));
+            message += &self.accept_solution(index, solution);
         }
         self.note_training(index, training, places);
         self.save();
@@ -2437,6 +2490,8 @@ mod tests {
     const NAMES: usize = 1;
     const EASY_LIMIT: &str = "error_limit = 3.2";
 
+    const HELD_OUT: usize = 2;
+
     fn open_names(folder: &TempDir) -> Campaign {
         let names = include_str!("../../../game/levels/3-10.toml");
         let easy = names.replace("error_limit = 2.05", EASY_LIMIT);
@@ -2446,6 +2501,33 @@ mod tests {
             ("3-10.toml", easy.as_str()),
         ];
         Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    fn open_held_out_names(folder: &TempDir) -> Campaign {
+        let [names, held_out] = [
+            include_str!("../../../game/levels/3-10.toml")
+                .replace("error_limit = 2.05", EASY_LIMIT),
+            include_str!("../../../game/levels/3-11.toml")
+                .replace("error_limit = 2.36", EASY_LIMIT),
+        ];
+        assert!(held_out.contains(EASY_LIMIT));
+        let files = [
+            ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+            ("3-10.toml", names.as_str()),
+            ("3-11.toml", held_out.as_str()),
+        ];
+        Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    fn train_on_few_names(campaign: &Campaign, rounds: usize) -> Training {
+        let mut board = campaign.board(HELD_OUT).0;
+        let mut settings = Settings::for_names(2.0, rounds).unwrap();
+        settings.start_from_typed_seed("2", &mut board).unwrap();
+        let mut training = campaign.begin_training(HELD_OUT, &board, settings).unwrap();
+        while !training.is_over() {
+            training.advance(0.0);
+        }
+        training
     }
 
     fn wire_names(campaign: &mut Campaign) -> Board {
@@ -2530,6 +2612,108 @@ mod tests {
         campaign.reset_level(NAMES);
         assert_eq!(dial_files(&folder), Vec::<PathBuf>::new());
         assert_eq!(campaign.toolbox_titles(), ["Trainer"]);
+    }
+
+    #[test]
+    fn the_machine_from_3_10_starts_3_11_untrained_and_is_left_alone_there() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_held_out_names(&folder);
+        let places = [(1.0, 2.0), (3.0, 4.0), (5.0, 6.0), (7.0, 8.0), (9.0, 10.0)];
+        let trained = solve_names(&mut campaign);
+        campaign.keep_board(NAMES, &campaign.board(NAMES).0, &places);
+        let solution = campaign.solution(NAMES).cloned();
+
+        let (board, _) = campaign.board(HELD_OUT);
+        assert_eq!((board.part_count(), board.wires().count()), (5, 6));
+        assert!(all_dials(&board).iter().all(|dial| *dial == 0.0));
+        let refusal = campaign
+            .begin_training(HELD_OUT, &board, Settings::for_names(2.0, 9).unwrap())
+            .err()
+            .unwrap();
+        assert!(refusal.contains("New starting dials"), "{refusal}");
+
+        let training = train_on_few_names(&campaign, 9);
+        let result = campaign.end_training(HELD_OUT, &training, &[]).unwrap();
+        assert!(result.is_solved, "{}", result.message);
+        assert!(
+            !result.message.contains("fewest parts"),
+            "{}",
+            result.message
+        );
+        assert!(
+            result
+                .message
+                .ends_with(" Test split is now in your toolbox."),
+            "{}",
+            result.message
+        );
+        assert_eq!(campaign.best_error(HELD_OUT), Some(training.kept_score()));
+
+        drop(campaign);
+        let mut campaign = open_held_out_names(&folder);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(
+            campaign.toolbox_titles(),
+            ["Trainer", "Name model", "Test split"]
+        );
+        assert_eq!(all_dials(&campaign.board(NAMES).0), trained);
+        assert_eq!(campaign.board(NAMES).1, places);
+        assert_eq!(campaign.solution(NAMES).cloned(), solution);
+        assert_eq!(
+            all_dials(&campaign.board(HELD_OUT).0),
+            all_dials(&training.kept_board())
+        );
+
+        campaign.reset_level(HELD_OUT);
+        assert_eq!(campaign.toolbox_titles(), ["Trainer", "Name model"]);
+        let restarted = campaign.board(HELD_OUT).0;
+        assert_eq!(restarted.part_count(), 5);
+        assert!(all_dials(&restarted).iter().all(|dial| *dial == 0.0));
+    }
+
+    #[test]
+    fn solving_3_11_gives_no_name_model_and_its_score_shows_both_errors() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_held_out_names(&folder);
+        campaign.run_loop(0, &WORKING_LOOP).unwrap();
+        let empty = campaign.board(HELD_OUT).0;
+        assert_eq!(empty.part_count(), 0);
+        assert_eq!(
+            campaign.score_against_target(HELD_OUT, &empty).unwrap(),
+            [
+                "Held-out error –",
+                "Get it below 3.2, the limit. On its 500 names: –"
+            ]
+        );
+        let layout = {
+            wire_names(&mut campaign);
+            campaign.board(NAMES)
+        };
+        campaign.keep_board(HELD_OUT, &layout.0, &layout.1);
+        let training = train_on_few_names(&campaign, 9);
+        let shown = |held_out: f64, trained: f64| {
+            [
+                format!("Held-out error {}", score_text(held_out)),
+                format!(
+                    "Get it below 3.2, the limit. On its 500 names: {}",
+                    score_text(trained)
+                ),
+            ]
+        };
+        let last = [training.held_out_errors()[9], training.errors()[9]];
+        assert!(last[0] > last[1], "{last:?}");
+        assert_eq!(
+            campaign.score_in_training(HELD_OUT, &training).unwrap(),
+            shown(last[0], last[1])
+        );
+        campaign.end_training(HELD_OUT, &training, &[]).unwrap();
+        assert_eq!(
+            campaign
+                .score_against_target(HELD_OUT, &campaign.board(HELD_OUT).0)
+                .unwrap(),
+            shown(last[0], last[1])
+        );
+        assert_eq!(campaign.toolbox_titles(), ["Trainer", "Test split"]);
     }
 
     #[test]

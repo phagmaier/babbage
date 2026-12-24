@@ -1,0 +1,38 @@
+title = "Learned or memorized?"
+story = [
+  "The game holds 7,618 names, but you have only ever counted and trained with 6,857 of them. The other 761 were set aside, one in ten. Names kept out like this are called held-out data, and they can show what an error in training can’t: whether a machine learned what names are like, or only remembers the ones it saw.",
+  "That is hardest when there is little to learn from, so here Babbage gets 500 names. The machine is yours from 3.10, already wired, with every dial at 0. Your trained Name model stays as it is.",
+  "After every round, Babbage also guesses its way through the held-out names. No dial turns for them. The plot shows both errors: a plain line for its 500 names, and a line with squares for the held-out ones.",
+  "Take the letters “ade”. Among the 500 names only “adele” has them, so a machine that learns the list by heart always says “l” next. But the held-out names have “kade”, “braden”, and “tadeo”. Getting better at the names it trains on and worse at all others is called overfitting.",
+]
+goal = "Choose a step size and a number of rounds that bring the error on the held-out names below 2.36."
+hints = [
+  "Train once with the settings you find here and watch both lines. They fall together at first. What does the one with squares do after that?",
+  "On the held-out names the error is lowest partway through a long run. Training keeps the dials with the lowest error on the 500 names, so it won’t go back to that point for you. And once it has begun to learn by heart, more rounds mostly make that worse. Choose “New starting dials” before every try, and decide when to stop.",
+  "With a step size of 2, the held-out error gets below 2.36 after about 70 rounds and climbs back above it after about 290. Choose “New starting dials”, set 150 rounds, and train.",
+]
+parts = ["context_input", "hidden_layer", "score_layer"]
+fewest_parts = 5
+error_limit = 2.36
+unlocks = []
+
+cases = [
+  { "last letters" = "ade" },
+  { "last letters" = "ern" },
+  { "last letters" = ".tr" },
+]
+
+[training]
+step_size = 2
+rounds = 1000
+random_start = true
+holds_out_names = true
+
+[[inputs]]
+name = "last letters"
+signal = "forward"
+symbols = 27
+length = 3
+
+[[outputs]]
+name = "chances"

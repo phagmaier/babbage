@@ -6,6 +6,7 @@ pub const SYMBOLS: usize = 27;
 pub const END_MARK: u8 = 0;
 pub const CONTEXT_LETTERS: usize = 3;
 pub const NAMES: &str = include_str!("../../../data/names/names.txt");
+const FEW_NAMES: usize = 500;
 const SPLIT_SEED: u64 = 1;
 
 pub type Name = Vec<u8>;
@@ -86,9 +87,24 @@ pub fn counts_after_three_letters() -> &'static [ContextCounts] {
     &COUNTS
 }
 
-pub fn counts_after(letters: &[f64]) -> Option<&'static ContextCounts> {
+pub fn few_names() -> &'static [Name] {
+    &names_in_the_game().training[..FEW_NAMES]
+}
+
+pub fn counts_in_few_names() -> &'static [ContextCounts] {
+    static COUNTS: LazyLock<Vec<ContextCounts>> =
+        LazyLock::new(|| count_contexts(few_names(), CONTEXT_LETTERS));
+    &COUNTS
+}
+
+pub fn counts_in_held_out_names() -> &'static [ContextCounts] {
+    static COUNTS: LazyLock<Vec<ContextCounts>> =
+        LazyLock::new(|| count_contexts(&names_in_the_game().held_out, CONTEXT_LETTERS));
+    &COUNTS
+}
+
+pub fn counts_after<'a>(letters: &[f64], counts: &'a [ContextCounts]) -> Option<&'a ContextCounts> {
     let context: Vec<u8> = letters.iter().map(|letter| *letter as u8).collect();
-    let counts = counts_after_three_letters();
     let place = counts.binary_search_by(|counted| counted.context.cmp(&context));
     place.ok().map(|place| &counts[place])
 }
@@ -184,7 +200,7 @@ mod tests {
                 .chars()
                 .map(|letter| symbol_spelled(&letter.to_string()).unwrap() as f64)
                 .collect();
-            counts_after(&letters).map(|counts| counts.next)
+            counts_after(&letters, counts_after_three_letters()).map(|counts| counts.next)
         };
         assert_eq!(after("...").unwrap(), pair_counts()[0].next);
         assert_eq!(after("cqu").unwrap()[5], 7.0);
@@ -196,6 +212,31 @@ mod tests {
             letters_in(counts_after_three_letters()),
             letters_in(pair_counts())
         );
+    }
+
+    #[test]
+    fn the_held_out_names_share_no_name_with_anything_babbage_trains_on() {
+        let split = names_in_the_game();
+        assert_eq!((few_names().len(), split.held_out.len()), (500, 761));
+        for name in few_names() {
+            assert!(split.training.contains(name), "{}", spell(name));
+        }
+        for name in &split.held_out {
+            assert!(!split.training.contains(name), "{}", spell(name));
+        }
+    }
+
+    #[test]
+    fn level_3_11_tells_the_truth_about_ade() {
+        let with_ade = |names: &[Name]| -> Vec<String> {
+            let spelled = names.iter().map(|name| spell(name));
+            spelled.filter(|name| name.contains("ade")).collect()
+        };
+        assert_eq!(with_ade(few_names()), ["adele"]);
+        let held_out = with_ade(&names_in_the_game().held_out);
+        for quoted in ["kade", "braden", "tadeo"] {
+            assert!(held_out.iter().any(|name| name == quoted), "{quoted}");
+        }
     }
 
     #[test]

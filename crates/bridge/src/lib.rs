@@ -617,6 +617,16 @@ impl Level {
     }
 
     #[func]
+    fn holds_out_names(&self) -> bool {
+        self.contents.holds_out_names()
+    }
+
+    #[func]
+    fn lowest_possible_error_on_few_names() -> f64 {
+        letters::lowest_possible_error_on_few_names()
+    }
+
+    #[func]
     fn error_of_equal_chances() -> f64 {
         letters::error_of_equal_chances()
     }
@@ -866,17 +876,27 @@ impl Training {
 
     #[func]
     fn error_points(&self) -> PackedVector2Array {
-        let errors = self.contents.errors();
-        let spacing = errors.len().div_ceil(MOST_PLOTTED_ERRORS);
-        let last = errors.len() - 1;
-        let shown = (0..last).step_by(spacing).chain([last]);
-        vectors_on_curve(shown.map(|round| (round as f64, errors[round])))
+        points_to_plot(self.contents.errors())
+    }
+
+    #[func]
+    fn held_out_error_points(&self) -> PackedVector2Array {
+        points_to_plot(self.contents.held_out_errors())
     }
 
     #[func]
     fn kept_point(&self) -> Vector2 {
         let round = self.contents.kept_round();
         Vector2::new(round as f32, self.contents.errors()[round] as f32)
+    }
+
+    #[func]
+    fn kept_held_out_point(&self) -> Vector2 {
+        let round = self.contents.kept_round();
+        let error = self.contents.held_out_errors().get(round);
+        error.map_or(Vector2::ZERO, |error| {
+            Vector2::new(round as f32, *error as f32)
+        })
     }
 
     #[func]
@@ -1367,6 +1387,15 @@ fn vectors(places: &[Place]) -> PackedVector2Array {
 fn vector_of_mix(mix: Mix) -> Vector3 {
     let [left, top, right] = mix.map(|share| share as f32);
     Vector3::new(left, top, right)
+}
+
+fn points_to_plot(errors: &[f64]) -> PackedVector2Array {
+    let Some(last) = errors.len().checked_sub(1) else {
+        return PackedVector2Array::new();
+    };
+    let spacing = errors.len().div_ceil(MOST_PLOTTED_ERRORS);
+    let shown = (0..last).step_by(spacing).chain([last]);
+    vectors_on_curve(shown.map(|round| (round as f64, errors[round])))
 }
 
 fn vectors_on_curve(points: impl IntoIterator<Item = (f64, f64)>) -> PackedVector2Array {

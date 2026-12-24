@@ -26,6 +26,10 @@ const CODE_RESET_WARNING := (
 	"This brings back the code the level started with and marks the level unsolved. The Picker"
 	+ " leaves your toolbox until you solve it again. Other levels keep their work."
 )
+const HELD_OUT_RESET_WARNING := (
+	"This starts the level over with untrained dials and marks it unsolved. The Test split leaves"
+	+ " your toolbox until you solve it again. Other levels keep their boards."
+)
 const SKIPPED_RESET_WARNING := (
 	"This clears the board and marks the level unsolved. Its parts stay in your toolbox,"
 	+ " because you passed its skip challenge. Other levels keep their boards."
@@ -186,6 +190,8 @@ func start_board() -> void:
 		run_button.text = TRAIN
 	if level.is_matched_with_counts() or level.learns_names():
 		show_plot_beside_results()
+	if level.holds_out_names():
+		reset.warning_label.text = HELD_OUT_RESET_WARNING
 	show_score()
 
 

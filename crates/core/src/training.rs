@@ -222,6 +222,10 @@ trait Machine: Send {
     fn error_now(&mut self) -> f64;
     fn has_run_away(&self, error: f64) -> bool;
 
+    fn held_out_error(&self) -> Option<f64> {
+        None
+    }
+
     fn is_straight(&self) -> bool {
         false
     }
@@ -401,6 +405,7 @@ struct Kept {
 struct Round {
     dials: Vec<f64>,
     error: f64,
+    held_out_error: Option<f64>,
     has_run_away: bool,
 }
 
@@ -419,6 +424,7 @@ impl Runner {
     ) -> (Self, Round) {
         let start = Round {
             error: machine.error_now(),
+            held_out_error: machine.held_out_error(),
             dials: machine.dials(),
             has_run_away: false,
         };
@@ -455,6 +461,7 @@ impl Runner {
         Round {
             dials: self.machine.dials(),
             error,
+            held_out_error: self.machine.held_out_error(),
             has_run_away: !error.is_finite() || self.machine.has_run_away(error),
         }
     }
@@ -471,6 +478,7 @@ pub struct Training {
     settings: Settings,
     dials: Vec<f64>,
     errors: Vec<f64>,
+    held_out_errors: Vec<f64>,
     kept: Kept,
     rounds_due: f64,
     is_over: bool,
@@ -525,6 +533,7 @@ impl Training {
             places,
             settings,
             errors: vec![start.error],
+            held_out_errors: start.held_out_error.into_iter().collect(),
             kept: Kept {
                 round: 0,
                 error: start.error,
@@ -575,6 +584,7 @@ impl Training {
 
     fn record(&mut self, round: Round) {
         self.errors.push(round.error);
+        self.held_out_errors.extend(round.held_out_error);
         if !round.has_run_away && round.error < self.kept.error {
             self.kept = Kept {
                 round: self.rounds_done(),
@@ -602,6 +612,10 @@ impl Training {
         &self.errors
     }
 
+    pub fn held_out_errors(&self) -> &[f64] {
+        &self.held_out_errors
+    }
+
     pub fn kept_round(&self) -> usize {
         self.kept.round
     }
@@ -618,12 +632,21 @@ impl Training {
         self.places.board_with(&self.kept.dials)
     }
 
-    pub fn kept_error(&self) -> f64 {
-        self.kept.error
+    pub fn kept_score(&self) -> f64 {
+        self.score_after(self.kept.round)
+    }
+
+    pub fn last_score(&self) -> f64 {
+        self.score_after(self.rounds_done())
+    }
+
+    fn score_after(&self, round: usize) -> f64 {
+        let held_out = self.held_out_errors.get(round);
+        *held_out.unwrap_or(&self.errors[round])
     }
 
     pub fn beats(&self, target: &Target) -> bool {
-        self.kept.error < target.error
+        self.kept_score() < target.error
     }
 
     pub fn report(&self, target: &Target, when_straight: Option<&str>) -> String {

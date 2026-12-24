@@ -15,6 +15,7 @@ const LOOP_BEFORE_BEND := 0
 const BEND := 1
 const LETTER_MODEL := 1
 const NAME_MODEL := 1
+const HELD_OUT := 2
 const Q := 17
 const U := 21
 const X := 24
@@ -2706,27 +2707,125 @@ func check_damaged_dials() -> void:
 	expect("the wiring is still there", [board.parts.get_child_count(), list_lengths().size()], [5, 6])
 
 
+func check_memorizing() -> void:
+	await open_with_trainer({
+		"3-10.toml": names_level("3-10.toml", "2.05", "3.2"),
+		"3-11.toml": names_level("3-11.toml", "2.36", "2.36"),
+	})
+	await choose_level(NAME_MODEL)
+	await resize_window(DESKTOP_WINDOW)
+	wire_name_model()
+	player.click(player.center(level.training_panel.next_seed_button))
+	type_into(level.training_panel.rounds, "20")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	var name_model := saved_name_dials()
+	player.click(player.center(level.next_button))
+	await enter_level()
+
+	var panel := level.training_panel
+	expect("the machine from 3.10 waits with every dial at 0", [level.title.text, list_lengths().size(),
+		level.average_error.text, level.error_goal.text], ["3.11 Learned or memorized?", 6, "Held-out error 3.2958",
+		"Get it below 2.36, the limit. On its 500 names: 3.2958"])
+	expect("a case shows what comes next in the held-out names", card(0).text.contains("held out most end 0.5"), true)
+	expect("no text overlaps before training", crowded_views(), [])
+	player.click(player.center(level.run_button))
+	expect("dials at 0 are refused with a reason", [level.message.text.begins_with(
+		"Every dial in your Hidden layer is at 0"), board.is_locked], [true, false])
+	await picture("memorizing-start")
+
+	player.click(player.center(panel.next_seed_button))
+	type_into(panel.step_size, "20")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("a step size that runs away stays below the legend", [level.message.text.begins_with("The error ran away"),
+		heights_of(panel.plot.errors + panel.plot.held_out_errors).min() >= panel.plot.room().position.y], [true, true])
+	await picture("memorizing-ran-away")
+	type_into(panel.step_size, "2")
+	player.click(player.center(panel.next_seed_button))
+	player.click(player.center(level.run_button))
+	await wait_for_round(400)
+	var training := panel.training
+	expect("both errors are drawn while it trains", [panel.plot.errors.size() == panel.plot.held_out_errors.size(),
+		panel.plot.held_out_errors.size() > 100, shown_error() > 2.3], [true, true, true])
+	await picture("memorizing-training")
+	await wait_for_training_to_end()
+	var held_out := heights_of(training.held_out_error_points())
+	var lowest := held_out.max() as float
+	var lowest_at := held_out.find(lowest)
+	expect("the error on held-out names is seen turning upward", [lowest_at > 0 and lowest_at < held_out.size() / 2,
+		lowest - held_out[-1] > 15.0], [true, true])
+	var trained := heights_of(training.error_points())
+	expect("the error on its own names keeps falling", trained[-1] - trained[lowest_at] > 15.0, true)
+	expect("both lines stay inside the plot", held_out.min() >= panel.plot.room().position.y
+		and trained.max() <= panel.plot.room().end.y, true)
+	expect("the lowest training error alone fails with a reason", [main.campaign.is_solved(HELD_OUT),
+		level.message.text.contains("learning its 500 names by heart"),
+		level.message.text.ends_with("choose “New starting dials” and train for fewer rounds.")], [false, true, true])
+	for case_index in level.level.visible_cases():
+		expect("no chance is missing from a case", card(case_index).text.contains("–"), false)
+	expect("the machine expects the “l” of “adele” after “ade”", card(0).text.contains("chances most l 0."), true)
+	await picture("memorizing-desktop")
+	await resize_window(LAPTOP_WINDOW)
+	await picture("memorizing-laptop")
+	await resize_window(ROOMY_WINDOW)
+	await picture("memorizing-roomy")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the level fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	await picture("memorizing-smallest")
+	await resize_window(DESKTOP_WINDOW)
+
+	player.click(player.center(panel.next_seed_button))
+	type_into(panel.rounds, "150")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("stopping before it memorizes passes", [main.campaign.is_solved(HELD_OUT), shown_error() < 2.36,
+		level.message.text.ends_with("Test split is now in your toolbox.")], [true, true, true])
+	await picture("memorizing-solved")
+	expect("the name model from 3.10 is left alone", saved_name_dials() == name_model, true)
+
+	reach(level.reset.ask_button)
+	player.press(KEY_ENTER)
+	expect("the warning says what comes back", level.reset.warning_label.text, LevelView.HELD_OUT_RESET_WARNING)
+	reach(level.reset.confirm_button)
+	player.press(KEY_ENTER)
+	await enter_level()
+	expect("starting over brings the untrained machine back", [main.campaign.is_solved(HELD_OUT), list_lengths().size(),
+		level.average_error.text], [false, 6, "Held-out error 3.2958"])
+
+
+func heights_of(points: PackedVector2Array) -> Array:
+	return Array(points).map(func(point: Vector2) -> float: return level.training_panel.plot.place_of(point).y)
+
+
 func train_by_keyboard() -> void:
 	reach(level.run_button)
 	player.press(KEY_ENTER)
 
 
 func open_name_training() -> void:
+	await open_with_trainer({"3-10.toml": names_level("3-10.toml", "2.05", "2.3")})
+	await choose_level(NAME_MODEL)
+
+
+func open_with_trainer(levels: Dictionary[String, String]) -> void:
 	Engine.time_scale = 1.0
-	await start_game(write_levels({
-		"2-08.toml": FileAccess.get_file_as_string("res://levels/2-08.toml"),
-		"3-10.toml": FileAccess.get_file_as_string("res://levels/3-10.toml").replace(
-			"error_limit = 2.05", "error_limit = 2.3"
-		).replace(
-			'parts = ["context_input", ',
-			'parts = ["divide", "letter_input", "count_table", "surprise", "entropy_meter", "softmax",'
-			+ ' "letter_error", "subtract", "letter_error_backward", "letter_layer", %s, "context_input", '
-			% PARTS_BEFORE_CHAPTER_3
-		),
-	}), new_save_path())
+	levels["2-08.toml"] = FileAccess.get_file_as_string("res://levels/2-08.toml")
+	await start_game(write_levels(levels), new_save_path())
 	main.campaign.run_loop(0, PackedStringArray(["guess", "blame", "turn", "clear"]))
 	main.map.refresh()
-	await choose_level(NAME_MODEL)
+	await process_frame
+
+
+func names_level(file_name: String, limit: String, new_limit: String) -> String:
+	return FileAccess.get_file_as_string("res://levels/" + file_name).replace(
+		"error_limit = " + limit, "error_limit = " + new_limit
+	).replace(
+		'parts = ["context_input", ',
+		'parts = ["divide", "letter_input", "count_table", "surprise", "entropy_meter", "softmax",'
+		+ ' "letter_error", "subtract", "letter_error_backward", "letter_layer", %s, "context_input", '
+		% PARTS_BEFORE_CHAPTER_3
+	)
 
 
 func wire_name_model() -> Array[PartView]:
