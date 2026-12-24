@@ -1,4 +1,5 @@
 pub mod letters;
+mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -8,6 +9,7 @@ use crate::number_text::{number_text, told_apart, typed_number};
 use crate::random::Random;
 use crate::training_loop::LoopStep;
 use crate::value::Value;
+use worker::{Next, Worker};
 
 const FOR_WIRED_MACHINES: Limits = Limits {
     step_size: 10.0,
@@ -16,6 +18,10 @@ const FOR_WIRED_MACHINES: Limits = Limits {
 const FOR_LETTERS: Limits = Limits {
     step_size: 100.0,
     rounds: 100_000,
+};
+const FOR_NAMES: Limits = Limits {
+    step_size: 100.0,
+    rounds: 5000,
 };
 const SLOWEST_ROUNDS_PER_SECOND: f64 = 60.0;
 const LONGEST_RUN_IN_SECONDS: f64 = 10.0;
@@ -26,6 +32,7 @@ const LARGEST_SEED: u32 = 9999;
 const NO_SEED: &str = "none";
 const STARTING_REACH: f64 = 0.5;
 const HIGHEST_START: f64 = 1.0;
+const STARTING_REACH_IN_WIDE_LAYERS: f64 = 0.3;
 const NOTICEABLE_FALL: f64 = 0.02;
 const NOTHING_TO_TURN: &str = "Your machine has no dials, so there is nothing for Babbage to turn.";
 
@@ -71,6 +78,10 @@ impl Settings {
 
     pub fn for_letters(step_size: f64, rounds: usize) -> Result<Self, String> {
         Self::within(FOR_LETTERS, step_size, rounds)
+    }
+
+    pub fn for_names(step_size: f64, rounds: usize) -> Result<Self, String> {
+        Self::within(FOR_NAMES, step_size, rounds)
     }
 
     fn within(limits: Limits, step_size: f64, rounds: usize) -> Result<Self, String> {
@@ -138,13 +149,22 @@ fn pick_dials(board: &mut Board, random: &mut Random) {
     let loose: Vec<_> = board.parts().filter(is_loose).collect();
     for (part, kind) in wired.into_iter().chain(loose) {
         for dial in 0..kind.dial_count() {
-            let setting = if kind.is_start(dial) {
-                random.between(0.0, HIGHEST_START)
-            } else {
-                random.between(-STARTING_REACH, STARTING_REACH)
-            };
-            board.turn_dial(part, dial, setting);
+            let [lowest, highest] = starting_range(kind, dial);
+            board.turn_dial(part, dial, random.between(lowest, highest));
         }
+    }
+}
+
+fn starting_range(kind: PartKind, dial: usize) -> [f64; 2] {
+    if kind.has_dial_picture() {
+        [
+            -STARTING_REACH_IN_WIDE_LAYERS,
+            STARTING_REACH_IN_WIDE_LAYERS,
+        ]
+    } else if kind.is_start(dial) {
+        [0.0, HIGHEST_START]
+    } else {
+        [-STARTING_REACH, STARTING_REACH]
     }
 }
 
@@ -160,15 +180,46 @@ pub struct Target {
     pub name: String,
 }
 
-trait Machine {
-    fn board(&self) -> &Board;
+struct DialPlaces {
+    board: Board,
+    parts: Vec<NodeId>,
+}
+
+impl DialPlaces {
+    fn on(board: &Board, parts: &[(NodeId, PartKind)]) -> Self {
+        Self {
+            board: board.clone(),
+            parts: parts.iter().map(|(part, _)| *part).collect(),
+        }
+    }
+
+    fn put(&self, board: &mut Board, dials: &[f64]) {
+        put_dials(&self.parts, board, dials);
+    }
+
+    fn board_with(&self, dials: &[f64]) -> Board {
+        let mut board = self.board.clone();
+        self.put(&mut board, dials);
+        board
+    }
+}
+
+fn put_dials(parts: &[NodeId], board: &mut Board, dials: &[f64]) {
+    let mut remaining = dials;
+    for part in parts {
+        let (own, rest) = remaining.split_at(board.dial_settings(*part).len());
+        board.set_dials(*part, own);
+        remaining = rest;
+    }
+}
+
+trait Machine: Send {
     fn dials(&self) -> Vec<f64>;
     fn set_dials(&mut self, dials: &[f64]);
-    fn place_dials(&self, board: &mut Board, dials: &[f64]);
     fn guess(&mut self);
     fn blame_from_last_guess(&self) -> Vec<f64>;
     fn blame_now(&self) -> Vec<f64>;
-    fn error_now(&self) -> f64;
+    fn error_now(&mut self) -> f64;
     fn has_run_away(&self, error: f64) -> bool;
 
     fn is_straight(&self) -> bool {
@@ -274,10 +325,6 @@ impl WiredMachine {
 }
 
 impl Machine for WiredMachine {
-    fn board(&self) -> &Board {
-        &self.board
-    }
-
     fn is_straight(&self) -> bool {
         let clues: BTreeSet<NodeId> = self.board.inputs().collect();
         let mut follows_clues = clues;
@@ -314,19 +361,9 @@ impl Machine for WiredMachine {
         settings.flatten().copied().collect()
     }
 
-    fn place_dials(&self, board: &mut Board, dials: &[f64]) {
-        let mut remaining = dials.iter();
-        for (id, kind) in &self.parts {
-            for (dial, setting) in (0..kind.dial_count()).zip(&mut remaining) {
-                board.set_dial(*id, dial, *setting);
-            }
-        }
-    }
-
     fn set_dials(&mut self, dials: &[f64]) {
-        let mut board = std::mem::take(&mut self.board);
-        self.place_dials(&mut board, dials);
-        self.board = board;
+        let parts: Vec<NodeId> = self.parts.iter().map(|(part, _)| *part).collect();
+        put_dials(&parts, &mut self.board, dials);
     }
 
     fn guess(&mut self) {
@@ -341,7 +378,7 @@ impl Machine for WiredMachine {
         self.average_blame(&self.guess_every_example())
     }
 
-    fn error_now(&self) -> f64 {
+    fn error_now(&mut self) -> f64 {
         self.average_error(&self.guess_every_example())
     }
 
@@ -361,11 +398,78 @@ struct Kept {
     dials: Vec<f64>,
 }
 
-pub struct Training {
+struct Round {
+    dials: Vec<f64>,
+    error: f64,
+    has_run_away: bool,
+}
+
+struct Runner {
     machine: Box<dyn Machine>,
     order: Vec<LoopStep>,
-    settings: Settings,
+    step_size: f64,
     blame: Vec<f64>,
+}
+
+impl Runner {
+    fn prepare(
+        mut machine: Box<dyn Machine>,
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> (Self, Round) {
+        let start = Round {
+            error: machine.error_now(),
+            dials: machine.dials(),
+            has_run_away: false,
+        };
+        let runner = Self {
+            machine,
+            order,
+            step_size: settings.step_size,
+            blame: vec![0.0; start.dials.len()],
+        };
+        (runner, start)
+    }
+
+    fn go_around(&mut self) -> Round {
+        for step in &self.order {
+            match step {
+                LoopStep::Guess => self.machine.guess(),
+                LoopStep::Blame => {
+                    let new = self.machine.blame_from_last_guess();
+                    for (blame, new) in self.blame.iter_mut().zip(new) {
+                        *blame += new;
+                    }
+                }
+                LoopStep::Turn => {
+                    let settings = self.machine.dials().into_iter().zip(&self.blame);
+                    let turned: Vec<f64> = settings
+                        .map(|(setting, blame)| setting - self.step_size * blame)
+                        .collect();
+                    self.machine.set_dials(&turned);
+                }
+                LoopStep::Clear => self.blame.fill(0.0),
+            }
+        }
+        let error = self.machine.error_now();
+        Round {
+            dials: self.machine.dials(),
+            error,
+            has_run_away: !error.is_finite() || self.machine.has_run_away(error),
+        }
+    }
+}
+
+enum Engine {
+    BetweenFrames(Runner),
+    OnThread(Worker),
+}
+
+pub struct Training {
+    engine: Engine,
+    places: DialPlaces,
+    settings: Settings,
+    dials: Vec<f64>,
     errors: Vec<f64>,
     kept: Kept,
     rounds_due: f64,
@@ -380,31 +484,66 @@ impl Training {
         settings: Settings,
     ) -> Result<Self, String> {
         let machine = WiredMachine::read(board, examples)?;
-        Ok(Self::of(Box::new(machine), order, settings))
-    }
-
-    fn of(machine: Box<dyn Machine>, order: Vec<LoopStep>, settings: Settings) -> Self {
-        let dials = machine.dials();
-        let error = machine.error_now();
-        let mut training = Self {
-            machine,
+        let places = DialPlaces::on(board, &machine.parts);
+        Ok(Self::between_frames(
+            Box::new(machine),
+            places,
             order,
             settings,
-            blame: vec![0.0; dials.len()],
-            errors: vec![error],
-            kept: Kept {
-                round: 0,
-                error,
-                dials,
-            },
-            rounds_due: 0.0,
-            is_over: false,
-        };
+        ))
+    }
+
+    fn between_frames(
+        machine: Box<dyn Machine>,
+        places: DialPlaces,
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> Self {
+        let (runner, start) = Runner::prepare(machine, order, settings);
+        let engine = Engine::BetweenFrames(runner);
+        let mut training = Self::starting_at(start, engine, places, settings);
         training.go_around();
         training
     }
 
+    fn on_thread(
+        machine: Box<dyn Machine>,
+        places: DialPlaces,
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> Result<Self, String> {
+        let (runner, start) = Runner::prepare(machine, order, settings);
+        let worker = Worker::start(runner, settings.rounds)
+            .map_err(|error| format!("Training could not start: {error}."))?;
+        let engine = Engine::OnThread(worker);
+        Ok(Self::starting_at(start, engine, places, settings))
+    }
+
+    fn starting_at(start: Round, engine: Engine, places: DialPlaces, settings: Settings) -> Self {
+        Self {
+            engine,
+            places,
+            settings,
+            errors: vec![start.error],
+            kept: Kept {
+                round: 0,
+                error: start.error,
+                dials: start.dials.clone(),
+            },
+            dials: start.dials,
+            rounds_due: 0.0,
+            is_over: false,
+        }
+    }
+
     pub fn advance(&mut self, seconds: f64) {
+        match self.engine {
+            Engine::BetweenFrames(_) => self.go_around_when_due(seconds),
+            Engine::OnThread(_) => self.catch_up(),
+        }
+    }
+
+    fn go_around_when_due(&mut self, seconds: f64) {
         let started = Instant::now();
         let planned = self.settings.rounds as f64 / LONGEST_RUN_IN_SECONDS;
         self.rounds_due += seconds * planned.max(SLOWEST_ROUNDS_PER_SECOND);
@@ -416,37 +555,35 @@ impl Training {
     }
 
     fn go_around(&mut self) {
-        for step in &self.order {
-            match step {
-                LoopStep::Guess => self.machine.guess(),
-                LoopStep::Blame => {
-                    let new = self.machine.blame_from_last_guess();
-                    for (blame, new) in self.blame.iter_mut().zip(new) {
-                        *blame += new;
-                    }
-                }
-                LoopStep::Turn => {
-                    let settings = self.machine.dials().into_iter().zip(&self.blame);
-                    let turned: Vec<f64> = settings
-                        .map(|(setting, blame)| setting - self.settings.step_size * blame)
-                        .collect();
-                    self.machine.set_dials(&turned);
-                }
-                LoopStep::Clear => self.blame.fill(0.0),
+        if let Engine::BetweenFrames(runner) = &mut self.engine {
+            let round = runner.go_around();
+            self.record(round);
+        }
+    }
+
+    fn catch_up(&mut self) {
+        while let Engine::OnThread(worker) = &self.engine
+            && !self.is_over
+        {
+            match worker.next() {
+                Next::Round(round) => self.record(round),
+                Next::StillWorking => break,
+                Next::Gone => self.is_over = true,
             }
         }
-        let dials = self.machine.dials();
-        let error = self.machine.error_now();
-        let has_run_away = !error.is_finite() || self.machine.has_run_away(error);
-        self.errors.push(error);
-        if !has_run_away && error < self.kept.error {
+    }
+
+    fn record(&mut self, round: Round) {
+        self.errors.push(round.error);
+        if !round.has_run_away && round.error < self.kept.error {
             self.kept = Kept {
                 round: self.rounds_done(),
-                error,
-                dials,
+                error: round.error,
+                dials: round.dials.clone(),
             };
         }
-        self.is_over = has_run_away || self.rounds_done() == self.settings.rounds;
+        self.dials = round.dials;
+        self.is_over = round.has_run_away || self.rounds_done() == self.settings.rounds;
     }
 
     pub fn is_over(&self) -> bool {
@@ -470,17 +607,19 @@ impl Training {
     }
 
     pub fn show_dials(&self, board: &mut Board) {
-        self.machine.place_dials(board, &self.machine.dials());
+        self.places.put(board, &self.dials);
     }
 
     pub fn keep_dials(&self, board: &mut Board) {
-        self.machine.place_dials(board, &self.kept.dials);
+        self.places.put(board, &self.kept.dials);
     }
 
     pub fn kept_board(&self) -> Board {
-        let mut board = self.machine.board().clone();
-        self.keep_dials(&mut board);
-        board
+        self.places.board_with(&self.kept.dials)
+    }
+
+    pub fn kept_error(&self) -> f64 {
+        self.kept.error
     }
 
     pub fn beats(&self, target: &Target) -> bool {
@@ -499,7 +638,7 @@ impl Training {
             return format!("{} {verdict}", self.climb(&kept));
         }
         let fall = format!("{} {verdict}", self.fall(&kept));
-        let lesson = when_straight.filter(|_| !self.beats(target) && self.machine.is_straight());
+        let lesson = when_straight.filter(|_| !self.beats(target) && self.is_straight());
         if let Some(lesson) = lesson {
             format!("{fall} {lesson}")
         } else if self.was_cut_short() {
@@ -507,7 +646,7 @@ impl Training {
             format!("{fall} Training stopped because the next step would turn a dial past {limit}.")
         } else if self.beats(target) {
             fall
-        } else if self.machine.has_bend() && self.has_stopped_falling() {
+        } else if self.has_bend() && self.has_stopped_falling() {
             format!(
                 "{fall} The error has all but stopped falling. Some starting dials lead to a dead \
                  end like this one, so choose “New starting dials” and train again."
@@ -522,7 +661,7 @@ impl Training {
         }
     }
 
-    fn last_error(&self) -> f64 {
+    pub fn last_error(&self) -> f64 {
         self.errors[self.rounds_done()]
     }
 
@@ -566,9 +705,26 @@ impl Training {
         self.kept.error > earlier * (1.0 - NOTICEABLE_FALL)
     }
 
+    fn machine(&self) -> Option<&dyn Machine> {
+        match &self.engine {
+            Engine::BetweenFrames(runner) => Some(&*runner.machine),
+            Engine::OnThread(_) => None,
+        }
+    }
+
+    fn is_straight(&self) -> bool {
+        self.machine().is_some_and(Machine::is_straight)
+    }
+
+    fn has_bend(&self) -> bool {
+        self.machine().is_some_and(Machine::has_bend)
+    }
+
     fn has_blame_left(&self) -> bool {
-        let blame = self.machine.blame_now();
-        blame.iter().any(|blame| blame.abs() > NO_BLAME_LEFT)
+        self.machine().is_none_or(|machine| {
+            let blame = machine.blame_now();
+            blame.iter().any(|blame| blame.abs() > NO_BLAME_LEFT)
+        })
     }
 }
 
@@ -741,7 +897,7 @@ mod tests {
             uneven.advance(f64::from(turn % 7) * 0.031);
         }
         assert_eq!(steady.errors(), uneven.errors());
-        assert_eq!(steady.machine.dials(), uneven.machine.dials());
+        assert_eq!(steady.dials, uneven.dials);
         assert_eq!(steady.kept, uneven.kept);
     }
 
@@ -937,7 +1093,7 @@ mod tests {
             &[PartKind::Layer, PartKind::Layer, PartKind::Neuron],
         ] {
             let training = train_from_seed(kinds, 1, 2000);
-            assert!(training.machine.is_straight());
+            assert!(training.is_straight());
             assert!(training.kept.error > LOWEST_STRAIGHT_ERROR, "{kinds:?}");
             let message = training.report(&bend_target(), Some("Something has to bend it."));
             assert!(message.ends_with("Something has to bend it."), "{message}");

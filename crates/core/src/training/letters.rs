@@ -1,73 +1,127 @@
-use super::{Machine, NOTHING_TO_TURN, Settings, Training, has_a_dial_past_its_limit};
-use crate::board::{Board, NodeId, PartKind};
-use crate::letter_model::{
-    LetterModel, Signals, chances_counted_in, count_table_error, letter_count,
+use super::{
+    DialPlaces, Machine, NOTHING_TO_TURN, Settings, Target, Training, has_a_dial_past_its_limit,
 };
-use crate::names::{ContextCounts, SYMBOLS, pair_counts, symbol_label, symbol_name};
+use crate::board::{Board, HIDDEN_NEURONS, NodeId, PartKind};
+use crate::letter_model::{
+    LetterModel, Signals, chances_counted_in, count_table_error, error_of, letter_count,
+};
+use crate::names::{
+    ContextCounts, SYMBOLS, counts_after_three_letters, pair_counts, symbol_label, symbol_name,
+};
 use crate::number_text::{score_text, told_apart, whole_number_text};
 use crate::training_loop::LoopStep;
 use crate::value::Value;
 
-const MACHINE: [PartKind; 3] = [
+const LETTER_MACHINE: [PartKind; 3] = [
     PartKind::LetterInput,
     PartKind::LetterLayer,
+    PartKind::Softmax,
+];
+const NAME_MACHINE: [PartKind; 5] = [
+    PartKind::ContextInput,
+    PartKind::HiddenLayer,
+    PartKind::Bend,
+    PartKind::ScoreLayer,
+    PartKind::Softmax,
+];
+const NAME_MACHINE_WITHOUT_BEND: [PartKind; 4] = [
+    PartKind::ContextInput,
+    PartKind::HiddenLayer,
+    PartKind::ScoreLayer,
     PartKind::Softmax,
 ];
 const RARE_SHARE: f64 = 0.01;
 const BOUNCING_SHARE: f64 = 0.25;
 const GAP_STEPS_PER_UNIT: f64 = 100.0;
 const SAME_GAP: f64 = 1e-9;
+const STILL_FALLING: &str =
+    "The error was still falling, so train again, with more rounds or a bigger step size.";
 
-struct LetterMachine {
-    board: Board,
-    layer: NodeId,
-    model: LetterModel,
-    examples: &'static [ContextCounts],
-    guesses: Vec<Signals>,
+#[derive(PartialEq)]
+enum Newest {
+    LastGuess,
+    Reading,
+    Neither,
 }
 
+struct LetterMachine {
+    model: LetterModel,
+    examples: &'static [ContextCounts],
+    last_guess: Vec<Signals>,
+    reading: Vec<Signals>,
+    newest: Newest,
+}
+
+type Parts = Vec<(NodeId, PartKind)>;
+
 impl LetterMachine {
-    fn read(board: &Board) -> Result<Self, String> {
-        let output = board.outputs().next().ok_or(NOTHING_TO_TURN)?;
-        let parts = board.parts_behind(output);
-        let kinds: Vec<PartKind> = parts.iter().map(|(_, kind)| *kind).collect();
-        if [PartKind::CountTable, PartKind::Tally]
-            .iter()
-            .any(|kind| kinds.contains(kind))
-        {
-            return Err(
-                "Your machine looks the counts up, so there is nothing left for Babbage to learn. \
-                 Start from Letter input, so that it has to find the chances with its own dials."
-                    .to_owned(),
-            );
+    fn new(model: LetterModel, examples: &'static [ContextCounts]) -> Self {
+        Self {
+            model,
+            examples,
+            last_guess: Vec::new(),
+            reading: Vec::new(),
+            newest: Newest::Neither,
         }
-        if kinds.iter().all(|kind| kind.dial_count() == 0) {
-            return Err(NOTHING_TO_TURN.to_owned());
-        }
-        if kinds.last() == Some(&PartKind::LetterLayer) {
-            return Err(
-                "The Letter layer sends out scores, but the error needs chances. Put a Softmax \
-                 after it."
-                    .to_owned(),
-            );
-        }
-        if kinds != MACHINE {
-            return Err(format!(
-                "Here Babbage can only train a machine that goes through {}, in that order. Yours \
-                 uses {}.",
-                titles_in_a_row(&MACHINE),
-                titles_in_a_row(&kinds)
-            ));
-        }
-        let (layer, _) = parts[1];
-        Ok(Self {
-            board: board.clone(),
-            layer,
-            model: LetterModel::with_one_layer(board.dial_settings(layer)),
-            examples: pair_counts(),
-            guesses: Vec::new(),
-        })
     }
+
+    fn of_one_letter(board: &Board) -> Result<(Self, Parts), String> {
+        let parts = parts_that_learn(board, &LETTER_MACHINE)?;
+        let model = LetterModel::with_one_layer(board.dial_settings(parts[1].0));
+        Ok((Self::new(model, pair_counts()), parts))
+    }
+
+    fn of_three_letters(board: &Board) -> Result<(Self, Parts), String> {
+        let parts = parts_that_learn(board, &NAME_MACHINE)?;
+        let model = name_model(board, &parts);
+        Ok((Self::new(model, counts_after_three_letters()), parts))
+    }
+}
+
+fn name_model(board: &Board, parts: &Parts) -> LetterModel {
+    let [hidden, output] = [1, 3].map(|layer| board.dial_settings(parts[layer].0));
+    LetterModel::with_two_layers(hidden, output)
+}
+
+fn parts_that_learn(board: &Board, wanted: &[PartKind]) -> Result<Parts, String> {
+    let output = board.outputs().next().ok_or(NOTHING_TO_TURN)?;
+    let parts = board.parts_behind(output);
+    let kinds: Vec<PartKind> = parts.iter().map(|(_, kind)| *kind).collect();
+    if [PartKind::CountTable, PartKind::Tally]
+        .iter()
+        .any(|kind| kinds.contains(kind))
+    {
+        return Err(format!(
+            "Your machine looks the counts up, so there is nothing left for Babbage to learn. \
+             Start from {}, so that it has to find the chances with its own dials.",
+            wanted[0].title()
+        ));
+    }
+    if kinds.iter().all(|kind| kind.dial_count() == 0) {
+        return Err(NOTHING_TO_TURN.to_owned());
+    }
+    if let Some(last) = kinds.last().filter(|kind| kind.has_dial_picture()) {
+        return Err(format!(
+            "The {} sends out scores, but the error needs chances. Put a Softmax after it.",
+            last.title()
+        ));
+    }
+    if wanted == NAME_MACHINE && kinds == NAME_MACHINE_WITHOUT_BEND {
+        return Err(
+            "Your two layers have no Bend between them. Without one, they can do no more than a \
+             single layer, as you saw in 2.10. Put a Bend after the Hidden layer."
+                .to_owned(),
+        );
+    }
+    if kinds != wanted {
+        return Err(format!(
+            "Here Babbage can only train a machine that goes through {}, in that order. Yours \
+             uses {}.",
+            titles_in_a_row(wanted),
+            titles_in_a_row(&kinds)
+        ));
+    }
+    Ok(parts)
 }
 
 fn titles_in_a_row(kinds: &[PartKind]) -> String {
@@ -79,10 +133,6 @@ fn titles_in_a_row(kinds: &[PartKind]) -> String {
 }
 
 impl Machine for LetterMachine {
-    fn board(&self) -> &Board {
-        &self.board
-    }
-
     fn dials(&self) -> Vec<f64> {
         self.model.dials().copied().collect()
     }
@@ -91,31 +141,40 @@ impl Machine for LetterMachine {
         for (dial, setting) in self.model.dials_mut().zip(dials) {
             *dial = *setting;
         }
-    }
-
-    fn place_dials(&self, board: &mut Board, dials: &[f64]) {
-        for (dial, setting) in dials.iter().enumerate() {
-            board.set_dial(self.layer, dial, *setting);
-        }
+        self.newest = Newest::Neither;
     }
 
     fn guess(&mut self) {
-        self.guesses = self.model.guess_every(self.examples);
+        match self.newest {
+            Newest::LastGuess => {}
+            Newest::Reading => std::mem::swap(&mut self.last_guess, &mut self.reading),
+            Newest::Neither => self.model.guess_every(self.examples, &mut self.last_guess),
+        }
+        self.newest = Newest::LastGuess;
     }
 
     fn blame_from_last_guess(&self) -> Vec<f64> {
-        let blame = self.model.blame_from(self.examples, &self.guesses);
+        let blame = self.model.blame_from(self.examples, &self.last_guess);
         blame.dials().copied().collect()
     }
 
     fn blame_now(&self) -> Vec<f64> {
-        let guesses = self.model.guess_every(self.examples);
+        let mut guesses = Vec::new();
+        self.model.guess_every(self.examples, &mut guesses);
         let blame = self.model.blame_from(self.examples, &guesses);
         blame.dials().copied().collect()
     }
 
-    fn error_now(&self) -> f64 {
-        self.model.error(self.examples)
+    fn error_now(&mut self) -> f64 {
+        if self.newest == Newest::Neither {
+            self.model.guess_every(self.examples, &mut self.reading);
+            self.newest = Newest::Reading;
+        }
+        let guesses = match self.newest {
+            Newest::LastGuess => &self.last_guess,
+            Newest::Reading | Newest::Neither => &self.reading,
+        };
+        error_of(guesses, self.examples)
     }
 
     fn has_run_away(&self, error: f64) -> bool {
@@ -253,14 +312,79 @@ pub fn best_possible_error() -> f64 {
     count_table_error(pair_counts())
 }
 
+pub fn error_on_names(board: &Board) -> Option<f64> {
+    let parts = parts_that_learn(board, &NAME_MACHINE).ok()?;
+    Some(name_model(board, &parts).error(counts_after_three_letters()))
+}
+
 impl Training {
     pub fn begin_on_letters(
         board: &Board,
         order: Vec<LoopStep>,
         settings: Settings,
     ) -> Result<Self, String> {
-        let machine = LetterMachine::read(board)?;
-        Ok(Self::of(Box::new(machine), order, settings))
+        let (machine, parts) = LetterMachine::of_one_letter(board)?;
+        let places = DialPlaces::on(board, &parts);
+        Ok(Self::between_frames(
+            Box::new(machine),
+            places,
+            order,
+            settings,
+        ))
+    }
+
+    pub fn begin_on_names(
+        board: &Board,
+        order: Vec<LoopStep>,
+        settings: Settings,
+    ) -> Result<Self, String> {
+        let (machine, parts) = LetterMachine::of_three_letters(board)?;
+        let (hidden, kind) = parts[1];
+        if board.dial_settings(hidden).iter().all(|dial| *dial == 0.0) {
+            return Err(format!(
+                "Every dial in your {} is at 0, so its {HIDDEN_NEURONS} Neurons all send out 0 and \
+                 none of them gets any blame. Choose “New starting dials” first.",
+                kind.title()
+            ));
+        }
+        let places = DialPlaces::on(board, &parts);
+        Self::on_thread(Box::new(machine), places, order, settings)
+    }
+
+    pub fn report_on_names(&self, target: &Target) -> String {
+        let [kept, to_beat] = told_apart(self.kept.error, target.error);
+        let one_letter = score_text(best_possible_error());
+        let verdict = if self.beats(target) {
+            format!(
+                "That is below {to_beat}, {}. A machine that sees only one letter can never get \
+                 below {one_letter}.",
+                target.name
+            )
+        } else if self.kept.error < best_possible_error() {
+            format!(
+                "That already beats every machine that sees only one letter, because those can’t \
+                 get below {one_letter}. Now it has to get below {to_beat}, {}.",
+                target.name
+            )
+        } else {
+            format!("It has to get below {to_beat}, {}.", target.name)
+        };
+        if self.rounds_done() == 0 {
+            return format!(
+                "Training stopped before its first round was done, so the dials are as they were, \
+                 with an average error of {kept}. {verdict}"
+            );
+        }
+        let fall = format!("{} {verdict}", self.fall(&kept));
+        if self.beats(target) {
+            fall
+        } else if self.has_climbed() && (self.was_cut_short() || !self.keeps_bouncing()) {
+            format!("{} {verdict}", self.climb(&kept))
+        } else if self.keeps_bouncing() {
+            format!("{} {verdict}", self.bounce(&kept))
+        } else {
+            format!("{fall} {STILL_FALLING}")
+        }
     }
 
     pub fn report_on_letters(&self, likeness: &Likeness) -> String {
@@ -275,17 +399,17 @@ impl Training {
         } else if self.has_climbed() && (self.was_cut_short() || !self.keeps_bouncing()) {
             format!("{} {verdict}", self.climb(&kept))
         } else if self.keeps_bouncing() {
-            format!(
-                "The error keeps jumping up and down instead of settling, so the step size is \
-                 probably too big: each step jumps past the bottom. The lowest error was {kept}. \
-                 {verdict}"
-            )
+            format!("{} {verdict}", self.bounce(&kept))
         } else {
-            format!(
-                "{fall} The error was still falling, so train again, with more rounds or a bigger \
-                 step size."
-            )
+            format!("{fall} {STILL_FALLING}")
         }
+    }
+
+    fn bounce(&self, kept: &str) -> String {
+        format!(
+            "The error keeps jumping up and down instead of settling, so the step size is probably \
+             too big: each step jumps past the bottom. The lowest error was {kept}."
+        )
     }
 
     fn keeps_bouncing(&self) -> bool {
@@ -297,6 +421,8 @@ impl Training {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use crate::board::Socket;
     use crate::level::Level;
@@ -312,7 +438,11 @@ mod tests {
     }
 
     fn chain(kinds: &[PartKind]) -> Board {
-        let mut board = level().empty_board();
+        chain_on(&level(), kinds)
+    }
+
+    fn chain_on(level: &Level, kinds: &[PartKind]) -> Board {
+        let mut board = level.empty_board();
         let mut last = board.inputs().next().unwrap();
         for kind in kinds {
             let node = board.add_part(*kind);
@@ -347,14 +477,8 @@ mod tests {
 
     #[test]
     fn every_working_order_learns_the_count_table_from_dials_at_0() {
-        for order in [
-            [Guess, Blame, Turn, Clear],
-            [Guess, Clear, Blame, Turn],
-            [Turn, Guess, Clear, Blame],
-            [Turn, Clear, Guess, Blame],
-            [Clear, Guess, Blame, Turn],
-        ] {
-            let training = train(&chain(&MACHINE), order, 10.0, 10_000);
+        for order in WORKING_ORDERS {
+            let training = train(&chain(&LETTER_MACHINE), order, 10.0, 10_000);
             assert!((training.errors()[0] - 27.0_f64.ln()).abs() < 1e-12);
             assert!(training.kept.error - best_possible_error() < 0.001);
             assert!(
@@ -373,14 +497,14 @@ mod tests {
     #[test]
     fn the_wired_machine_has_the_error_and_the_blame_of_the_model_that_trains() {
         let level = level();
-        let trained = train(&chain(&MACHINE), ORDER, 5.0, 300);
+        let trained = train(&chain(&LETTER_MACHINE), ORDER, 5.0, 300);
         let mut board = trained.kept_board();
         let error = level.average_error(&board).unwrap();
         assert!((error - trained.kept.error).abs() < 1e-12);
 
         let layer = board.parts().nth(1).unwrap().0;
         let settings = setting_of_every_dial(&board);
-        let blame = LetterMachine::read(&board).unwrap().blame_now();
+        let blame = LetterMachine::of_one_letter(&board).unwrap().0.blame_now();
         assert_eq!((settings.len(), blame.len()), (756, 756));
         for (dial, (setting, blame)) in settings.into_iter().zip(blame).enumerate() {
             let [low, high] = [-TINY_NUDGE, TINY_NUDGE].map(|nudge| {
@@ -399,7 +523,7 @@ mod tests {
     #[test]
     fn a_report_names_the_letter_that_is_furthest_off() {
         assert_eq!(
-            report(&train(&chain(&MACHINE), ORDER, 5.0, 1000)),
+            report(&train(&chain(&LETTER_MACHINE), ORDER, 5.0, 1000)),
             "In 1000 rounds the average error went from 3.2958 to 2.4062. The count table’s is \
              2.3939. After “q”, Babbage gives “u” a chance of 0.6676, but the counts say 0.9661. \
              Every chance has to be within 0.01. Only 59 of its 47,897 examples come after “q”, so \
@@ -407,7 +531,7 @@ mod tests {
              train again, with more rounds or a bigger step size."
         );
         assert_eq!(
-            report(&train(&chain(&MACHINE), ORDER, 5.0, 20_000)),
+            report(&train(&chain(&LETTER_MACHINE), ORDER, 5.0, 20_000)),
             "In 20000 rounds the average error went from 3.2958 to 2.3948. The count table’s is \
              2.3939. Every chance is now within 0.01 of your count table. Babbage never saw the \
              table. It found the counts by turning its dials."
@@ -416,8 +540,8 @@ mod tests {
 
     #[test]
     fn a_step_size_that_runs_away_stops_and_keeps_the_dials_it_had() {
-        let started_well = train(&chain(&MACHINE), ORDER, 5.0, 300).kept_board();
-        for board in [chain(&MACHINE), started_well] {
+        let started_well = train(&chain(&LETTER_MACHINE), ORDER, 5.0, 300).kept_board();
+        for board in [chain(&LETTER_MACHINE), started_well] {
             let before = level().average_error(&board).unwrap();
             let training = train(&board, ORDER, 50.0, 5000);
             assert!(training.rounds_done() < 100, "{}", training.rounds_done());
@@ -435,7 +559,7 @@ mod tests {
     #[test]
     fn a_step_size_that_never_settles_is_too_big_and_leaves_dials_that_can_still_learn() {
         for rounds in [2000, 2001, 40_000] {
-            let bouncing = train(&chain(&MACHINE), ORDER, 20.0, rounds);
+            let bouncing = train(&chain(&LETTER_MACHINE), ORDER, 20.0, rounds);
             assert_eq!(bouncing.rounds_done(), rounds);
             let message = report(&bouncing);
             assert!(
@@ -446,6 +570,218 @@ mod tests {
             assert_eq!(settled.rounds_done(), 20_000);
             assert!(report(&settled).contains("within 0.01 of your count table"));
         }
+    }
+
+    const LONGER_MEMORY: &str = include_str!("../../../../game/levels/3-10.toml");
+    const WORKING_ORDERS: [[LoopStep; 4]; 5] = [
+        [Guess, Blame, Turn, Clear],
+        [Guess, Clear, Blame, Turn],
+        [Turn, Guess, Clear, Blame],
+        [Turn, Clear, Guess, Blame],
+        [Clear, Guess, Blame, Turn],
+    ];
+
+    fn names_level() -> Level {
+        Level::parse("3-10.toml", LONGER_MEMORY).unwrap()
+    }
+
+    fn name_board(seed: &str) -> Board {
+        let mut board = chain_on(&names_level(), &NAME_MACHINE);
+        let mut settings = names_level().contest.unwrap().settings;
+        settings.start_from_typed_seed(seed, &mut board).unwrap();
+        board
+    }
+
+    fn begin_on_names(board: &Board, order: [LoopStep; 4], size: f64, rounds: usize) -> Training {
+        let settings = Settings::for_names(size, rounds).unwrap();
+        Training::begin_on_names(board, order.to_vec(), settings).unwrap()
+    }
+
+    fn finish(mut training: Training) -> Training {
+        while !training.is_over() {
+            training.advance(0.0);
+        }
+        training
+    }
+
+    fn below(error: f64) -> Target {
+        Target {
+            error,
+            name: "the limit".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_wired_name_machine_gives_the_chances_of_the_model_that_trains() {
+        let board = finish(begin_on_names(&name_board("1"), ORDER, 2.0, 5)).kept_board();
+        let (machine, _) = LetterMachine::of_three_letters(&board).unwrap();
+        let input = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        for example in machine.examples {
+            let letters = example.context.iter().map(|symbol| f64::from(*symbol));
+            let given = BTreeMap::from([(input, Value::Letters(letters.collect()))]);
+            let wired = board.evaluate(&given).remove(&output.into()).unwrap();
+            let trained = machine.model.chances(&example.context);
+            for (wired, trained) in wired.numbers().iter().zip(trained) {
+                assert!((wired - trained).abs() < 1e-12, "{:?}", example.context);
+            }
+        }
+    }
+
+    #[test]
+    fn blame_for_the_name_machine_matches_nudges_of_its_dials() {
+        const EVERY: usize = 97;
+        let (mut machine, _) = LetterMachine::of_three_letters(&name_board("1")).unwrap();
+        let settings: Vec<f64> = machine.dials().iter().map(|dial| dial + 0.0031).collect();
+        assert_eq!(settings.len(), 13_979);
+        machine.set_dials(&settings);
+        let blame = machine.blame_now();
+        let mut blamed = 0;
+        for dial in (0..settings.len()).step_by(EVERY) {
+            let [low, high] = [-TINY_NUDGE, TINY_NUDGE].map(|nudge| {
+                let mut nudged = settings.clone();
+                nudged[dial] += nudge;
+                machine.set_dials(&nudged);
+                machine.error_now()
+            });
+            let slope = (high - low) / (2.0 * TINY_NUDGE);
+            let gap = (blame[dial] - slope).abs();
+            assert!(gap < 1e-6, "dial {dial}: {} is not {slope}", blame[dial]);
+            blamed += usize::from(blame[dial].abs() > 1e-6);
+        }
+        assert!(blamed > 100, "{blamed}");
+    }
+
+    #[test]
+    fn every_working_order_trains_names_exactly_like_plain_steps_downhill() {
+        const ROUNDS: usize = 4;
+        let board = name_board("3");
+        let (machine, _) = LetterMachine::of_three_letters(&board).unwrap();
+        let mut model = machine.model;
+        let mut errors = vec![model.error(machine.examples)];
+        for _ in 0..ROUNDS {
+            model.train_step(machine.examples, 2.0);
+            errors.push(model.error(machine.examples));
+        }
+        for order in WORKING_ORDERS {
+            let waits_a_round = usize::from(order[0] == Turn);
+            let training = finish(begin_on_names(&board, order, 2.0, ROUNDS + waits_a_round));
+            assert_eq!(training.errors()[waits_a_round..], errors, "{order:?}");
+        }
+    }
+
+    #[test]
+    fn the_same_seed_and_settings_give_the_same_name_model_twice() {
+        let runs = [(); 2].map(|()| finish(begin_on_names(&name_board("7"), ORDER, 2.0, 8)));
+        assert_eq!(runs[0].rounds_done(), 8);
+        assert_eq!(runs[0].errors(), runs[1].errors());
+        assert_eq!(runs[0].kept, runs[1].kept);
+        let other = finish(begin_on_names(&name_board("8"), ORDER, 2.0, 8));
+        assert_ne!(runs[0].kept.dials, other.kept.dials);
+    }
+
+    #[test]
+    fn a_thread_waits_while_nobody_looks_and_ends_when_training_is_dropped() {
+        let mut training = begin_on_names(&name_board("1"), ORDER, 2.0, 5000);
+        while training.rounds_done() < 2 {
+            training.advance(0.0);
+        }
+        let seen = training.rounds_done();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(training.rounds_done(), seen);
+        training.advance(0.0);
+        let caught_up = training.rounds_done() - seen;
+        assert!((1..20).contains(&caught_up), "{caught_up}");
+        let kept = training.kept_board();
+        let error = names_level().average_error(&kept).unwrap();
+        assert_eq!(error, training.kept_error());
+        assert_eq!(error, training.errors()[training.kept_round()]);
+        drop(training);
+    }
+
+    #[test]
+    fn stopping_before_the_first_round_says_that_nothing_changed() {
+        let training = begin_on_names(&name_board("1"), ORDER, 2.0, 5000);
+        let message = training.report_on_names(&below(2.05));
+        assert!(
+            message.starts_with(
+                "Training stopped before its first round was done, so the dials are as they \
+                 were, with an average error of 3.3041. It has to get below 2.05"
+            ),
+            "{message}"
+        );
+        assert!(!message.contains("still falling"), "{message}");
+    }
+
+    #[test]
+    fn a_report_on_names_compares_with_one_letter_and_with_the_limit() {
+        let falls_short = finish(begin_on_names(&name_board("1"), ORDER, 2.0, 5));
+        let message = falls_short.report_on_names(&below(2.05));
+        assert!(
+            message.contains("It has to get below 2.05, the limit. The error was still falling"),
+            "{message}"
+        );
+        assert!(!falls_short.beats(&below(2.05)));
+        let message = falls_short.report_on_names(&below(3.29));
+        assert!(
+            message.ends_with(
+                "That is below 3.29, the limit. A machine that sees only one letter can never \
+                 get below 2.3939."
+            ),
+            "{message}"
+        );
+        let board = falls_short.kept_board();
+        let ran_away = finish(begin_on_names(&board, ORDER, 100.0, 50));
+        assert!(ran_away.rounds_done() < 50, "{}", ran_away.rounds_done());
+        assert!(ran_away.kept_error() <= falls_short.kept_error() + 1e-12);
+        let message = ran_away.report_on_names(&below(2.05));
+        assert!(message.starts_with("The error ran away to "), "{message}");
+        assert!(message.contains("step size is probably too big"));
+    }
+
+    #[test]
+    fn a_name_machine_that_cannot_learn_is_refused_with_a_reason() {
+        use PartKind::{Bend, ContextInput, HiddenLayer, ScoreLayer, Softmax};
+        let level = names_level();
+        let settings = Settings::for_names(2.0, 10).unwrap();
+        for (kinds, reason) in [
+            (
+                &NAME_MACHINE[..],
+                "Every dial in your Hidden layer is at 0, so its 128 Neurons all send out 0 and \
+                 none of them gets any blame. Choose “New starting dials” first.",
+            ),
+            (
+                &NAME_MACHINE_WITHOUT_BEND,
+                "Your two layers have no Bend between them.",
+            ),
+            (
+                &NAME_MACHINE[..4],
+                "The Score layer sends out scores, but the error needs chances.",
+            ),
+            (
+                &[ContextInput, HiddenLayer, Bend, Bend, ScoreLayer, Softmax],
+                "Here Babbage can only train a machine that goes through Context input, Hidden \
+                 layer, Bend, Score layer, and Softmax, in that order.",
+            ),
+        ] {
+            let board = chain_on(&level, kinds);
+            let attempt = Training::begin_on_names(&board, ORDER.to_vec(), settings);
+            let refusal = attempt.err().unwrap();
+            assert!(refusal.starts_with(reason), "{refusal}");
+        }
+
+        let mut board = level.empty_board();
+        let [letters, chances] =
+            [board.inputs().next(), board.outputs().next()].map(Option::unwrap);
+        let [last, table] = [PartKind::Neuron, PartKind::CountTable].map(|it| board.add_part(it));
+        board.set_dials(last, &[0.0, 0.0, 1.0, 0.0]);
+        for (source, node) in [(letters, last), (last, table), (table, chances)] {
+            board.connect(source, Socket { node, slot: 0 }).unwrap();
+        }
+        assert_eq!(level.average_error(&board), None);
+        let attempt = Training::begin_on_names(&board, ORDER.to_vec(), settings);
+        let refusal = attempt.err().unwrap();
+        assert!(refusal.contains("Start from Context input"), "{refusal}");
     }
 
     #[test]

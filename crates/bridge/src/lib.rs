@@ -4,8 +4,8 @@ use std::rc::Rc;
 use babbage_core::board::{self, NodeId, Outlet, PartKind, Socket};
 use babbage_core::layout::Place;
 use babbage_core::mix_map::{self, Mix};
-use babbage_core::names::{SYMBOLS, symbol_label, symbol_name};
-use babbage_core::number_text::{number_text, typed_number};
+use babbage_core::names::{symbol_label, symbol_name};
+use babbage_core::number_text::{number_text, typed_number, whole_number_text};
 use babbage_core::picking;
 use babbage_core::training::{self, letters};
 use babbage_core::training_loop::{self, LoopStep, StepResult};
@@ -286,6 +286,13 @@ impl Campaign {
     }
 
     #[func]
+    fn score_in_training(&self, index: u32, training: Gd<Training>) -> PackedStringArray {
+        let training = &training.bind().contents;
+        let score = self.contents.score_in_training(index as usize, training);
+        texts(score.into_iter().flatten())
+    }
+
+    #[func]
     fn begin_training(
         &self,
         index: u32,
@@ -314,6 +321,18 @@ impl Campaign {
         let training = &training.bind().contents;
         self.contents
             .keep_training(index as usize, training, &pairs(&places));
+    }
+
+    #[func]
+    fn keep_training_soon(
+        &mut self,
+        index: u32,
+        training: Gd<Training>,
+        places: PackedVector2Array,
+    ) {
+        let training = &training.bind().contents;
+        self.contents
+            .keep_training_soon(index as usize, training, &pairs(&places));
     }
 
     #[func]
@@ -593,8 +612,18 @@ impl Level {
     }
 
     #[func]
+    fn learns_names(&self) -> bool {
+        self.contents.learns_names()
+    }
+
+    #[func]
     fn error_of_equal_chances() -> f64 {
         letters::error_of_equal_chances()
+    }
+
+    #[func]
+    fn best_error_with_one_letter() -> f64 {
+        letters::best_possible_error()
     }
 
     #[func]
@@ -1107,16 +1136,13 @@ impl Board {
 
     #[func]
     fn neurons_side_by_side(&self, part: u32) -> u32 {
-        match self.kind(part) {
-            Some(PartKind::Layer) => board::LAYER_NEURONS as u32,
-            Some(PartKind::LetterLayer) => SYMBOLS as u32,
-            _ => 0,
-        }
+        self.kind(part)
+            .map_or(0, |kind| kind.neurons_side_by_side() as u32)
     }
 
     #[func]
     fn has_dial_picture(&self, part: u32) -> bool {
-        self.kind(part) == Some(PartKind::LetterLayer)
+        self.kind(part).is_some_and(PartKind::has_dial_picture)
     }
 
     #[func]
@@ -1153,6 +1179,13 @@ impl Board {
     #[func]
     fn dial_count(&self, part: u32) -> u32 {
         self.wiring.dial_settings(NodeId(part)).len() as u32
+    }
+
+    #[func]
+    fn dial_count_text(&self, part: u32) -> GString {
+        whole_number_text(f64::from(self.dial_count(part)))
+            .as_str()
+            .into()
     }
 
     #[func]

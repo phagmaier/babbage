@@ -1,0 +1,38 @@
+title = "Longer memory"
+story = [
+  "In 3.9 Babbage saw a single letter. After “u” it always guessed the same, whether the name so far was “jacqu” or “lu”. With so little to go on, no machine can get below 2.3939, the score of your count table.",
+  "This time it sees the last three letters. You could count again, but a table for every three letters has 19,683 rows, and the names fill only 3,225 of them. A machine that learns can still make a guess for the others.",
+  "Context input is three of your Letter inputs side by side. It joins their lists into one with 81 places and three 1s in it. A name that has just begun has end marks in place of the letters it is missing.",
+  "Hidden layer is 128 Neurons that share those 81 clues. Score layer is 27 Neurons, one for the score of each symbol, and they share the 128 numbers in between. Together that is 13,979 dials. In their pictures every row is a clue, with the starts at the bottom, and every column is a Neuron.",
+  "In 3.9 all dials could start at 0. Here every Neuron in the Hidden layer would then send out 0, and no blame would ever reach it. So the dials have to start at random.",
+]
+goal = "Build a machine that guesses from the last three letters, and train it to an average error below 2.05."
+hints = [
+  "In 2.10, two layers of Neurons did no better than one until you put something between them. The same is true here. And before you train, where do the dials start?",
+  "The letters have to become a list of 81 before the Hidden layer can take them, and the scores have to become chances at the end. Between the two layers belongs a Bend, or together they can do no more than one. If the error is still falling when training ends, train again: it carries on from the same dials. More rounds or a bigger step size get you there sooner.",
+  "Wire last letters into Context input, that into the Hidden layer, that into Bend, that into the Score layer, that into Softmax, and Softmax to “chances”. Choose “New starting dials”. With a step size of 2, the error passes 2.3939 after about 40 rounds and 2.05 after about 650, so 1,000 rounds are enough. At 10 the error jumps up and down on its way, and at 30 it runs away almost at once.",
+]
+parts = ["context_input", "hidden_layer", "score_layer"]
+fewest_parts = 5
+error_limit = 2.05
+unlocks = []
+
+cases = [
+  { "last letters" = "cqu" },
+  { "last letters" = "..q" },
+  { "last letters" = "lyn" },
+]
+
+[training]
+step_size = 0.5
+rounds = 500
+random_start = true
+
+[[inputs]]
+name = "last letters"
+signal = "forward"
+symbols = 27
+length = 3
+
+[[outputs]]
+name = "chances"

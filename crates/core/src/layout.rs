@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
+use crate::dial_files::DialSet;
+
+const MOST_DIALS_IN_THE_SAVE: usize = 1000;
 
 pub type Place = (f32, f32);
 
@@ -25,6 +28,7 @@ struct PlacedPart {
 enum Setting {
     One(f64),
     Several(Vec<f64>),
+    InFile(DialSet),
 }
 
 impl Setting {
@@ -32,6 +36,7 @@ impl Setting {
         match settings {
             [] => None,
             [only] => Some(Self::One(*only)),
+            many if many.len() > MOST_DIALS_IN_THE_SAVE => Some(Self::InFile(DialSet::of(many))),
             several => Some(Self::Several(several.to_vec())),
         }
     }
@@ -40,6 +45,7 @@ impl Setting {
         match self {
             Self::One(only) => std::slice::from_ref(only),
             Self::Several(several) => several,
+            Self::InFile(set) => set.settings(),
         }
     }
 }
@@ -111,6 +117,33 @@ impl Layout {
         }
     }
 
+    pub fn dial_sets(&self) -> impl Iterator<Item = &DialSet> {
+        self.parts.iter().filter_map(|part| match &part.setting {
+            Some(Setting::InFile(set)) => Some(set),
+            _ => None,
+        })
+    }
+
+    pub fn dial_sets_mut(&mut self) -> impl Iterator<Item = &mut DialSet> {
+        self.parts
+            .iter_mut()
+            .filter_map(|part| match &mut part.setting {
+                Some(Setting::InFile(set)) => Some(set),
+                _ => None,
+            })
+    }
+
+    pub fn put_missing_dials_at_0(&mut self) {
+        for part in &mut self.parts {
+            if let Some(Setting::InFile(set)) = &mut part.setting
+                && set.settings().is_empty()
+            {
+                let dials = PartKind::from_name(&part.kind).map_or(0, PartKind::dial_count);
+                *set = DialSet::of(&vec![0.0; dials]);
+            }
+        }
+    }
+
     pub fn restore(&self, mut board: Board) -> Option<(Board, Vec<Place>)> {
         let inputs: Vec<NodeId> = board.inputs().collect();
         let outputs: Vec<NodeId> = board.outputs().collect();
@@ -127,9 +160,7 @@ impl Layout {
                 return None;
             }
             let id = board.add_part(kind);
-            for (dial, setting) in settings.iter().enumerate() {
-                board.set_dial(id, dial, *setting);
-            }
+            board.set_dials(id, settings);
             parts.push(id);
             places.push(part.at);
         }

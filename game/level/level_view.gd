@@ -105,7 +105,8 @@ func _ready() -> void:
 	training_panel.seed_typed.connect(start_from_typed_seed)
 	training_panel.next_seed_requested.connect(start_from_next_seed)
 	training_panel.advanced.connect(show_training)
-	training_panel.save_due.connect(keep_training)
+	training_panel.save_due.connect(keep_training_soon)
+	training_panel.paused.connect(keep_training)
 	training_panel.ended.connect(stop_training)
 	gaps.letter_chosen.connect(compare_letter)
 	board_view.opening_requested.connect(look_inside)
@@ -183,6 +184,8 @@ func start_board() -> void:
 	if level.has_training():
 		training_panel.open(level, campaign.target_error(index))
 		run_button.text = TRAIN
+	if level.is_matched_with_counts() or level.learns_names():
+		show_plot_beside_results()
 	show_score()
 
 
@@ -191,6 +194,9 @@ func start_gaps() -> void:
 	gaps.open(level)
 	gaps.show()
 	gaps.show_gaps(board_view.board)
+
+
+func show_plot_beside_results() -> void:
 	training_panel.plot.reparent(plot_place, false)
 	plot_place.show()
 
@@ -233,7 +239,11 @@ func say(text: String) -> void:
 
 func show_score() -> void:
 	if level.has_training():
-		var texts := campaign.score_against_target(index, board_view.board)
+		var texts := (
+			campaign.score_in_training(index, training_panel.training)
+			if training_panel.is_training()
+			else campaign.score_against_target(index, board_view.board)
+		)
 		average_error.text = texts[0]
 		error_goal.text = texts[1]
 		return
@@ -428,6 +438,11 @@ func show_trained_board() -> void:
 
 func keep_training() -> void:
 	campaign.keep_training(index, training_panel.training, board_view.places())
+	board_view.say(campaign.save_problem())
+
+
+func keep_training_soon() -> void:
+	campaign.keep_training_soon(index, training_panel.training, board_view.places())
 	board_view.say(campaign.save_problem())
 
 

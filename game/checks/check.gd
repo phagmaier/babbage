@@ -14,6 +14,7 @@ const TRAINING := 2
 const LOOP_BEFORE_BEND := 0
 const BEND := 1
 const LETTER_MODEL := 1
+const NAME_MODEL := 1
 const Q := 17
 const U := 21
 const X := 24
@@ -2504,7 +2505,7 @@ func check_learning_restart() -> void:
 		level.training_panel.is_training(), saved_letter_dials() == before
 	], [true, false])
 	var last_shown := []
-	var layer: LetterLayerView = board.parts.get_child(1)
+	var layer: WideLayerView = board.parts.get_child(1)
 	board.tree_exiting.connect(func() -> void: last_shown.append_array(dials_of(layer)))
 	await restart()
 	expect("closing the game in the middle keeps all 756 dials", [last_shown.size(), saved_letter_dials() == last_shown],
@@ -2538,15 +2539,207 @@ func open_letter_training() -> void:
 
 
 func wire_letter_model() -> Array[PartView]:
+	return wire_chain(["Letter input", "Letter layer", "Softmax"])
+
+
+func wire_chain(titles: Array[String]) -> Array[PartView]:
 	var parts: Array[PartView] = []
 	var source := input_view(0)
-	for title: String in ["Letter input", "Letter layer", "Softmax"]:
+	for title in titles:
 		var part := add_titled(title)
 		drag_wire(source, part.input_ports[0])
 		parts.append(part)
 		source = part
 	drag_wire(source, output_view(0).input_ports[0])
 	return parts
+
+
+func check_name_model() -> void:
+	await open_name_training()
+	var panel := level.training_panel
+	expect("the score to reach is below the best with one letter", [level.title.text, level.average_error.text,
+		level.error_goal.text], ["3.10 Longer memory", "Average error –",
+		"Get it below 2.3, the limit. One letter can’t get below 2.3939"])
+	expect("a case shows three letters and what came next", card(0).text,
+		"Case 1\nlast letters\u00a0c, q, u\ncounted most e 0.7\nchances –")
+	await resize_window(DESKTOP_WINDOW)
+	player.click(player.center(level.run_button))
+	expect("an unwired name machine is not trained", level.message.text, "Nothing is reaching “chances” yet.")
+	var parts := wire_name_model()
+	expect("the parts of the name model fit side by side", overlapping_parts(), 0)
+	expect("no text overlaps on the name model", crowded_views(), [])
+	var lengths := list_lengths()
+	lengths.sort()
+	expect("the wires say how long their lists are", lengths, [3, 27, 27, 81, 128, 128])
+	expect("the pictures have a dot for every dial", [parts[1].picture.size, parts[1].picture.shades.size(),
+		parts[3].picture.size, parts[3].picture.shades.size()], [Vector2(128, 82), 10496, Vector2(108, 129), 3483])
+	expect("with all dials at 0 every symbol gets the same chance", level.average_error.text, "Average error 3.2958")
+	player.click(player.center(level.run_button))
+	expect("a hidden layer at 0 is refused with a reason", [level.message.text.begins_with(
+		"Every dial in your Hidden layer is at 0"), board.is_locked], [true, false])
+	var flat: PackedByteArray = parts[1].picture.shades
+	player.click(player.center(panel.next_seed_button))
+	expect("new starting dials fill both layers", [panel.seed_field.text, parts[1].picture.shades == flat,
+		level.average_error.text == "Average error 3.2958"], ["1", false, false])
+	expect("no text overlaps with starting dials", crowded_views(), [])
+	await picture("names-started")
+
+	type_into(panel.step_size, "0.1")
+	type_into(panel.rounds, "10")
+	player.click(player.center(level.run_button))
+	await wait_for_training_to_end()
+	expect("a run that falls short says what to try", [level.message.text.begins_with("In 10 rounds the average error"),
+		level.message.text.ends_with("with more rounds or a bigger step size."), main.campaign.is_solved(NAME_MODEL)],
+		[true, true, false])
+	type_into(panel.step_size, "2")
+	type_into(panel.rounds, "150")
+	player.click(player.center(level.run_button))
+	var errors_seen := {}
+	while panel.is_training():
+		errors_seen[shown_error()] = true
+		if errors_seen.size() == 20:
+			await picture("names-training")
+		await process_frame
+	expect("the error is seen falling on the way", errors_seen.size() > 20, true)
+	expect("three letters beat every machine with one", [main.campaign.is_solved(NAME_MODEL), shown_error() < 2.3,
+		level.message.text.contains("A machine that sees only one letter can never get below 2.3939."),
+		level.message.text.ends_with("Name model is now in your toolbox.")], [true, true, true, true])
+	expect("no text overlaps on the trained name model", crowded_views(), [])
+	expect("a trained chance is read letter by letter", places_read().size(), 27)
+	expect("no chance is cut off", places_cut_off(), [])
+	await picture("names-desktop")
+	await resize_window(LAPTOP_WINDOW)
+	await picture("names-laptop")
+	await resize_window(ROOMY_WINDOW)
+	await picture("names-roomy")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the name level fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	for shown: Control in [panel.step_size, panel.seed_field, panel.progress, level.list_reader]:
+		expect("the settings and the list fit beside the name model",
+			main.get_global_rect().encloses(shown.get_global_rect()), true)
+	await picture("names-smallest")
+
+
+func check_name_lock() -> void:
+	await open_name_training()
+	await resize_window(DESKTOP_WINDOW)
+	var parts := wire_name_model()
+	var panel := level.training_panel
+	player.click(player.center(panel.next_seed_button))
+	type_into(panel.step_size, "2")
+	type_into(panel.rounds, "5000")
+	player.click(player.center(level.run_button))
+	await wait_for_round(5)
+	player.click(player.center(level.run_button))
+	var paused_at := panel.training.rounds_done()
+	var locked := [dials_of(parts[1]), dials_of(parts[3]), parts[1].position, wires_into(parts[2])]
+	await create_timer(0.3).timeout
+	expect("paused name training stands still", [panel.is_paused(), panel.training.rounds_done()], [true, paused_at])
+	player.click(player.center(parts[4].remove_button))
+	player.click(player.center(parts[2].input_ports[0]))
+	player.click(player.center(panel.next_seed_button))
+	player.click(player.center(level.reset.ask_button))
+	expect("nothing can be changed while names are learned", [
+		[dials_of(parts[1]), dials_of(parts[3]), parts[1].position, wires_into(parts[2])] == locked,
+		board.parts.get_child_count(), level.reset.choices.is_visible_in_tree(), panel.seed_field.text
+	], [true, 5, false, "1"])
+	player.click(player.center(card(1)))
+	expect("another case can still be looked at", input_view(0).value_labels[0].text, "end, end, q")
+	player.click(player.center(level.run_button))
+	await wait_for_round(paused_at + 5)
+	player.click(player.center(level.stop_button))
+	expect("Stop ends the thread's training too", [panel.is_training(), level.message.text.begins_with("In "),
+		level.stop_button.visible, board.is_locked], [false, true, false, false])
+	expect("the best dials are on the board and in the save", [dials_of(parts[1]), dials_of(parts[3])] == saved_name_dials(),
+		true)
+
+
+func check_name_restart() -> void:
+	await resize_window(ROOMY_WINDOW)
+	var before := saved_name_dials()
+	train_by_keyboard()
+	var longest := 0
+	while level.training_panel.training.rounds_done() < 60:
+		var started := Time.get_ticks_msec()
+		await process_frame
+		longest = maxi(longest, Time.get_ticks_msec() - started)
+	expect("no frame waits long for training (%d ms)" % longest, longest < LONGEST_FRAME_IN_MILLISECONDS, true)
+	level.training_panel.seconds_since_save = TrainingPanel.SECONDS_BETWEEN_SAVES
+	await process_frame
+	expect("name training saves its dials while it runs", [
+		level.training_panel.is_training(), main.campaign.save_problem(), saved_name_dials() == before
+	], [true, "", false])
+	level.leave()
+	await process_frame
+	var left_with := saved_name_dials()
+	expect("leaving keeps the dials", left_with == before, false)
+	await choose_level(NAME_MODEL)
+	expect("they are back on the board", board_name_dials() == left_with, true)
+	train_by_keyboard()
+	await wait_for_round(5)
+	var kept := []
+	var training := level.training_panel.training
+	board.tree_exiting.connect(func() -> void:
+		training.keep_dials(board.board)
+		kept.append_array(board_name_dials())
+	)
+	await restart()
+	expect("closing the game in the middle keeps the best 13,979 dials", [kept.map(
+		func(dials: Array) -> int: return dials.size()), saved_name_dials() == kept], [[10496, 3483], true])
+
+
+func check_damaged_dials() -> void:
+	var folder := main.save_path.get_basename() + ".dials"
+	var files := DirAccess.get_files_at(folder)
+	expect("each layer has a file of dials", files.size(), 2)
+	var path := folder.path_join(files[0])
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("damaged")
+	file.close()
+	await restart()
+	var kept := path.get_basename() + ".damaged-1.dials"
+	expect("damaged dials are reported", [main.map.notice.is_visible_in_tree(), main.map.notice.text.contains("3.10"),
+		main.map.notice.text.contains(kept)], [true, true, true])
+	expect("the damaged dials are kept", FileAccess.get_file_as_string(kept), "damaged")
+	await picture("names-damaged-dials")
+	await choose_level(NAME_MODEL)
+	expect("the wiring is still there", [board.parts.get_child_count(), list_lengths().size()], [5, 6])
+
+
+func train_by_keyboard() -> void:
+	reach(level.run_button)
+	player.press(KEY_ENTER)
+
+
+func open_name_training() -> void:
+	Engine.time_scale = 1.0
+	await start_game(write_levels({
+		"2-08.toml": FileAccess.get_file_as_string("res://levels/2-08.toml"),
+		"3-10.toml": FileAccess.get_file_as_string("res://levels/3-10.toml").replace(
+			"error_limit = 2.05", "error_limit = 2.3"
+		).replace(
+			'parts = ["context_input", ',
+			'parts = ["divide", "letter_input", "count_table", "surprise", "entropy_meter", "softmax",'
+			+ ' "letter_error", "subtract", "letter_error_backward", "letter_layer", %s, "context_input", '
+			% PARTS_BEFORE_CHAPTER_3
+		),
+	}), new_save_path())
+	main.campaign.run_loop(0, PackedStringArray(["guess", "blame", "turn", "clear"]))
+	main.map.refresh()
+	await choose_level(NAME_MODEL)
+
+
+func wire_name_model() -> Array[PartView]:
+	return wire_chain(["Context input", "Hidden layer", "Bend", "Score layer", "Softmax"])
+
+
+func board_name_dials() -> Array:
+	return [dials_of(board.parts.get_child(1)), dials_of(board.parts.get_child(3))]
+
+
+func saved_name_dials() -> Array:
+	var saved := main.campaign.board(NAME_MODEL)
+	return [1, 3].map(func(layer: int) -> Array: return saved_dials_of(saved, saved.part_nodes()[layer]))
 
 
 func dials_of(part: PartView) -> Array:
@@ -2557,8 +2750,11 @@ func dials_of(part: PartView) -> Array:
 
 func saved_letter_dials() -> Array:
 	var saved := main.campaign.board(LETTER_MODEL)
-	var layer := saved.part_nodes()[1]
-	return range(saved.dial_count(layer)).map(func(dial: int) -> float: return saved.setting_of(layer, dial))
+	return saved_dials_of(saved, saved.part_nodes()[1])
+
+
+func saved_dials_of(saved: Board, part: int) -> Array:
+	return range(saved.dial_count(part)).map(func(dial: int) -> float: return saved.setting_of(part, dial))
 
 
 func shown_error() -> float:

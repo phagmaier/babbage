@@ -3,7 +3,7 @@ use std::fmt;
 use std::slice;
 
 use crate::letter_model::{chances_counted_in, softmax};
-use crate::names::{SYMBOLS, pair_counts};
+use crate::names::{CONTEXT_LETTERS, SYMBOLS, pair_counts};
 use crate::value::{Shape, Value};
 
 pub const DIAL_LIMIT: f64 = 10.0;
@@ -11,7 +11,8 @@ const DIAL_STEPS_PER_UNIT: f64 = 100.0;
 pub const NEURON_CLUES: usize = 3;
 pub const LAYER_NEURONS: usize = 3;
 const NEURON_DIALS: usize = NEURON_CLUES + 1;
-const LETTER_LAYER_WEIGHTS: usize = SYMBOLS * SYMBOLS;
+const CONTEXT_CLUES: usize = CONTEXT_LETTERS * SYMBOLS;
+pub const HIDDEN_NEURONS: usize = 128;
 const BUNDLE_PLACES: usize = 3;
 const SAME_WITHIN: f64 = 1e-6;
 const DARKEST_SHADE: u8 = 24;
@@ -88,10 +89,13 @@ pub enum PartKind {
     Subtract,
     LetterErrorBackward,
     LetterLayer,
+    ContextInput,
+    HiddenLayer,
+    ScoreLayer,
 }
 
 impl PartKind {
-    const ALL: [Self; 34] = [
+    const ALL: [Self; 37] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -126,6 +130,9 @@ impl PartKind {
         Self::Subtract,
         Self::LetterErrorBackward,
         Self::LetterLayer,
+        Self::ContextInput,
+        Self::HiddenLayer,
+        Self::ScoreLayer,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -168,6 +175,9 @@ impl PartKind {
             Self::Subtract => "subtract",
             Self::LetterErrorBackward => "letter_error_backward",
             Self::LetterLayer => "letter_layer",
+            Self::ContextInput => "context_input",
+            Self::HiddenLayer => "hidden_layer",
+            Self::ScoreLayer => "score_layer",
         }
     }
 
@@ -207,6 +217,9 @@ impl PartKind {
             Self::Subtract => "Subtract −",
             Self::LetterErrorBackward => "Letter error, backward",
             Self::LetterLayer => "Letter layer",
+            Self::ContextInput => "Context input",
+            Self::HiddenLayer => "Hidden layer",
+            Self::ScoreLayer => "Score layer",
         }
     }
 
@@ -261,6 +274,9 @@ impl PartKind {
             Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
             Self::LetterError | Self::LetterErrorBackward => &[Need::ListOf(SYMBOLS), Need::Number],
             Self::LetterLayer => &[Need::ListOf(SYMBOLS)],
+            Self::ContextInput => &[Need::ListOf(CONTEXT_LETTERS)],
+            Self::HiddenLayer => &[Need::ListOf(CONTEXT_CLUES)],
+            Self::ScoreLayer => &[Need::ListOf(HIDDEN_NEURONS)],
         }
     }
 
@@ -273,7 +289,12 @@ impl PartKind {
             Self::Error | Self::ErrorBackward => &["guess", "answer"],
             Self::AverageError => &["guess A", "answer A", "guess B", "answer B"],
             Self::Dot => &["list A", "list B"],
-            Self::Neuron | Self::Layer | Self::LetterLayer => &["clues"],
+            Self::Neuron
+            | Self::Layer
+            | Self::LetterLayer
+            | Self::HiddenLayer
+            | Self::ScoreLayer => &["clues"],
+            Self::ContextInput => &["letters"],
             Self::Nudge => &["error", "nudged error"],
             Self::Step => &["setting", "slope"],
             Self::AddBackward | Self::TotalBackward => &[INCOMING_BLAME],
@@ -323,7 +344,9 @@ impl PartKind {
             Self::SeveralDials => 3,
             Self::Neuron => NEURON_DIALS,
             Self::Layer => LAYER_NEURONS * NEURON_DIALS,
-            Self::LetterLayer => LETTER_LAYER_WEIGHTS + SYMBOLS,
+            Self::LetterLayer => (SYMBOLS + 1) * SYMBOLS,
+            Self::HiddenLayer => (CONTEXT_CLUES + 1) * HIDDEN_NEURONS,
+            Self::ScoreLayer => (HIDDEN_NEURONS + 1) * SYMBOLS,
             Self::Multiply
             | Self::Add
             | Self::Error
@@ -350,7 +373,8 @@ impl PartKind {
             | Self::Softmax
             | Self::LetterError
             | Self::Subtract
-            | Self::LetterErrorBackward => 0,
+            | Self::LetterErrorBackward
+            | Self::ContextInput => 0,
         }
     }
 
@@ -380,9 +404,27 @@ impl PartKind {
         match self {
             Self::Neuron => dial == NEURON_CLUES,
             Self::Layer => dial >= NEURON_CLUES * LAYER_NEURONS,
-            Self::LetterLayer => dial >= LETTER_LAYER_WEIGHTS,
+            Self::LetterLayer | Self::HiddenLayer | Self::ScoreLayer => {
+                dial >= self.dial_count() - self.neurons_side_by_side()
+            }
             _ => false,
         }
+    }
+
+    pub fn neurons_side_by_side(self) -> usize {
+        match self {
+            Self::Layer => LAYER_NEURONS,
+            Self::LetterLayer | Self::ScoreLayer => SYMBOLS,
+            Self::HiddenLayer => HIDDEN_NEURONS,
+            _ => 0,
+        }
+    }
+
+    pub fn has_dial_picture(self) -> bool {
+        matches!(
+            self,
+            Self::LetterLayer | Self::HiddenLayer | Self::ScoreLayer
+        )
     }
 
     pub fn built_from(self) -> &'static [&'static str] {
@@ -420,7 +462,10 @@ impl PartKind {
             | Self::Log
             | Self::Exp
             | Self::Subtract
-            | Self::LetterLayer => &[],
+            | Self::LetterLayer
+            | Self::ContextInput
+            | Self::HiddenLayer
+            | Self::ScoreLayer => &[],
         }
     }
 
@@ -459,7 +504,10 @@ impl PartKind {
             | Self::Log
             | Self::Exp
             | Self::Subtract
-            | Self::LetterLayer => false,
+            | Self::LetterLayer
+            | Self::ContextInput
+            | Self::HiddenLayer
+            | Self::ScoreLayer => false,
         }
     }
 
@@ -492,7 +540,10 @@ impl PartKind {
             | Self::Tally
             | Self::CountTable
             | Self::LetterErrorBackward
-            | Self::LetterLayer => vec![Some(Shape::List(SYMBOLS))],
+            | Self::LetterLayer
+            | Self::ScoreLayer => vec![Some(Shape::List(SYMBOLS))],
+            Self::ContextInput => vec![Some(Shape::List(CONTEXT_CLUES))],
+            Self::HiddenLayer => vec![Some(Shape::List(HIDDEN_NEURONS))],
             Self::Divide | Self::Log | Self::Surprise | Self::Exp | Self::Softmax => {
                 vec![arriving[0]]
             }
@@ -571,7 +622,14 @@ impl PartKind {
                 }
                 return vec![Value::List(blame)];
             }
-            Self::LetterLayer => return vec![Value::List(letter_scores(&numbers, dials))],
+            Self::LetterLayer | Self::HiddenLayer | Self::ScoreLayer => {
+                let sums = sums_in_layer(&numbers, dials, self.neurons_side_by_side());
+                return vec![Value::List(sums)];
+            }
+            Self::ContextInput => {
+                let lists = numbers.iter().flat_map(|letter| one_hot(*letter));
+                return vec![Value::List(lists.collect())];
+            }
             Self::LetterError => {
                 let (chances, letter) = numbers.split_at(SYMBOLS);
                 surprise(symbol_numbered(letter[0]).map_or(0.0, |symbol| chances[symbol]))
@@ -715,15 +773,15 @@ pub fn shades(settings: &[f64]) -> Vec<u8> {
         .collect()
 }
 
-fn letter_scores(clues: &[f64], dials: &[f64]) -> Vec<f64> {
-    let (weights, starts) = dials.split_at(LETTER_LAYER_WEIGHTS);
-    let mut scores = starts.to_vec();
-    for (clue, weights) in clues.iter().zip(weights.as_chunks::<SYMBOLS>().0) {
-        for (score, weight) in scores.iter_mut().zip(weights) {
-            *score += clue * weight;
+fn sums_in_layer(clues: &[f64], dials: &[f64], neurons: usize) -> Vec<f64> {
+    let (weights, starts) = dials.split_at(dials.len() - neurons);
+    let mut sums = starts.to_vec();
+    for (clue, weights) in clues.iter().zip(weights.chunks_exact(neurons)) {
+        for (sum, weight) in sums.iter_mut().zip(weights) {
+            *sum += clue * weight;
         }
     }
-    scores
+    sums
 }
 
 fn is_same(first: f64, second: f64) -> bool {
@@ -924,6 +982,14 @@ impl Board {
         let settings = self.dial_settings.get_mut(&part);
         if let Some(current) = settings.and_then(|settings| settings.get_mut(dial)) {
             *current = setting;
+        }
+    }
+
+    pub fn set_dials(&mut self, part: NodeId, settings: &[f64]) {
+        if let Some(current) = self.dial_settings.get_mut(&part)
+            && current.len() == settings.len()
+        {
+            current.copy_from_slice(settings);
         }
     }
 
@@ -1268,6 +1334,44 @@ mod tests {
             assert_eq!(scores.numbers().len(), SYMBOLS);
             assert_eq!(scores.numbers()[5], expected);
             assert_eq!(scores.numbers().iter().sum::<f64>(), expected);
+        }
+    }
+
+    #[test]
+    fn context_input_is_three_letter_inputs_joined_into_one_list() {
+        let letters = Value::Letters(vec![0.0, 17.0, 21.0]);
+        let joined = PartKind::ContextInput.outputs(&[letters], &[]).remove(0);
+        let apart = [0.0, 17.0, 21.0].map(|letter| {
+            let list = PartKind::LetterInput.outputs(&[Value::Letter(letter)], &[]);
+            list[0].numbers().to_vec()
+        });
+        assert_eq!(joined, Value::List(apart.concat()));
+    }
+
+    #[test]
+    fn every_neuron_in_a_wide_layer_adds_its_own_column_of_dials() {
+        for (kind, clues, dials) in [
+            (PartKind::HiddenLayer, 81, 10_496),
+            (PartKind::ScoreLayer, 128, 3483),
+        ] {
+            assert_eq!(kind.dial_count(), dials);
+            let neurons = kind.neurons_side_by_side();
+            let mut random = Random::from_seed(4);
+            let settings: Vec<f64> = (0..dials).map(|_| random.between(-1.0, 1.0)).collect();
+            let given: Vec<f64> = (0..clues).map(|_| random.between(-1.0, 1.0)).collect();
+            let sums = kind
+                .outputs(&[Value::List(given.clone())], &settings)
+                .remove(0);
+            assert_eq!(sums.numbers().len(), neurons);
+            for (neuron, sum) in sums.numbers().iter().enumerate() {
+                let own: Vec<f64> = settings
+                    .iter()
+                    .skip(neuron)
+                    .step_by(neurons)
+                    .copied()
+                    .collect();
+                assert!((dot(&given, &own) + own[clues] - sum).abs() < 1e-12);
+            }
         }
     }
 
@@ -1626,7 +1730,7 @@ mod tests {
         let mut inputs = inputs.to_vec();
         match &mut inputs[nudged.0] {
             Value::Number(number) | Value::Letter(number) => *number += nudge,
-            Value::List(numbers) => numbers[nudged.1] += nudge,
+            Value::List(numbers) | Value::Letters(numbers) => numbers[nudged.1] += nudge,
         }
         let output = kind.outputs(&inputs, &[]).remove(0);
         let blamed = output.numbers().iter().enumerate();
@@ -1967,7 +2071,7 @@ mod tests {
             }
             match value {
                 Value::Number(_) | Value::Letter(_) => Value::Number(numbers[0]),
-                Value::List(_) => Value::List(numbers),
+                Value::List(_) | Value::Letters(_) => Value::List(numbers),
             }
         });
         nudged.collect()

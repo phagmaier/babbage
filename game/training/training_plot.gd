@@ -11,6 +11,7 @@ const DASH := 6.0
 const MARKER_RADIUS := 6.0
 const TARGET_LABEL := "to beat"
 const COUNT_TABLE_LABEL := "count table"
+const ONE_LETTER_LABEL := "one letter"
 const ROOM_BELOW_TARGET := 0.35
 const ROOM_ABOVE_START := 0.1
 const TARGETS_IN_VIEW := 4.0
@@ -23,6 +24,8 @@ var target := 0.0
 var rounds := 0
 var target_label := TARGET_LABEL
 var start_error := 0.0
+var milestone := 0.0
+var milestone_label := ""
 
 
 func _init() -> void:
@@ -37,6 +40,11 @@ func room() -> Rect2:
 func zoom_to(label: String, error_at_start: float) -> void:
 	target_label = label
 	start_error = error_at_start
+
+
+func add_milestone(label: String, error: float) -> void:
+	milestone_label = label
+	milestone = error
 
 
 func is_zoomed() -> bool:
@@ -68,6 +76,7 @@ func _draw() -> void:
 	var inner := room()
 	draw_line(Vector2(inner.position.x, inner.end.y), inner.end, Palette.LINE, 1)
 	draw_target()
+	draw_milestone()
 	draw_below_line("0", inner.position.x)
 	var last_label := "round %d" % rounds
 	draw_below_line(last_label, inner.end.x - width_of(last_label))
@@ -82,14 +91,32 @@ func _draw() -> void:
 
 func draw_target() -> void:
 	var inner := room()
-	var height := place_of(Vector2(0, target)).y
-	draw_dashed_line(
-		Vector2(inner.position.x, height), Vector2(inner.end.x, height), Palette.PASS, LINE_WIDTH, DASH
-	)
+	var height := draw_error_line(target, Palette.PASS)
 	var baseline := height + LABEL_GAP + get_theme_default_font().get_ascent(FONT_SIZE)
 	if baseline < inner.end.y:
-		var label := "%s %.2f" % [target_label, target] if is_zoomed() else target_label
+		var label := label_with_error(target_label, target) if is_zoomed() else target_label
 		write(label, Vector2(inner.position.x, baseline), Palette.PASS)
+
+
+func draw_milestone() -> void:
+	if not milestone_label:
+		return
+	var label := label_with_error(milestone_label, milestone)
+	var height := draw_error_line(milestone, Palette.FORWARD)
+	write(label, Vector2(room().end.x - width_of(label), height - LABEL_GAP), Palette.FORWARD)
+
+
+func label_with_error(label: String, error: float) -> String:
+	return "%s %.2f" % [label, error]
+
+
+func draw_error_line(error: float, color: Color) -> float:
+	var inner := room()
+	var height := place_of(Vector2(0, error)).y
+	draw_dashed_line(
+		Vector2(inner.position.x, height), Vector2(inner.end.x, height), color, LINE_WIDTH, DASH
+	)
+	return height
 
 
 func draw_below_line(text: String, left: float) -> void:

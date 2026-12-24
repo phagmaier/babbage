@@ -26,13 +26,15 @@ impl fmt::Display for Shape {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(
     untagged,
-    expecting = "expected a number, a list of numbers, or a letter from a to z, with “.” for the end mark"
+    expecting = "expected a number, a list of numbers, or letters from a to z, with “.” for the end mark"
 )]
 pub enum Value {
     Number(f64),
     List(Vec<f64>),
     #[serde(deserialize_with = "read_letter")]
     Letter(f64),
+    #[serde(deserialize_with = "read_letters")]
+    Letters(Vec<f64>),
 }
 
 fn read_letter<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
@@ -41,11 +43,22 @@ fn read_letter<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Err
     Ok(symbol as f64)
 }
 
+fn read_letters<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<f64>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    let symbols = text
+        .chars()
+        .map(|letter| Some(symbol_spelled(&letter.to_string())? as f64))
+        .collect::<Option<Vec<f64>>>();
+    symbols
+        .filter(|symbols| symbols.len() > 1)
+        .ok_or_else(|| D::Error::custom("not letters"))
+}
+
 impl Value {
     pub fn shape(&self) -> Shape {
         match self {
             Self::Number(_) | Self::Letter(_) => Shape::Number,
-            Self::List(numbers) => Shape::List(numbers.len()),
+            Self::List(numbers) | Self::Letters(numbers) => Shape::List(numbers.len()),
         }
     }
 
@@ -59,27 +72,27 @@ impl Value {
     pub fn numbers(&self) -> &[f64] {
         match self {
             Self::Number(number) | Self::Letter(number) => std::slice::from_ref(number),
-            Self::List(numbers) => numbers,
+            Self::List(numbers) | Self::Letters(numbers) => numbers,
         }
     }
 
     pub fn single(&self) -> Option<f64> {
         match self {
             Self::Number(number) | Self::Letter(number) => Some(*number),
-            Self::List(_) => None,
+            Self::List(_) | Self::Letters(_) => None,
         }
     }
 
     pub fn first_place(&self) -> Self {
         match self {
-            Self::List(numbers) => Self::Number(numbers[0]),
+            Self::List(numbers) | Self::Letters(numbers) => Self::Number(numbers[0]),
             Self::Number(_) | Self::Letter(_) => self.clone(),
         }
     }
 
     pub fn largest_place(&self) -> Self {
         match self {
-            Self::List(numbers) => {
+            Self::List(numbers) | Self::Letters(numbers) => {
                 Self::Number(numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max))
             }
             Self::Number(_) | Self::Letter(_) => self.clone(),
@@ -88,7 +101,9 @@ impl Value {
 
     pub fn each_place(&self, change: impl Fn(f64) -> f64) -> Self {
         match self {
-            Self::List(numbers) => Self::List(numbers.iter().copied().map(change).collect()),
+            Self::List(numbers) | Self::Letters(numbers) => {
+                Self::List(numbers.iter().copied().map(change).collect())
+            }
             Self::Number(number) | Self::Letter(number) => Self::Number(change(*number)),
         }
     }
@@ -99,7 +114,14 @@ impl Value {
             Self::Letter(number) => {
                 format!("{} ({number})", symbol_label(*number as usize))
             }
-            Self::List(numbers) if numbers.len() == SYMBOLS => summary(numbers),
+            Self::Letters(letters) => {
+                let labels: Vec<String> = letters
+                    .iter()
+                    .map(|letter| symbol_label(*letter as usize))
+                    .collect();
+                labels.join(", ")
+            }
+            Self::List(numbers) if numbers.len() >= SYMBOLS => summary(numbers),
             Self::List(numbers) => {
                 let texts: Vec<String> = numbers.iter().copied().map(place_text).collect();
                 format!("[{}]", texts.join(", "))
@@ -162,6 +184,9 @@ fn summary(numbers: &[f64]) -> String {
     if numbers.iter().all(|number| *number == first) {
         return format!("all {}", place_text(first));
     }
+    if numbers.len() != SYMBOLS {
+        return summary_without_symbols(numbers);
+    }
     let largest_first = |a: &(usize, &f64), b: &(usize, &f64)| b.1.total_cmp(a.1);
     let mut filled = numbers.iter().enumerate().filter(|(_, it)| **it != 0.0);
     if let (Some((symbol, number)), None) = (filled.next(), filled.next()) {
@@ -180,6 +205,16 @@ fn summary(numbers: &[f64]) -> String {
     let smallest = text_of(numbered().min_by(|a, b| a.1.total_cmp(b.1)));
     let [smallest, largest] = [smallest, largest].map(|text| text.replace(' ', "\u{a0}"));
     format!("{smallest} to {largest}")
+}
+
+fn summary_without_symbols(numbers: &[f64]) -> String {
+    let filled: Vec<f64> = numbers.iter().copied().filter(|it| *it != 0.0).collect();
+    if filled.len() < numbers.len() && filled.iter().all(|number| *number == filled[0]) {
+        return format!("{} × {}, rest 0", filled.len(), place_text(filled[0]));
+    }
+    let lowest = numbers.iter().copied().fold(f64::INFINITY, f64::min);
+    let highest = numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    format!("{} to {}", place_text(lowest), place_text(highest))
 }
 
 #[cfg(test)]
@@ -224,6 +259,41 @@ mod tests {
         ] {
             assert_eq!(list.text(), text);
         }
+    }
+
+    #[test]
+    fn a_list_longer_than_the_alphabet_is_summed_up_without_letters() {
+        let mut lit = vec![0.0; 81];
+        for place in [1, 30, 71] {
+            lit[place] = 1.0;
+        }
+        let mut hidden = vec![0.25; 128];
+        hidden[3] = -1.5;
+        let bent = hidden.iter().map(|number| f64::max(*number, 0.0)).collect();
+        for (numbers, text) in [
+            (lit, "3 × 1, rest 0"),
+            (hidden, "−1.5 to 0.25"),
+            (bent, "127 × 0.25, rest 0"),
+            (vec![0.0; 128], "all 0"),
+            (vec![f64::INFINITY; 128], "too big"),
+        ] {
+            assert_eq!(Value::List(numbers).text(), text);
+        }
+    }
+
+    #[test]
+    fn several_letters_are_a_list_that_reads_as_letters() {
+        #[derive(Deserialize)]
+        struct Given {
+            letters: Value,
+        }
+        let read = |text: &str| toml::from_str::<Given>(&format!("letters = \"{text}\""));
+        let letters = read("..q").unwrap().letters;
+        assert_eq!(letters, Value::Letters(vec![0.0, 0.0, 17.0]));
+        assert_eq!(letters.text(), "end, end, q");
+        assert_eq!((letters.shape(), letters.single()), (Shape::List(3), None));
+        assert_eq!(read("q").unwrap().letters, Value::Letter(17.0));
+        assert!(read("aQ").is_err() && read("").is_err());
     }
 
     #[test]

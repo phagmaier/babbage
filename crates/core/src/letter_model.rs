@@ -11,6 +11,19 @@ struct Layer {
 }
 
 impl Layer {
+    fn with_dials(dials: &[f64], outputs: usize) -> Self {
+        let (weights, biases) = dials.split_at(dials.len() - outputs);
+        Self {
+            outputs,
+            weights: weights.to_vec(),
+            biases: biases.to_vec(),
+        }
+    }
+
+    fn inputs(&self) -> usize {
+        self.weights.len() / self.outputs
+    }
+
     fn random(inputs: usize, outputs: usize, spread: f64, random: &mut Random) -> Self {
         let mut dials = |count| {
             (0..count)
@@ -56,15 +69,21 @@ pub struct Signals {
 
 impl LetterModel {
     pub fn with_one_layer(dials: &[f64]) -> Self {
-        let (weights, biases) = dials.split_at(dials.len() - SYMBOLS);
+        let output = Layer::with_dials(dials, SYMBOLS);
         Self {
-            context_length: weights.len() / (SYMBOLS * SYMBOLS),
+            context_length: output.inputs() / SYMBOLS,
             hidden: None,
-            output: Layer {
-                outputs: SYMBOLS,
-                weights: weights.to_vec(),
-                biases: biases.to_vec(),
-            },
+            output,
+        }
+    }
+
+    pub fn with_two_layers(hidden: &[f64], output: &[f64]) -> Self {
+        let output = Layer::with_dials(output, SYMBOLS);
+        let hidden = Layer::with_dials(hidden, output.inputs());
+        Self {
+            context_length: hidden.inputs() / SYMBOLS,
+            hidden: Some(hidden),
+            output,
         }
     }
 
@@ -137,12 +156,11 @@ impl LetterModel {
         name
     }
 
-    pub fn guess_every(&self, examples: &[ContextCounts]) -> Vec<Signals> {
-        let mut guesses = vec![self.quiet_signals(); examples.len()];
-        for (example, signals) in examples.iter().zip(&mut guesses) {
+    pub fn guess_every(&self, examples: &[ContextCounts], guesses: &mut Vec<Signals>) {
+        guesses.resize_with(examples.len(), || self.quiet_signals());
+        for (example, signals) in examples.iter().zip(guesses) {
             self.guess(&example.context, signals);
         }
-        guesses
     }
 
     pub fn blame_from(&self, examples: &[ContextCounts], guesses: &[Signals]) -> Self {
@@ -260,6 +278,14 @@ impl LetterModel {
             .flat_map(Layer::dials_mut)
             .chain(self.output.dials_mut())
     }
+}
+
+pub fn error_of(guesses: &[Signals], examples: &[ContextCounts]) -> f64 {
+    let surprises = examples
+        .iter()
+        .zip(guesses)
+        .map(|(example, signals)| total_surprise(&example.next, &signals.chances));
+    surprises.sum::<f64>() / letter_count(examples)
 }
 
 pub fn count_table(examples: &[ContextCounts]) -> Vec<[f64; SYMBOLS]> {

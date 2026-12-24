@@ -136,7 +136,7 @@ func adopt_part(id: int) -> PartView:
 
 func create_part(id: int) -> PartView:
 	if board.has_dial_picture(id):
-		return LetterLayerView.create_letter_layer(board, id)
+		return WideLayerView.create_wide_layer(board, id)
 	if board.neurons_side_by_side(id):
 		return LayerView.create_layer(board, id)
 	var input_count := board.input_count(id)
@@ -381,7 +381,7 @@ func refresh() -> void:
 				is_blame,
 				board.list_length(id, slot) > 0
 			)
-		if view is LetterLayerView:
+		if view is WideLayerView:
 			view.show_dials(board)
 		if view is PartView:
 			for dial: int in view.dials.size():

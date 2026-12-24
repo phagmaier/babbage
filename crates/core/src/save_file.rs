@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, TryLockError};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
 
 use serde::{Deserialize, Serialize};
 
+use crate::dial_files::{DialFiles, DialSet, Loss};
 use crate::layout::Layout;
 use crate::training_loop::StepOrder;
 
@@ -56,6 +59,13 @@ impl Work {
         }
     }
 
+    fn wiring_mut(&mut self) -> Option<&mut Layout> {
+        match self {
+            Self::Wiring(layout) => Some(layout),
+            Self::Loop(_) | Self::Code(_) => None,
+        }
+    }
+
     pub fn step_order(&self) -> Option<&StepOrder> {
         match self {
             Self::Loop(order) => Some(order),
@@ -96,12 +106,117 @@ impl Progress {
         let progress: Self = toml::from_str(text.strip_suffix(END_MARK)?).ok()?;
         (progress.version == VERSION).then_some(progress)
     }
+
+    fn dial_sets(&self) -> impl Iterator<Item = &DialSet> {
+        self.levels
+            .values()
+            .flat_map(|level| [Some(&level.board), level.solution.as_ref()])
+            .flatten()
+            .filter_map(Work::wiring)
+            .flat_map(Layout::dial_sets)
+    }
+
+    fn load_dials(&mut self, files: &mut DialFiles) -> Vec<LostDials> {
+        let mut lost: Vec<LostDials> = Vec::new();
+        for (level, progress) in &mut self.levels {
+            let mut load = |work: &mut Work| {
+                let mut is_whole = true;
+                for set in work
+                    .wiring_mut()
+                    .into_iter()
+                    .flat_map(Layout::dial_sets_mut)
+                {
+                    if let Err(loss) = files.load(set) {
+                        is_whole = false;
+                        let file = set.file().to_owned();
+                        if !lost.iter().any(|other| other.file == file) {
+                            lost.push(LostDials {
+                                level: level.clone(),
+                                file,
+                                loss,
+                            });
+                        }
+                    }
+                }
+                is_whole
+            };
+            if !load(&mut progress.board)
+                && let Some(layout) = progress.board.wiring_mut()
+            {
+                layout.put_missing_dials_at_0();
+            }
+            if !progress.solution.as_mut().is_none_or(load) {
+                progress.solution = None;
+            }
+        }
+        lost
+    }
+}
+
+pub struct LostDials {
+    pub level: String,
+    file: String,
+    loss: Loss,
+}
+
+struct Writer {
+    path: PathBuf,
+    dial_files: DialFiles,
+}
+
+impl Writer {
+    fn write(&mut self, progress: &Progress) -> Result<(), String> {
+        self.try_to_write(progress)
+            .map_err(|error| could_not_be_saved(&error))
+    }
+
+    fn try_to_write(&mut self, progress: &Progress) -> io::Result<()> {
+        for set in progress.dial_sets() {
+            self.dial_files.write(set)?;
+        }
+        let text = progress.text().map_err(io::Error::other)?;
+        replace_file(&self.path, text.as_bytes())?;
+        let used: BTreeSet<&str> = progress.dial_sets().map(DialSet::file).collect();
+        let path = &self.path;
+        self.dial_files
+            .remove_all_but(&used, |name| is_mentioned_in_a_save_kept_aside(path, name));
+        Ok(())
+    }
+}
+
+fn could_not_be_saved(error: &io::Error) -> String {
+    format!("Your progress could not be saved: {error}.")
+}
+
+fn is_mentioned_in_a_save_kept_aside(path: &Path, name: &str) -> bool {
+    let (Some(folder), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return false;
+    };
+    let start = format!("{}.damaged-", stem.to_string_lossy());
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&start))
+        .any(|entry| {
+            fs::read(entry.path()).map_or(true, |bytes| {
+                bytes
+                    .windows(name.len())
+                    .any(|part| part == name.as_bytes())
+            })
+        })
 }
 
 pub struct SaveFile {
     path: PathBuf,
     is_left_alone: bool,
+    writer: Arc<Mutex<Writer>>,
+    writing: Option<JoinHandle<Result<(), String>>>,
     _lock: Option<File>,
+}
+
+impl Drop for SaveFile {
+    fn drop(&mut self) {
+        let _ = self.finish_writing();
+    }
 }
 
 enum Claim {
@@ -114,14 +229,21 @@ pub struct Opened {
     pub file: SaveFile,
     pub progress: Progress,
     pub notice: Option<String>,
+    pub lost_dials: Vec<LostDials>,
 }
 
 impl SaveFile {
     pub fn open(path: PathBuf) -> Opened {
         let claim = claim(&path);
+        let writer = Writer {
+            dial_files: DialFiles::beside(&path),
+            path: path.clone(),
+        };
         let mut file = Self {
             path,
             is_left_alone: matches!(claim, Claim::HeldElsewhere),
+            writer: Arc::new(Mutex::new(writer)),
+            writing: None,
             _lock: match claim {
                 Claim::Held(lock) => Some(lock),
                 Claim::HeldElsewhere | Claim::Unavailable => None,
@@ -129,18 +251,21 @@ impl SaveFile {
         };
         if file.is_left_alone {
             let saved = fs::read(&file.path).ok();
+            let mut progress = saved
+                .and_then(|bytes| Progress::parse(&bytes))
+                .unwrap_or_default();
+            progress.load_dials(&mut file.writer().dial_files);
             return Opened {
                 file,
-                progress: saved
-                    .and_then(|bytes| Progress::parse(&bytes))
-                    .unwrap_or_default(),
+                progress,
+                lost_dials: Vec::new(),
                 notice: Some(
                     "Babbage is already open in another window. Nothing you do in this one will be saved."
                         .to_owned(),
                 ),
             };
         }
-        let (progress, notice) = match fs::read(&file.path) {
+        let (mut progress, notice) = match fs::read(&file.path) {
             Ok(bytes) => match Progress::parse(&bytes) {
                 Some(progress) => (progress, None),
                 None => {
@@ -156,11 +281,17 @@ impl SaveFile {
                 (Progress::default(), Some(notice))
             }
         };
+        let lost_dials = progress.load_dials(&mut file.writer().dial_files);
         Opened {
             file,
             progress,
             notice,
+            lost_dials,
         }
+    }
+
+    fn writer(&self) -> MutexGuard<'_, Writer> {
+        self.writer.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn is_left_alone(&self) -> bool {
@@ -174,12 +305,68 @@ impl SaveFile {
         }
     }
 
-    pub fn write(&self, progress: &Progress) -> Result<(), String> {
+    pub fn set_dials_aside(&mut self, levels: &str, lost: &[LostDials]) -> String {
+        for dials in lost {
+            if let Loss::Unreadable(error) = &dials.loss {
+                let what_happened = format!("The trained dials from {levels} could not be opened.");
+                return self.leave_alone(&what_happened, error);
+            }
+        }
+        let what_happened = format!(
+            "The trained dials from {levels} are damaged or missing, so that machine has to be trained again."
+        );
+        let notice = self.set_aside(&what_happened);
+        if self.is_left_alone {
+            return notice;
+        }
+        let mut kept = Vec::new();
+        for dials in lost {
+            if matches!(dials.loss, Loss::Damaged) {
+                let attempt = self.writer().dial_files.set_aside(&dials.file);
+                match attempt {
+                    Ok(aside) => kept.push(aside.display().to_string()),
+                    Err(error) => return self.leave_alone(&what_happened, &error),
+                }
+            }
+        }
+        if kept.is_empty() {
+            notice
+        } else {
+            format!("{notice}, and the damaged dials at {}", kept.join(", "))
+        }
+    }
+
+    pub fn write(&mut self, progress: &Progress) -> Result<(), String> {
         if self.is_left_alone {
             return Ok(());
         }
-        replace(&self.path, progress)
-            .map_err(|error| format!("Your progress could not be saved: {error}."))
+        let _ = self.finish_writing();
+        self.writer().write(progress)
+    }
+
+    pub fn write_soon(&mut self, progress: &Progress) -> Result<(), String> {
+        let is_busy = self.writing.as_ref().is_some_and(|it| !it.is_finished());
+        if self.is_left_alone || is_busy {
+            return Ok(());
+        }
+        let earlier = self.finish_writing();
+        let (writer, progress) = (Arc::clone(&self.writer), progress.clone());
+        let work = move || {
+            let mut writer = writer.lock().unwrap_or_else(PoisonError::into_inner);
+            writer.write(&progress)
+        };
+        let thread = thread::Builder::new().name("saving".to_owned()).spawn(work);
+        self.writing = Some(thread.map_err(|error| could_not_be_saved(&error))?);
+        earlier
+    }
+
+    fn finish_writing(&mut self) -> Result<(), String> {
+        let Some(writing) = self.writing.take() else {
+            return Ok(());
+        };
+        writing
+            .join()
+            .unwrap_or_else(|_| Err("Your progress could not be saved.".to_owned()))
     }
 
     fn leave_alone(&mut self, what_happened: &str, error: &io::Error) -> String {
@@ -225,14 +412,13 @@ fn copy_aside(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
-fn replace(path: &Path, progress: &Progress) -> io::Result<()> {
-    let text = progress.text().map_err(io::Error::other)?;
+pub(crate) fn replace_file(path: &Path, contents: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder)?;
     }
     let unfinished = path.with_extension("unfinished");
     let mut file = File::create(&unfinished)?;
-    file.write_all(text.as_bytes())?;
+    file.write_all(contents)?;
     file.sync_all()?;
     fs::rename(&unfinished, path)
 }

@@ -1,6 +1,7 @@
 pub mod board;
 pub mod campaign;
 pub mod curve;
+pub mod dial_files;
 pub mod layout;
 pub mod letter_model;
 pub mod level;

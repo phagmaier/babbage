@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 
 pub const SYMBOLS: usize = 27;
 pub const END_MARK: u8 = 0;
+pub const CONTEXT_LETTERS: usize = 3;
 pub const NAMES: &str = include_str!("../../../data/names/names.txt");
 const SPLIT_SEED: u64 = 1;
 
@@ -77,6 +78,19 @@ pub fn pair_counts() -> &'static [ContextCounts] {
     static COUNTS: LazyLock<Vec<ContextCounts>> =
         LazyLock::new(|| count_contexts(&names_in_the_game().training, 1));
     &COUNTS
+}
+
+pub fn counts_after_three_letters() -> &'static [ContextCounts] {
+    static COUNTS: LazyLock<Vec<ContextCounts>> =
+        LazyLock::new(|| count_contexts(&names_in_the_game().training, CONTEXT_LETTERS));
+    &COUNTS
+}
+
+pub fn counts_after(letters: &[f64]) -> Option<&'static ContextCounts> {
+    let context: Vec<u8> = letters.iter().map(|letter| *letter as u8).collect();
+    let counts = counts_after_three_letters();
+    let place = counts.binary_search_by(|counted| counted.context.cmp(&context));
+    place.ok().map(|place| &counts[place])
 }
 
 pub struct ContextCounts {
@@ -161,6 +175,27 @@ mod tests {
             [57.0, 1.0, 1.0]
         );
         assert_eq!(rows[17].next.iter().sum::<f64>(), 59.0);
+    }
+
+    #[test]
+    fn three_letters_are_looked_up_in_the_names_that_3_9_trains_on() {
+        let after = |text: &str| {
+            let letters: Vec<f64> = text
+                .chars()
+                .map(|letter| symbol_spelled(&letter.to_string()).unwrap() as f64)
+                .collect();
+            counts_after(&letters).map(|counts| counts.next)
+        };
+        assert_eq!(after("...").unwrap(), pair_counts()[0].next);
+        assert_eq!(after("cqu").unwrap()[5], 7.0);
+        assert!(after("zqx").is_none());
+        let letters_in = |counts: &[ContextCounts]| -> f64 {
+            counts.iter().flat_map(|counted| counted.next).sum()
+        };
+        assert_eq!(
+            letters_in(counts_after_three_letters()),
+            letters_in(pair_counts())
+        );
     }
 
     #[test]

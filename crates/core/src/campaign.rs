@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -7,10 +7,10 @@ use crate::board::{Board, NodeId, Outlet, PartKind, Socket};
 use crate::layout::{Layout, Place};
 use crate::level::{Level, LevelProblem, Report};
 use crate::names::SYMBOLS;
-use crate::number_text::told_apart;
+use crate::number_text::{score_text, told_apart};
 use crate::picking::{PickingReport, Trial};
 use crate::player_code;
-use crate::save_file::{Opened, Progress, SaveFile, Work};
+use crate::save_file::{LostDials, Opened, Progress, SaveFile, Work};
 use crate::training::letters::best_possible_error;
 use crate::training::{Settings, Target, Training};
 use crate::training_loop::{LoopRun, LoopStep, StepOrder};
@@ -19,6 +19,7 @@ use crate::value::Value;
 const TRAINER: &str = "Trainer";
 const PICKER: &str = "Picker";
 const LETTER_MODEL: &str = "Letter model";
+const NAME_MODEL: &str = "Name model";
 const NO_ERROR_YET: &str = "–";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -180,6 +181,7 @@ impl Campaign {
             file,
             progress,
             notice,
+            lost_dials,
         } = SaveFile::open(save_path);
         let mut campaign = Self {
             stages,
@@ -188,6 +190,7 @@ impl Campaign {
             progress,
             save_file: file,
         };
+        campaign.report_lost_dials(&lost_dials);
         campaign.clear_what_no_longer_fits();
         campaign
     }
@@ -239,19 +242,20 @@ impl Campaign {
         })
     }
 
-    fn has_letter_model(&self) -> bool {
-        (0..self.stages.len()).any(|index| {
-            let level = self.level(index);
-            level.is_some_and(Level::is_matched_with_counts) && self.is_solved(index)
-        })
+    fn has_solved(&self, is_it: fn(&Level) -> bool) -> bool {
+        (0..self.stages.len())
+            .any(|index| self.level(index).is_some_and(is_it) && self.is_solved(index))
     }
 
     pub fn toolbox_titles(&self) -> Vec<&'static str> {
         let parts = self.toolbox().into_iter().map(PartKind::title);
+        let has_letter_model = self.has_solved(Level::is_matched_with_counts);
+        let has_name_model = self.has_solved(Level::learns_names);
         parts
             .chain(self.trainer().map(|_| TRAINER))
             .chain(self.picker().map(|_| PICKER))
-            .chain(self.has_letter_model().then_some(LETTER_MODEL))
+            .chain(has_letter_model.then_some(LETTER_MODEL))
+            .chain(has_name_model.then_some(NAME_MODEL))
             .collect()
     }
 
@@ -379,17 +383,20 @@ impl Campaign {
     pub fn keep_board(&mut self, index: usize, board: &Board, places: &[Place]) {
         let error = self
             .level(index)
-            .and_then(|level| level.average_error(board))
-            .filter(|error| error.is_finite());
+            .and_then(|level| level.average_error(board));
+        self.note_board(index, board, places, error);
+        self.save();
+    }
+
+    fn note_board(&mut self, index: usize, board: &Board, places: &[Place], error: Option<f64>) {
         let id = self.stages[index].id.clone();
         let progress = self.progress.levels.entry(id).or_default();
         progress.board = Work::Wiring(Layout::of(board, places));
         progress.best_error = progress
             .best_error
             .into_iter()
-            .chain(error)
+            .chain(error.filter(|error| error.is_finite()))
             .reduce(f64::min);
-        self.save();
     }
 
     pub fn best_error(&self, index: usize) -> Option<f64> {
@@ -498,12 +505,25 @@ impl Campaign {
     }
 
     pub fn score_against_target(&self, index: usize, board: &Board) -> Option<[String; 2]> {
+        self.score_of(index, self.level(index)?.average_error(board))
+    }
+
+    pub fn score_in_training(&self, index: usize, training: &Training) -> Option<[String; 2]> {
+        self.score_of(index, Some(training.last_error()))
+    }
+
+    fn score_of(&self, index: usize, error: Option<f64>) -> Option<[String; 2]> {
         let (level, target) = (self.level(index)?, self.target(index)?);
-        let error = level.average_error(board);
         let [score, to_beat] = told_apart(error.unwrap_or(f64::INFINITY), target.error);
         let score = error.map_or(NO_ERROR_YET, |_| &score);
         let goal = if level.is_matched_with_counts() {
             format!("The count table’s is {to_beat}, the best possible")
+        } else if level.learns_names() {
+            let one_letter = score_text(best_possible_error());
+            format!(
+                "Get it below {to_beat}, {}. One letter can’t get below {one_letter}",
+                target.name
+            )
         } else {
             format!("Get it below {to_beat}, {}", target.name)
         };
@@ -520,14 +540,17 @@ impl Campaign {
             .level(index)
             .filter(|level| level.contest.is_some())
             .ok_or("There is nothing to train in this level.")?;
-        if level.average_error(board).is_none() {
-            return Err(level.test(board).message);
+        if let Some(message) = level.missing_wire(board) {
+            return Err(message);
         }
         let order = self
             .trainer()
             .ok_or_else(|| self.how_to_get_the_trainer())?;
         if level.is_matched_with_counts() {
             return Training::begin_on_letters(board, order, settings);
+        }
+        if level.learns_names() {
+            return Training::begin_on_names(board, order, settings);
         }
         Training::begin(board, level.examples(board), order, settings)
     }
@@ -548,7 +571,18 @@ impl Campaign {
     }
 
     pub fn keep_training(&mut self, index: usize, training: &Training, places: &[Place]) {
-        self.keep_board(index, &training.kept_board(), places);
+        self.note_training(index, training, places);
+        self.save();
+    }
+
+    pub fn keep_training_soon(&mut self, index: usize, training: &Training, places: &[Place]) {
+        self.note_training(index, training, places);
+        self.save_problem = self.save_file.write_soon(&self.progress).err();
+    }
+
+    fn note_training(&mut self, index: usize, training: &Training, places: &[Place]) {
+        let error = Some(training.kept_error());
+        self.note_board(index, &training.kept_board(), places, error);
     }
 
     pub fn end_training(
@@ -561,6 +595,9 @@ impl Campaign {
         let board = training.kept_board();
         let (is_solved, mut message) = if let Some(likeness) = level.likeness(&board) {
             (likeness.is_close(), training.report_on_letters(&likeness))
+        } else if level.learns_names() {
+            let target = self.target(index)?;
+            (training.beats(&target), training.report_on_names(&target))
         } else {
             let target = self.target(index)?;
             let when_straight = level.contest.as_ref()?.when_straight.as_deref();
@@ -574,7 +611,8 @@ impl Campaign {
             let solution = Work::Wiring(Layout::of(&board, places));
             message += &format!(" {verdict}{}", self.accept_solution(index, solution));
         }
-        self.keep_training(index, training, places);
+        self.note_training(index, training, places);
+        self.save();
         Some(TrainingResult { message, is_solved })
     }
 
@@ -654,6 +692,19 @@ impl Campaign {
         )
     }
 
+    fn report_lost_dials(&mut self, lost: &[LostDials]) {
+        if lost.is_empty() || self.save_file.is_left_alone() {
+            return;
+        }
+        let label = |dials: &LostDials| {
+            let stage = self.stages.iter().find(|stage| stage.id == dials.level);
+            stage.map_or_else(|| dials.level.clone(), Stage::label)
+        };
+        let labels: BTreeSet<String> = lost.iter().map(label).collect();
+        let labels = labels.into_iter().collect::<Vec<_>>().join(", ");
+        self.notice = Some(self.save_file.set_dials_aside(&labels, lost));
+    }
+
     fn clear_what_no_longer_fits(&mut self) {
         let mut cleared = Vec::new();
         for stage in &self.stages {
@@ -677,10 +728,12 @@ impl Campaign {
             return;
         }
         if !cleared.is_empty() {
-            self.notice = Some(self.save_file.set_aside(&format!(
+            let cleared = self.save_file.set_aside(&format!(
                 "Your saved work no longer fits these levels, so they start over: {}.",
                 cleared.join(", ")
-            )));
+            ));
+            let earlier = self.notice.take().map(|notice| format!("{notice} "));
+            self.notice = Some(earlier.unwrap_or_default() + &cleared);
         }
         if self.notice.is_some() {
             self.save();
@@ -2379,6 +2432,334 @@ mod tests {
             let problem = stage.level.as_ref().unwrap_err().to_string();
             assert!(problem.contains(name), "{problem}");
         }
+    }
+
+    const NAMES: usize = 1;
+    const EASY_LIMIT: &str = "error_limit = 3.2";
+
+    fn open_names(folder: &TempDir) -> Campaign {
+        let names = include_str!("../../../game/levels/3-10.toml");
+        let easy = names.replace("error_limit = 2.05", EASY_LIMIT);
+        assert!(easy.contains(EASY_LIMIT));
+        let files = [
+            ("2-08.toml", include_str!("../../../game/levels/2-08.toml")),
+            ("3-10.toml", easy.as_str()),
+        ];
+        Campaign::open(folder.path().join("progress.toml"), files)
+    }
+
+    fn wire_names(campaign: &mut Campaign) -> Board {
+        campaign.run_loop(0, &WORKING_LOOP).unwrap();
+        let mut board = campaign.level(NAMES).unwrap().empty_board();
+        let mut last = board.inputs().next().unwrap();
+        for kind in [
+            PartKind::ContextInput,
+            PartKind::HiddenLayer,
+            PartKind::Bend,
+            PartKind::ScoreLayer,
+            PartKind::Softmax,
+        ] {
+            let node = board.add_part(kind);
+            board.connect(last, Socket { node, slot: 0 }).unwrap();
+            last = node;
+        }
+        let node = board.outputs().next().unwrap();
+        board.connect(last, Socket { node, slot: 0 }).unwrap();
+        let mut settings = Settings::for_names(2.0, 1).unwrap();
+        settings.start_from_typed_seed("1", &mut board).unwrap();
+        campaign.keep_board(NAMES, &board, &[]);
+        board
+    }
+
+    fn train_names(campaign: &Campaign, rounds: usize) -> Training {
+        let settings = Settings::for_names(2.0, rounds).unwrap();
+        let board = campaign.board(NAMES).0;
+        campaign.begin_training(NAMES, &board, settings).unwrap()
+    }
+
+    fn solve_names(campaign: &mut Campaign) -> Vec<f64> {
+        wire_names(campaign);
+        let mut training = train_names(campaign, 12);
+        while !training.is_over() {
+            training.advance(0.0);
+        }
+        let result = campaign.end_training(NAMES, &training, &[]).unwrap();
+        assert!(result.is_solved, "{}", result.message);
+        assert_eq!(campaign.save_problem, None);
+        all_dials(&training.kept_board())
+    }
+
+    fn all_dials(board: &Board) -> Vec<f64> {
+        let parts = board.parts().map(|(part, _)| board.dial_settings(part));
+        parts.flatten().copied().collect()
+    }
+
+    fn dial_files(folder: &TempDir) -> Vec<PathBuf> {
+        let entries = fs::read_dir(folder.path().join("progress.dials"));
+        let mut files: Vec<PathBuf> = entries
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn a_name_model_is_unlocked_by_training_and_keeps_its_dials_beside_the_save() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        assert_eq!(
+            campaign
+                .score_against_target(NAMES, &campaign.board(NAMES).0)
+                .unwrap()[1],
+            "Get it below 3.2, the limit. One letter can’t get below 2.3939"
+        );
+        let trained = solve_names(&mut campaign);
+        assert_eq!(trained.len(), 13_979);
+        assert_eq!(campaign.toolbox_titles(), ["Trainer", "Name model"]);
+        assert_eq!(dial_files(&folder).len(), 2);
+        let save = fs::metadata(folder.path().join("progress.toml")).unwrap();
+        assert!(save.len() < 10_000, "{}", save.len());
+
+        drop(campaign);
+        let mut campaign = open_names(&folder);
+        assert_eq!(campaign.notice, None);
+        assert!(campaign.is_solved(NAMES));
+        assert_eq!(all_dials(&campaign.board(NAMES).0), trained);
+        campaign.reset_level(NAMES);
+        assert_eq!(dial_files(&folder), Vec::<PathBuf>::new());
+        assert_eq!(campaign.toolbox_titles(), ["Trainer"]);
+    }
+
+    #[test]
+    fn saving_anything_else_leaves_the_dial_files_alone() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        drop(campaign);
+        let mut campaign = open_names(&folder);
+        let written = |folder: &TempDir| -> Vec<_> {
+            let files = dial_files(folder).into_iter();
+            let times = files.map(|file| fs::metadata(file).unwrap().modified().unwrap());
+            times.collect()
+        };
+        let before = (dial_files(&folder), written(&folder));
+        campaign.keep_loop(0, &WORKING_LOOP);
+        campaign.keep_board(NAMES, &campaign.board(NAMES).0, &[(3.0, 4.0); 5]);
+        assert_eq!((dial_files(&folder), written(&folder)), before);
+        assert_eq!(campaign.board(NAMES).1[0], (3.0, 4.0));
+    }
+
+    #[test]
+    fn dials_saved_in_the_middle_of_training_are_the_best_so_far() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        wire_names(&mut campaign);
+        let mut training = train_names(&campaign, 5000);
+        while training.rounds_done() < 3 {
+            training.advance(0.0);
+        }
+        campaign.keep_training_soon(NAMES, &training, &[]);
+        let best = all_dials(&training.kept_board());
+        drop(training);
+        drop(campaign);
+        let campaign = open_names(&folder);
+        assert_eq!(campaign.notice, None);
+        assert_eq!(all_dials(&campaign.board(NAMES).0), best);
+    }
+
+    #[test]
+    fn damaged_dials_are_kept_aside_and_only_that_machine_starts_over() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        drop(campaign);
+        let damaged = dial_files(&folder).remove(0);
+        let mut bytes = fs::read(&damaged).unwrap();
+        bytes[100] ^= 1;
+        fs::write(&damaged, &bytes).unwrap();
+
+        let mut campaign = open_names(&folder);
+        let aside = damaged.with_extension("damaged-1.dials");
+        let notice = campaign.notice.clone().unwrap();
+        assert!(notice.contains("dials from 3.10"), "{notice}");
+        assert!(notice.contains(aside.to_str().unwrap()), "{notice}");
+        assert_eq!(fs::read(&aside).unwrap(), bytes);
+        assert!(!campaign.is_solved(NAMES) && campaign.is_solved(0));
+        let board = campaign.board(NAMES).0;
+        assert_eq!((board.part_count(), board.wires().count()), (5, 6));
+        assert!(all_dials(&board).contains(&0.0));
+
+        solve_names(&mut campaign);
+        drop(campaign);
+        let campaign = open_names(&folder);
+        assert_eq!(campaign.notice, None);
+        assert!(campaign.is_solved(NAMES));
+        assert!(aside.exists());
+    }
+
+    fn solve_names_and_pick_new_dials(folder: &TempDir) -> Vec<PathBuf> {
+        let mut campaign = open_names(folder);
+        solve_names(&mut campaign);
+        let solution = dial_files(folder);
+        let mut board = campaign.board(NAMES).0;
+        let mut settings = Settings::for_names(2.0, 1).unwrap();
+        settings.start_from_typed_seed("2", &mut board).unwrap();
+        campaign.keep_board(NAMES, &board, &[]);
+        assert_eq!(dial_files(folder).len(), 4);
+        solution
+    }
+
+    #[test]
+    fn losing_one_file_of_dials_removes_none_of_the_others() {
+        let folder = TempDir::new().unwrap();
+        let damaged = solve_names_and_pick_new_dials(&folder).remove(0);
+        let mut sound = dial_files(&folder);
+        sound.retain(|file| *file != damaged);
+        let save = fs::read_to_string(folder.path().join("progress.toml")).unwrap();
+        fs::write(&damaged, "damaged").unwrap();
+
+        let mut campaign = open_names(&folder);
+        let kept_save = folder.path().join("progress.damaged-1.toml");
+        let notice = campaign.notice.clone().unwrap();
+        assert!(notice.contains(kept_save.to_str().unwrap()), "{notice}");
+        assert_eq!(fs::read_to_string(kept_save).unwrap(), save);
+        campaign.keep_loop(0, &WORKING_LOOP);
+        assert!(sound.iter().all(|file| file.exists()), "{sound:?}");
+    }
+
+    #[test]
+    fn dials_that_cannot_be_opened_are_left_alone() {
+        let folder = TempDir::new().unwrap();
+        solve_names_and_pick_new_dials(&folder);
+        let files = dial_files(&folder);
+        let save = fs::read_to_string(folder.path().join("progress.toml")).unwrap();
+        let elsewhere = folder.path().join("elsewhere");
+        fs::rename(&files[0], &elsewhere).unwrap();
+        fs::create_dir(&files[0]).unwrap();
+        let mut campaign = open_names(&folder);
+        let notice = campaign.notice.clone().unwrap();
+        assert!(
+            notice.contains("nothing you do now will be saved"),
+            "{notice}"
+        );
+        campaign.reset_everything();
+        drop(campaign);
+        fs::remove_dir(&files[0]).unwrap();
+        fs::rename(&elsewhere, &files[0]).unwrap();
+
+        let campaign = open_names(&folder);
+        assert_eq!(campaign.notice, None);
+        assert!(campaign.is_solved(NAMES));
+        assert_eq!(dial_files(&folder), files);
+        let unchanged = fs::read_to_string(folder.path().join("progress.toml")).unwrap();
+        assert_eq!(unchanged, save);
+    }
+
+    #[test]
+    fn lost_dials_of_an_unknown_part_are_reported_once() {
+        let folder = TempDir::new().unwrap();
+        let save = folder.path().join("progress.toml");
+        solve_names(&mut open_names(&folder));
+        let text = fs::read_to_string(&save).unwrap();
+        fs::write(&save, text.replace("hidden_layer", "future_layer")).unwrap();
+        fs::remove_dir_all(folder.path().join("progress.dials")).unwrap();
+        assert!(Campaign::open(save.clone(), []).notice.is_some());
+        assert_eq!(Campaign::open(save, []).notice, None);
+    }
+
+    #[test]
+    fn a_failed_save_in_training_is_reported_at_once_when_paused_and_soon_otherwise() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        wire_names(&mut campaign);
+        let mut training = train_names(&campaign, 5000);
+        while training.rounds_done() < 3 {
+            training.advance(0.0);
+        }
+        fs::remove_dir_all(folder.path()).unwrap();
+        fs::write(folder.path(), "in the way").unwrap();
+        campaign.keep_training(NAMES, &training, &[]);
+        assert!(campaign.save_problem.is_some());
+        campaign.save_problem = None;
+        campaign.keep_training_soon(NAMES, &training, &[]);
+        while campaign.save_problem.is_none() {
+            campaign.keep_training_soon(NAMES, &training, &[]);
+        }
+        fs::remove_file(folder.path()).unwrap();
+    }
+
+    #[test]
+    fn missing_dials_are_reported_once() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        drop(campaign);
+        fs::remove_dir_all(folder.path().join("progress.dials")).unwrap();
+        let campaign = open_names(&folder);
+        let notice = campaign.notice.clone().unwrap();
+        assert!(notice.contains("has to be trained again"), "{notice}");
+        assert!(!notice.contains("damaged dials at"), "{notice}");
+        drop(campaign);
+        assert_eq!(open_names(&folder).notice, None);
+    }
+
+    #[test]
+    fn damaged_dials_of_a_level_that_is_gone_are_kept_aside_too() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        drop(campaign);
+        let damaged = dial_files(&folder).remove(0);
+        fs::write(&damaged, "damaged").unwrap();
+        let campaign = Campaign::open(folder.path().join("progress.toml"), []);
+        let notice = campaign.notice.clone().unwrap();
+        assert!(notice.contains("damaged-1.dials"), "{notice}");
+        let aside = damaged.with_extension("damaged-1.dials");
+        assert_eq!(fs::read_to_string(aside).unwrap(), "damaged");
+    }
+
+    #[test]
+    fn dials_removed_while_the_game_is_open_are_written_again() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        let files = dial_files(&folder);
+        fs::remove_dir_all(folder.path().join("progress.dials")).unwrap();
+        campaign.keep_loop(0, &WORKING_LOOP);
+        assert_eq!(dial_files(&folder), files);
+    }
+
+    #[test]
+    fn dials_of_a_save_kept_aside_are_never_removed() {
+        let folder = TempDir::new().unwrap();
+        let save = folder.path().join("progress.toml");
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        drop(campaign);
+        let files = dial_files(&folder);
+        let text = fs::read_to_string(&save).unwrap();
+        fs::write(&save, &text[..text.len() - 5]).unwrap();
+        let mut campaign = open_names(&folder);
+        assert!(campaign.notice.clone().unwrap().contains("damaged-1.toml"));
+        assert!(!campaign.is_solved(NAMES));
+        campaign.keep_loop(0, &WORKING_LOOP);
+        assert_eq!(dial_files(&folder), files);
+    }
+
+    #[test]
+    fn a_second_window_leaves_damaged_dials_where_they_are() {
+        let folder = TempDir::new().unwrap();
+        let mut campaign = open_names(&folder);
+        solve_names(&mut campaign);
+        let damaged = dial_files(&folder).remove(0);
+        fs::write(&damaged, "damaged").unwrap();
+        let mut second = open_names(&folder);
+        assert!(second.notice.clone().unwrap().contains("already open"));
+        second.reset_everything();
+        assert_eq!(fs::read_to_string(&damaged).unwrap(), "damaged");
+        assert_eq!(dial_files(&folder).len(), 2);
     }
 
     fn level_files_in_the_game() -> Vec<(String, String)> {

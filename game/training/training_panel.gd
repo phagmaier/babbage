@@ -6,6 +6,7 @@ signal seed_typed(text: String)
 signal next_seed_requested
 signal advanced
 signal save_due
+signal paused
 signal ended
 
 const SECONDS_BETWEEN_SAVES := 2.0
@@ -41,6 +42,9 @@ func open(level: Level, target: float) -> void:
 	plot.target = target
 	if level.is_matched_with_counts():
 		plot.zoom_to(TrainingPlot.COUNT_TABLE_LABEL, Level.error_of_equal_chances())
+	elif level.learns_names():
+		plot.zoom_to(TrainingPlot.TARGET_LABEL, Level.error_of_equal_chances())
+		plot.add_milestone(TrainingPlot.ONE_LETTER_LABEL, Level.best_error_with_one_letter())
 	starting_dials.visible = level.has_random_start()
 	show_settings()
 
@@ -84,7 +88,7 @@ func toggle_pause() -> void:
 	set_process(is_paused())
 	show_progress(", paused" if is_paused() else "")
 	if is_paused():
-		save_due.emit()
+		paused.emit()
 
 
 func finish() -> Training:
