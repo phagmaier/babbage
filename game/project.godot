@@ -7,6 +7,9 @@ run/main_scene="res://main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Babbage"
 config/features=PackedStringArray("4.7", "GL Compatibility")
+config/icon="res://look/icon.svg"
+boot_splash/bg_color=Color(0.058824, 0.101961, 0.133333, 1)
+boot_splash/show_image=false
 
 [display]
 

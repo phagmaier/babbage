@@ -452,40 +452,6 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 
-[node name="Verdict" type="HBoxContainer" parent="Work/Content/Results/Scores"]
-custom_minimum_size = Vector2(0, 50)
-layout_mode = 2
-theme_override_constants/separation = 24
-
-[node name="Message" type="Label" parent="Work/Content/Results/Scores/Verdict"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-autowrap_mode = 3
-accessibility_live = 1
-
-[node name="RunButton" type="Button" parent="Work/Content/Results/Scores/Verdict"]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_vertical = 4
-theme_type_variation = &"PrimaryButton"
-text = "Run tests"
-
-[node name="StopButton" type="Button" parent="Work/Content/Results/Scores/Verdict"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-size_flags_vertical = 4
-text = "Stop"
-
-[node name="NextButton" type="Button" parent="Work/Content/Results/Scores/Verdict"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-size_flags_vertical = 4
-theme_type_variation = &"PrimaryButton"
-text = "Next level"
-
 [node name="Gaps" type="VBoxContainer" parent="Work/Content/Results/Scores"]
 unique_name_in_owner = true
 visible = false
@@ -518,6 +484,40 @@ visible = false
 custom_minimum_size = Vector2(232, 200)
 layout_mode = 2
 script = ExtResource("12")
+
+[node name="Verdict" type="HBoxContainer" parent="Work/Content"]
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+theme_override_constants/separation = 24
+
+[node name="Message" type="Label" parent="Work/Content/Verdict"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
+accessibility_live = 1
+
+[node name="RunButton" type="Button" parent="Work/Content/Verdict"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"PrimaryButton"
+text = "Run tests"
+
+[node name="StopButton" type="Button" parent="Work/Content/Verdict"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+text = "Stop"
+
+[node name="NextButton" type="Button" parent="Work/Content/Verdict"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+size_flags_vertical = 4
+theme_type_variation = &"PrimaryButton"
+text = "Next level"
 
 [node name="Inside" type="VBoxContainer" parent="."]
 unique_name_in_owner = true

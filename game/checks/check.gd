@@ -439,6 +439,7 @@ func check_bundles() -> void:
 	player.click(player.center(level.run_button))
 	expect("bundled wiring solves both parts", main.campaign.is_solved(0), true)
 
+	expect("a list's length covers no dot", covered_dots(), [])
 	await picture("bundles-solved")
 	player.click(player.center(level.next_button))
 	await enter_level()
@@ -492,7 +493,7 @@ func check_skip_challenge() -> void:
 	await process_frame
 	expect("skipped levels are marked and playable", main.map.cards.map(
 		func(shown: LevelCard) -> String: return shown.text.get_slice("\n", 1)
-	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Ready to play"])
+	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Play next"])
 	await choose_level(0)
 	await scroll_page_to(level.next_button)
 	player.click(player.center(level.next_button))
@@ -580,6 +581,9 @@ func check_ending() -> void:
 	await process_frame
 	expect("the ending can be left for the map", main.map.is_visible_in_tree(), true)
 	expect("the ending is gone", main.ending, null)
+	expect("Babbage has the solved dials on the map", [main.map.portrait.figure.settings,
+		main.map.portrait.figure.wakefulness, main.map.portrait.figure.has_voice],
+		[PackedFloat64Array([1.7, -0.3, -0.6, 6.2]), 1.0, false])
 
 	await restart()
 	await choose_level(0)
@@ -756,7 +760,7 @@ func check_slopes_challenge() -> void:
 	await process_frame
 	expect("2.1 and 2.2 stay playable", main.map.cards.map(
 		func(shown: LevelCard) -> String: return shown.text.get_slice("\n", 1)
-	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Ready to play"])
+	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Play next"])
 
 
 func check_backward_parts() -> void:
@@ -1158,7 +1162,7 @@ func check_loop_by_mouse() -> void:
 		[3, false])
 
 	await restart()
-	expect("the Trainer is on the map", main.map.toolbox.text, "Your toolbox: Trainer")
+	expect("the Trainer is on the map", parts_on_map(), ["Trainer"])
 	await choose_level(0)
 	expect("the order survives a restart", level.loop.order(), PackedStringArray(["guess", "blame", "turn"]))
 	expect("a solved loop opens the next level", level.next_button.visible, true)
@@ -1268,6 +1272,8 @@ func check_training() -> void:
 		+ " from 1.7. You used the fewest parts possible: 1.")
 	expect("beating the player solves the level", main.campaign.is_solved(TRAINING), true)
 	expect("the plot covers the whole run", [panel.plot.errors[-1].x, panel.plot.rounds], [2000.0, 2000])
+	expect("the error stays below its legend",
+		heights_of(panel.plot.errors).min() >= panel.plot.room().position.y, true)
 	await picture("training-solved")
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("training fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
@@ -1961,7 +1967,7 @@ func check_progress() -> void:
 	await restart()
 	expect("a sound save needs no notice", main.map.notice.visible, false)
 	expect("a solved level stays solved", main.map.cards[0].text.contains("Solved"), true)
-	expect("the toolbox is on the map", main.map.toolbox.text, "Your toolbox: Multiply ×")
+	expect("the toolbox is on the map", parts_on_map(), ["Multiply ×"])
 	await picture("map")
 	await choose_level(1)
 	expect("wiring survives a restart", output_view(0).value_labels[0].text, "15")
@@ -1971,6 +1977,27 @@ func check_progress() -> void:
 	expect("the board grows wider than a small window", board.field.size.x > board.scroll.size.x, true)
 	expect("the output stays beside the part", output_view(0).get_rect().intersects(restored.get_rect()), false)
 	await scroll_to(restored)
+
+
+func check_level_list() -> void:
+	await start_game("res://levels", new_save_path())
+	var map := main.map
+	expect("a new game says what to play first", map.cards[0].text, "1.1 One dial\nPlay next")
+	expect("only one level is next", cards_to_play_next(), [0])
+	expect("Babbage sleeps until a chapter is finished", [map.portrait.figure.wakefulness,
+		map.portrait.figure.knobs.size(), map.portrait.figure.accessibility_name], [0.0, 0, BabbageFigure.ASLEEP])
+	expect("an empty toolbox is not shown", map.toolbox.visible, false)
+	for extent: Vector2 in [Vector2(Main.SMALLEST_WINDOW), ROOMY_WINDOW, DESKTOP_WINDOW]:
+		await resize_window(extent)
+		expect("the level list fits a window of %s" % extent, main.size, extent)
+		for grid: CardGrid in map.chapters.get_children().filter(
+			func(shown: Control) -> bool: return shown is CardGrid
+		):
+			var columns := grid.column_count()
+			var last_in_row: Control = grid.get_child(columns - 1)
+			expect("a full row fills a window of %s" % extent,
+				grid.size.x - last_in_row.get_rect().end.x < columns, true)
+	await picture("level-list-new")
 
 
 func check_resets() -> void:
@@ -2358,7 +2385,7 @@ func check_probability_challenge() -> void:
 	await process_frame
 	expect("the levels it skips stay playable", main.map.cards.slice(0, 5).map(
 		func(shown: LevelCard) -> String: return shown.text.get_slice("\n", 1)
-	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Optional: skips 3.4 and 3.5", "Ready to play"])
+	), ["Passed", "Skipped, ready to play", "Skipped, ready to play", "Optional: skips 3.4 and 3.5", "Play next"])
 	await choose_level(2)
 	expect("a skipped code level warns about code", level.reset.warning_label.text,
 		LevelView.SKIPPED_CODE_RESET_WARNING)
@@ -2696,6 +2723,7 @@ func check_learning_to_count() -> void:
 	await picture("counting-solved")
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("the level fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("the result reads across the page", level.message.get_line_count() < 6, true)
 	expect("no place is cut off", places_cut_off(), [])
 	expect("no gap is cut off", texts_cut_off(level.gaps.letters), [])
 	expect("the level text keeps its room", level.brief.size.y > 200, true)
@@ -3517,7 +3545,7 @@ func check_code_restart() -> void:
 	level.leave()
 	await process_frame
 	await restart()
-	expect("the Picker is on the map", main.map.toolbox.text, "Your toolbox: Picker")
+	expect("the Picker is on the map", parts_on_map(), ["Picker"])
 	await choose_level(0)
 	expect("unfinished code survives a restart", level.code.editor.text, "def pick(")
 	write_code(["def pick(a, b):"])
@@ -3761,7 +3789,7 @@ func check_babbage_speaking() -> void:
 	await picture("ending-3-smallest")
 	player.click(player.center(ending.map_button))
 	await process_frame
-	expect("Babbage’s voice is in the toolbox", main.map.toolbox.text.ends_with("Babbage’s voice"), true)
+	expect("Babbage’s voice is in the toolbox", parts_on_map()[-1], "Babbage’s voice")
 	await resize_window(ROOMY_WINDOW)
 	await choose_level(SPEAKING)
 	player.click(player.center(level.next_button))
@@ -4116,6 +4144,28 @@ func write_levels(texts: Dictionary[String, String]) -> String:
 		file.store_string(texts[file_name])
 		file.close()
 	return folder
+
+
+func parts_on_map() -> Array:
+	return main.map.part_names.get_children().map(func(shown: Label) -> String: return shown.text)
+
+
+func cards_to_play_next() -> Array:
+	return range(main.map.cards.size()).filter(
+		func(index: int) -> bool: return main.map.cards[index].theme_type_variation == GameTheme.NEXT_CARD
+	)
+
+
+func covered_dots() -> Array:
+	var counted := board.wire_layer.wires.filter(
+		func(wire: WireLayer.Wire) -> bool: return wire.list_length > 0
+	)
+	return counted.filter(func(wire: WireLayer.Wire) -> bool:
+		var frame := WireCounts.frame_on(wire.path, Vector2.ONE * WireCounts.HEIGHT)
+		return range(2).any(func(end: int) -> bool:
+			return frame.grow(Port.MARK_RADIUS).has_point(wire.path.get_point_position(end))
+		)
+	)
 
 
 func new_save_path() -> String:

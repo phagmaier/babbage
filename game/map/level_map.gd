@@ -8,7 +8,6 @@ const CHAPTERS: Dictionary[int, String] = {
 	2: "Chapter 2: Learning",
 	3: "Chapter 3: Guessing the next letter",
 }
-const CARD_GAP := 16
 
 var campaign: Campaign
 var sounds: Sounds
@@ -17,7 +16,9 @@ var cards: Array[LevelCard] = []
 @onready var volume: VolumeControl = %Volume
 @onready var notice: Label = %Notice
 @onready var chapters: VBoxContainer = %Chapters
-@onready var toolbox: Label = %Toolbox
+@onready var portrait: BabbagePortrait = %Portrait
+@onready var toolbox: VBoxContainer = %Toolbox
+@onready var part_names: HFlowContainer = %PartNames
 @onready var reset: ConfirmButton = %ResetEverything
 
 
@@ -36,34 +37,54 @@ func open(for_campaign: Campaign, for_sounds: Sounds) -> void:
 
 func refresh() -> void:
 	show_notice()
+	portrait.show_progress(campaign)
 	cards.clear()
-	for shown in chapters.get_children():
-		chapters.remove_child(shown)
-		shown.queue_free()
-	var row: HFlowContainer = null
+	empty(chapters)
+	var grid: CardGrid = null
+	var next := next_level()
 	for index in campaign.level_count():
 		var chapter := campaign.chapter(index)
 		if index == 0 or chapter != campaign.chapter(index - 1):
-			row = add_chapter(chapter)
-		var card := LevelCard.create(campaign, index)
+			grid = add_chapter(chapter)
+		var card := LevelCard.create(campaign, index, index == next)
 		card.pressed.connect(func() -> void: level_chosen.emit(index))
-		row.add_child(card)
+		grid.add_child(card)
 		cards.append(card)
-	var titles := campaign.toolbox_titles()
-	toolbox.visible = not titles.is_empty()
-	toolbox.text = "Your toolbox: %s" % ", ".join(titles)
+	show_toolbox()
 
 
-func add_chapter(chapter: int) -> HFlowContainer:
+func next_level() -> int:
+	for index in campaign.level_count():
+		var is_optional := campaign.is_skipped(index) or campaign.skipped_labels(index)
+		if campaign.is_open(index) and not campaign.is_solved(index) and not is_optional:
+			return Campaign.NO_LEVEL if campaign.problem(index) else index
+	return Campaign.NO_LEVEL
+
+
+func show_toolbox() -> void:
+	empty(part_names)
+	for title in campaign.toolbox_titles():
+		var part_name := Label.new()
+		part_name.text = title
+		part_name.theme_type_variation = GameTheme.PART_NAME
+		part_names.add_child(part_name)
+	toolbox.visible = part_names.get_child_count() > 0
+
+
+func empty(container: Container) -> void:
+	for shown in container.get_children():
+		container.remove_child(shown)
+		shown.queue_free()
+
+
+func add_chapter(chapter: int) -> CardGrid:
 	var heading := Label.new()
 	heading.text = CHAPTERS.get(chapter, "Chapter %d" % chapter)
 	heading.theme_type_variation = GameTheme.HEADING
 	chapters.add_child(heading)
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override(&"h_separation", CARD_GAP)
-	row.add_theme_constant_override(&"v_separation", CARD_GAP)
-	chapters.add_child(row)
-	return row
+	var grid := CardGrid.new()
+	chapters.add_child(grid)
+	return grid
 
 
 func focus_level(index: int, hide_focus: bool) -> void:

@@ -16,7 +16,7 @@ const FEW_NAMES_LABEL := "500 names"
 const HELD_OUT_LABEL := "held-out"
 const BOTH_CURVES := "Error after each round, on the 500 names and on the held-out names"
 const LEGEND_ROW := 18.0
-const LEGEND_ROWS := 2
+const MOST_LEGEND_ROWS := 2
 const KEY_WIDTH := 20.0
 const KEY_GAP := 14.0
 const SQUARE := 6.0
@@ -40,6 +40,7 @@ var milestone := 0.0
 var milestone_label := ""
 var has_held_out_names := false
 var lowest_possible_error := 0.0
+var legend_rows := 1
 var held_out_errors := PackedVector2Array()
 var held_out_marker := Vector2.ZERO
 var highest_held_out_error := 0.0
@@ -51,7 +52,7 @@ func _init() -> void:
 
 
 func room() -> Rect2:
-	var above := Vector2(0, LEGEND_ROW * LEGEND_ROWS if has_held_out_names else 0.0)
+	var above := Vector2(0, LEGEND_ROW * legend_rows)
 	return Rect2(MARGIN + above, size - MARGIN * 2 - above - Vector2(0, LABEL_ROOM))
 
 
@@ -63,13 +64,19 @@ func zoom_to(label: String, error_at_start: float) -> void:
 func add_milestone(label: String, error: float) -> void:
 	milestone_label = label
 	milestone = error
+	lengthen_legend()
 
 
 func hold_out_names(lowest_error_in_training: float) -> void:
 	has_held_out_names = true
 	lowest_possible_error = lowest_error_in_training
-	custom_minimum_size.y += LEGEND_ROW * LEGEND_ROWS
+	lengthen_legend()
 	accessibility_name = BOTH_CURVES
+
+
+func lengthen_legend() -> void:
+	legend_rows = MOST_LEGEND_ROWS
+	custom_minimum_size.y += LEGEND_ROW * MOST_LEGEND_ROWS
 
 
 func show_held_out_errors(points: PackedVector2Array) -> void:
@@ -107,8 +114,7 @@ func place_of(point: Vector2) -> Vector2:
 		inner.position.x + point.x / maxi(rounds, 1) * inner.size.x,
 		inner.end.y - inverse_lerp(lowest_error(), highest_error(), point.y) * inner.size.y
 	)
-	if has_held_out_names:
-		place.y = maxf(place.y, inner.position.y)
+	place.y = maxf(place.y, inner.position.y)
 	return place.clampf(-FARTHEST, FARTHEST)
 
 
@@ -116,12 +122,10 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Palette.BOARD)
 	var inner := room()
 	draw_line(Vector2(inner.position.x, inner.end.y), inner.end, Palette.LINE, 1)
-	if has_held_out_names:
-		draw_error_line(target, Palette.PASS)
-		draw_legend()
-	else:
-		draw_target()
-	draw_milestone()
+	draw_error_line(target, Palette.PASS)
+	if milestone_label:
+		draw_error_line(milestone, Palette.FORWARD)
+	draw_legend()
 	draw_below_line("0", inner.position.x)
 	var last_label := "round %d" % rounds
 	draw_below_line(last_label, inner.end.x - width_of(last_label))
@@ -158,16 +162,31 @@ func draw_square(middle: Vector2, width: float, color: Color) -> void:
 
 
 func draw_legend() -> void:
-	var trained := Vector2(MARGIN.x, MARGIN.y + LEGEND_ROW / 2)
+	var first_row := Vector2(MARGIN.x, MARGIN.y + LEGEND_ROW / 2)
+	var second_row := first_row + Vector2(0, LEGEND_ROW)
+	var is_exact := is_zoomed() or has_held_out_names
+	var target_text := label_with_error(target_label, target) if is_exact else target_label
+	if has_held_out_names:
+		draw_curve_keys(first_row)
+		draw_line_key(second_row, target_text, Palette.PASS)
+	else:
+		draw_line_key(first_row, target_text, Palette.PASS)
+	if milestone_label:
+		draw_line_key(second_row, label_with_error(milestone_label, milestone), Palette.FORWARD)
+
+
+func draw_curve_keys(trained: Vector2) -> void:
 	draw_line(trained, trained + Vector2(KEY_WIDTH, 0), Palette.TEXT, ERROR_WIDTH)
 	write_beside_key(FEW_NAMES_LABEL, trained)
 	var held_out := trained + Vector2(KEY_WIDTH + LABEL_GAP + width_of(FEW_NAMES_LABEL) + KEY_GAP, 0)
 	draw_line(held_out, held_out + Vector2(KEY_WIDTH, 0), Palette.HELD_OUT, LINE_WIDTH)
 	draw_square(held_out + Vector2(KEY_WIDTH / 2, 0), SQUARE, Palette.HELD_OUT)
 	write_beside_key(HELD_OUT_LABEL, held_out)
-	var to_beat := trained + Vector2(0, LEGEND_ROW)
-	draw_dashed_line(to_beat, to_beat + Vector2(KEY_WIDTH, 0), Palette.PASS, LINE_WIDTH, DASH)
-	write_beside_key(label_with_error(target_label, target), to_beat)
+
+
+func draw_line_key(key: Vector2, text: String, color: Color) -> void:
+	draw_dashed_line(key, key + Vector2(KEY_WIDTH, 0), color, LINE_WIDTH, DASH)
+	write_beside_key(text, key)
 
 
 func write_beside_key(text: String, key: Vector2) -> void:
@@ -176,34 +195,16 @@ func write_beside_key(text: String, key: Vector2) -> void:
 	write(text, key + Vector2(KEY_WIDTH + LABEL_GAP, baseline), Palette.TEXT)
 
 
-func draw_target() -> void:
-	var inner := room()
-	var height := draw_error_line(target, Palette.PASS)
-	var baseline := height + LABEL_GAP + get_theme_default_font().get_ascent(FONT_SIZE)
-	if baseline < inner.end.y:
-		var label := label_with_error(target_label, target) if is_zoomed() else target_label
-		write(label, Vector2(inner.position.x, baseline), Palette.PASS)
-
-
-func draw_milestone() -> void:
-	if not milestone_label:
-		return
-	var label := label_with_error(milestone_label, milestone)
-	var height := draw_error_line(milestone, Palette.FORWARD)
-	write(label, Vector2(room().end.x - width_of(label), height - LABEL_GAP), Palette.FORWARD)
-
-
 func label_with_error(label: String, error: float) -> String:
 	return "%s %.2f" % [label, error]
 
 
-func draw_error_line(error: float, color: Color) -> float:
+func draw_error_line(error: float, color: Color) -> void:
 	var inner := room()
 	var height := place_of(Vector2(0, error)).y
 	draw_dashed_line(
 		Vector2(inner.position.x, height), Vector2(inner.end.x, height), color, LINE_WIDTH, DASH
 	)
-	return height
 
 
 func draw_below_line(text: String, left: float) -> void:

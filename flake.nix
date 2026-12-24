@@ -194,6 +194,38 @@
           fi
           ${playGroups "--display-driver x11 --rendering-driver opengl3 --audio-driver Dummy"}
         '';
+        tour =
+          projectCommand "babbage-tour" "Save pictures of every screen and find text that doesn't fit"
+            ''
+              if [[ -z "''${BABBAGE_PICTURES:-}" ]]; then
+                BABBAGE_PICTURES="$PWD/target/tour"
+                export BABBAGE_PICTURES
+                rm -rf "$BABBAGE_PICTURES"
+                mkdir -p "$BABBAGE_PICTURES"
+                cargo run --release --locked -p babbage-core --bin finish_game -- "$BABBAGE_PICTURES/finished" &
+                finishing="$!"
+                ${prepareGame}
+                wait "$finishing"
+                exec env -u WAYLAND_DISPLAY LP_NUM_THREADS=1 xvfb-run -a -s "-screen 0 1920x1080x24" "$0"
+              fi
+              failed=0
+              visitors=()
+              for window in 1040x600 1280x720 1920x1080; do
+                for half in 0 1; do
+                  save="$BABBAGE_PICTURES/save-$window-$half"
+                  cp -r "$BABBAGE_PICTURES/finished/Babbage" "$save"
+                  BABBAGE_SAVE="$save/progress.toml" timeout 120 godot4 --display-driver x11 \
+                    --rendering-driver opengl3 --audio-driver Dummy --path game \
+                    --script res://checks/tour.gd -- "$window" "$half" &
+                  visitors+=("$!")
+                done
+              done
+              for running in "''${visitors[@]}"; do
+                wait "$running" || failed=1
+              done
+              rm -r "$BABBAGE_PICTURES"/save-*
+              exit "$failed"
+            '';
         download = downloadCommand "babbage-download" "Make the Linux download" linuxDownload;
         download-windows =
           downloadCommand "babbage-download-windows" "Make the Windows download"

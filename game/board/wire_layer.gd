@@ -14,9 +14,6 @@ const SHORTEST_REACH := 50.0
 const SMOOTHNESS := 2.0
 const BUNDLE_WIDTH := 12.0
 const BUNDLE_RIM := 2.0
-const BADGE_HEIGHT := 20.0
-const BADGE_PADDING := 6.0
-const BADGE_FONT_SIZE := 14
 
 
 class Wire:
@@ -26,12 +23,19 @@ class Wire:
 	var is_live: bool
 	var list_length: int
 
+	func color(under_mouse: Port) -> Color:
+		if target and target == under_mouse:
+			return Palette.FAIL
+		return Palette.signal_color(is_blame) if is_live else Palette.MUTED
+
 
 var wires: Array[Wire] = []
 var draft: Wire
 var hovered_target: Port
 var travelled := 0.0
 var keeps_still := DisplayServer.accessibility_should_reduce_animation() == 1
+
+@onready var counts: WireCounts = %Counts
 
 
 static func create_wire(
@@ -54,6 +58,14 @@ func show_wires(new_wires: Array[Wire], new_draft: Wire) -> void:
 	wires = new_wires
 	draft = new_draft
 	queue_redraw()
+	show_counts()
+
+
+func show_counts() -> void:
+	var counted := wires.duplicate()
+	if draft:
+		counted.append(draft)
+	counts.show_counts(counted, hovered_target)
 
 
 func wire_near(point: Vector2) -> Wire:
@@ -97,6 +109,7 @@ func hover(wire: Wire) -> void:
 		Control.CURSOR_POINTING_HAND if hovered_target else Control.CURSOR_ARROW
 	)
 	queue_redraw()
+	show_counts()
 
 
 func _draw() -> void:
@@ -107,46 +120,18 @@ func _draw() -> void:
 
 
 func draw_wire(wire: Wire) -> void:
-	var color := Palette.signal_color(wire.is_blame) if wire.is_live else Palette.MUTED
-	if wire.target == hovered_target:
-		color = Palette.FAIL
+	var color := wire.color(hovered_target)
 	if wire.list_length:
 		draw_bundle(wire.path.get_baked_points(), color)
 	else:
 		draw_polyline(wire.path.get_baked_points(), color, LINE_WIDTH, true)
 	if wire.is_live:
 		draw_marks(wire, color)
-	if wire.list_length:
-		draw_badge(wire, color)
 
 
 func draw_bundle(points: PackedVector2Array, color: Color) -> void:
 	draw_polyline(points, color, BUNDLE_WIDTH, true)
 	draw_polyline(points, Palette.BOARD, BUNDLE_WIDTH - BUNDLE_RIM * 2, true)
-
-
-func draw_badge(wire: Wire, color: Color) -> void:
-	var font := get_theme_default_font()
-	var text := str(wire.list_length)
-	var text_width := font.get_string_size(
-		text, HORIZONTAL_ALIGNMENT_LEFT, -1, BADGE_FONT_SIZE
-	).x
-	var extent := Vector2(maxf(BADGE_HEIGHT, text_width + BADGE_PADDING * 2), BADGE_HEIGHT)
-	var middle := wire.path.sample_baked(wire.path.get_baked_length() / 2)
-	var badge := Rect2(middle - extent / 2, extent)
-	draw_rect(badge, color)
-	draw_rect(badge.grow(-BUNDLE_RIM), Palette.INK)
-	var ascent := font.get_ascent(BADGE_FONT_SIZE)
-	var baseline := (extent.y + ascent - font.get_descent(BADGE_FONT_SIZE)) / 2
-	draw_string(
-		font,
-		badge.position + Vector2((extent.x - text_width) / 2, baseline),
-		text,
-		HORIZONTAL_ALIGNMENT_LEFT,
-		-1,
-		BADGE_FONT_SIZE,
-		Palette.TEXT
-	)
 
 
 func draw_marks(wire: Wire, color: Color) -> void:
@@ -164,7 +149,7 @@ func draw_mark(at: Vector2, is_blame: bool, color: Color) -> void:
 
 
 func draw_draft() -> void:
-	var color := Palette.signal_color(draft.is_blame) if draft.is_live else Palette.MUTED
+	var color := draft.color(hovered_target)
 	var width := BUNDLE_WIDTH if draft.list_length else LINE_WIDTH
 	var length := draft.path.get_baked_length()
 	var offset := 0.0
@@ -174,5 +159,3 @@ func draw_draft() -> void:
 			draft.path.sample_baked(offset), draft.path.sample_baked(dash_end), color, width, true
 		)
 		offset += DRAFT_DASH * 2
-	if draft.list_length:
-		draw_badge(draft, color)

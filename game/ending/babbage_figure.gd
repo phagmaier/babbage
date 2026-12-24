@@ -12,6 +12,7 @@ const SPEAKER := Rect2(105, 128, 110, 44)
 const SLAT_COUNT := 4
 const LOUDEST := 6.0
 const SILENT := "Babbage, a machine with two lamps, a silent speaker, and your dials"
+const ASLEEP := "Babbage, a machine with two dark lamps, a silent speaker, and no dials yet"
 const SPEAKING := "Babbage, a machine with two lamps, a speaker, and your dials"
 const DIALS := Rect2(24, 196, 272, 96)
 const DIAL_GAP := 16
@@ -25,6 +26,8 @@ var settings := PackedFloat64Array()
 var knobs: Array[DialKnob] = []
 var wakefulness := 0.0
 var loudness := 0.0
+var is_speaker_lit := false
+var outline := 3
 var has_voice := false:
 	set(has_it):
 		has_voice = has_it
@@ -51,7 +54,25 @@ func make_dials_fit(gap: int, shrink: float) -> void:
 	dial_rows.add_theme_constant_override(&"v_separation", gap)
 
 
+func sleep() -> void:
+	accessibility_name = ASLEEP
+
+
+func stand_awake(solved_dials: PackedFloat64Array, can_speak: bool) -> void:
+	has_voice = can_speak
+	is_speaker_lit = can_speak
+	take_dials(solved_dials)
+	show_wakefulness(1.0)
+
+
 func wake(solved_dials: PackedFloat64Array) -> void:
+	take_dials(solved_dials)
+	var waking := create_tween()
+	waking.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	waking.tween_method(show_wakefulness, 0.0, 1.0, WAKING_SECONDS)
+
+
+func take_dials(solved_dials: PackedFloat64Array) -> void:
 	settings = solved_dials.slice(0, MOST_DIALS)
 	if settings.size() > MOST_LARGE_DIALS:
 		make_dials_fit(SMALL_DIAL_GAP, SMALL_DIAL_SCALE)
@@ -59,9 +80,6 @@ func wake(solved_dials: PackedFloat64Array) -> void:
 		var knob := DialKnob.new()
 		dial_rows.add_child(knob)
 		knobs.append(knob)
-	var waking := create_tween()
-	waking.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
-	waking.tween_method(show_wakefulness, 0.0, 1.0, WAKING_SECONDS)
 
 
 func show_wakefulness(amount: float) -> void:
@@ -83,7 +101,7 @@ func fall_silent() -> void:
 
 func _draw() -> void:
 	draw_feet()
-	draw_style_box(GameTheme.box(Palette.PANEL, Palette.PART_EDGE, 3), CABINET)
+	draw_style_box(GameTheme.box(Palette.PANEL, Palette.PART_EDGE, outline), CABINET)
 	draw_lamps()
 	draw_speaker()
 
@@ -101,7 +119,7 @@ func draw_lamps() -> void:
 	for side: float in [-1, 1]:
 		var center := Vector2(EXTENT.x / 2 + side * LAMP_SPREAD, LAMP_HEIGHT)
 		draw_circle(center, LAMP_RADIUS, Palette.INK.lerp(Palette.TEXT, wakefulness), true, -1, true)
-		draw_circle(center, LAMP_RADIUS, Palette.PART_EDGE, false, 3, true)
+		draw_circle(center, LAMP_RADIUS, Palette.PART_EDGE, false, outline, true)
 
 
 func draw_speaker() -> void:
@@ -112,6 +130,6 @@ func draw_speaker() -> void:
 		draw_line(
 			Vector2(SPEAKER.position.x + 12 + reach, height),
 			Vector2(SPEAKER.end.x - 12 + reach, height),
-			Palette.FORWARD if loudness > 0 else Palette.LINE,
-			3
+			Palette.FORWARD if loudness > 0 or is_speaker_lit else Palette.LINE,
+			outline
 		)

@@ -590,7 +590,10 @@ impl Bench {
             .iter()
             .filter_map(|source| self.columns.get(&source.node));
         let first = columns_before.map(|before| before.after).max().unwrap_or(1);
-        let is_wide = kind.dial_count() > 1 || !kind.output_names().is_empty();
+        let is_wide = kind.dial_count() > 1
+            || kind == PartKind::Match
+            || !kind.input_names().is_empty()
+            || !kind.output_names().is_empty();
         let after = first + if is_wide { 2 } else { 1 };
         let above = |other: &&Columns| other.first < after && first < other.after;
         let row = self.columns.values().filter(above).count();

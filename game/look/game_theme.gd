@@ -19,6 +19,8 @@ const BOARD_SCROLL := &"BoardScroll"
 const CASE_CARD := &"CaseCard"
 const PASSED_CASE := &"PassedCase"
 const MISSED_CASE := &"MissedCase"
+const NEXT_CARD := &"NextCard"
+const PART_NAME := &"PartName"
 
 
 static func build() -> Theme:
@@ -43,7 +45,10 @@ static func build() -> Theme:
 	add_board_scroll(theme)
 	add_dial_field(theme)
 	add_buttons(theme)
-	add_primary_button(theme)
+	add_primary_button(theme, PRIMARY_BUTTON)
+	add_primary_button(theme, NEXT_CARD)
+	theme.set_font_size(&"font_size", NEXT_CARD, 14)
+	add_part_name(theme)
 	add_small_button(theme)
 	add_case_card(theme, CASE_CARD, Palette.TEXT, Palette.LINE)
 	add_case_card(theme, PASSED_CASE, Palette.PASS, Palette.PASS)
@@ -107,13 +112,23 @@ static func add_buttons(theme: Theme) -> void:
 	theme.set_stylebox(&"focus", &"Button", focus_box())
 
 
-static func add_primary_button(theme: Theme) -> void:
-	theme.set_type_variation(PRIMARY_BUTTON, &"Button")
-	set_button_text(theme, PRIMARY_BUTTON, Palette.INK)
-	theme.set_font(&"font", PRIMARY_BUTTON, bold_font())
-	theme.set_stylebox(&"normal", PRIMARY_BUTTON, button_box(Palette.TEXT, Palette.TEXT, 1))
-	theme.set_stylebox(&"hover", PRIMARY_BUTTON, button_box(Color.WHITE, Color.WHITE, 1))
-	theme.set_stylebox(&"pressed", PRIMARY_BUTTON, button_box(Palette.MUTED, Palette.MUTED, 1))
+static func add_primary_button(theme: Theme, variation: StringName) -> void:
+	theme.set_type_variation(variation, &"Button")
+	set_button_text(theme, variation, Palette.INK)
+	theme.set_font(&"font", variation, bold_font())
+	theme.set_stylebox(&"normal", variation, button_box(Palette.TEXT, Palette.TEXT, 1))
+	theme.set_stylebox(&"hover", variation, button_box(Color.WHITE, Color.WHITE, 1))
+	theme.set_stylebox(&"pressed", variation, button_box(Palette.MUTED, Palette.MUTED, 1))
+
+
+static func add_part_name(theme: Theme) -> void:
+	add_label(theme, PART_NAME, 14, Palette.TEXT)
+	var plate := box(Palette.PANEL, Palette.PANEL, 0)
+	plate.content_margin_left = 10
+	plate.content_margin_right = 10
+	plate.content_margin_top = 4
+	plate.content_margin_bottom = 4
+	theme.set_stylebox(&"normal", PART_NAME, plate)
 
 
 static func add_small_button(theme: Theme) -> void:

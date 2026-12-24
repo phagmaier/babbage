@@ -1,18 +1,22 @@
 class_name LevelCard
 extends Button
 
-const EXTENT := Vector2(232, 78)
+const EXTENT := Vector2(224, 78)
+const PLAY_NEXT := "Play next"
 
 
-static func create(campaign: Campaign, index: int) -> LevelCard:
+static func create(campaign: Campaign, index: int, is_next: bool) -> LevelCard:
 	var card := LevelCard.new()
 	var is_open := campaign.is_open(index)
-	card.text = "%s\n%s" % [campaign.heading(index), state(campaign, index)]
+	card.text = "%s\n%s" % [campaign.heading(index), PLAY_NEXT if is_next else state(campaign, index)]
 	card.disabled = not is_open
 	card.focus_mode = Control.FOCUS_ALL if is_open else Control.FOCUS_NONE
-	card.theme_type_variation = (
-		GameTheme.PASSED_CASE if campaign.is_solved(index) else GameTheme.CASE_CARD
-	)
+	if is_next:
+		card.theme_type_variation = GameTheme.NEXT_CARD
+	else:
+		card.theme_type_variation = (
+			GameTheme.PASSED_CASE if campaign.is_solved(index) else GameTheme.CASE_CARD
+		)
 	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	card.custom_minimum_size = EXTENT

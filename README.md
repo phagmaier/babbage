@@ -79,6 +79,7 @@ Run these from the repository root:
 | `nix run .#play` | Builds and opens the game |
 | `nix run .#check` | Checks formatting, lints, and Rust tests, then plays the game without a window |
 | `nix run .#shots` | Plays the same scenarios and saves pictures to `target/shots` |
+| `nix run .#tour` | Saves pictures of every screen in three window sizes to `target/tour` and finds text that doesn't fit |
 | `nix run .#download` | Makes a Linux download that runs without Nix, in `target/downloads` |
 | `nix run .#check-download` | Plays that download in an Ubuntu container, which needs Docker |
 | `nix run .#download-windows` | Makes a Windows download, on Linux, in `target/downloads` |
