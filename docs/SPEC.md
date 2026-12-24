@@ -100,6 +100,7 @@ The player knows high school algebra and very basic programming, such as loops a
 - **Core library:** a standalone Rust library with no Godot dependency. It owns wiring rules, evaluation, tests, training, and level loading, so all of these can be checked without opening the game.
 - **Connection:** a thin separate crate using godot-rust. That library has no 1.0 release and warns of breaking changes, so its version is pinned and little code depends on it.
 - **Versions:** Godot 4.7.2 and Rust 1.99.1 come from the nixpkgs revision in `flake.lock`, and godot-rust is fixed at 0.5.6 in `crates/bridge/Cargo.toml`. The first two change together with `nix flake update`; keep the `api-4-*` feature no newer than Godot.
+- **No macOS in the first version:** macOS blocks downloaded apps that aren't signed and approved through a paid Apple developer account, and the game has never been tried on a Mac. The acceptance below asks for Linux and Windows only. Look at it again if players ask for it.
 - **Renderer:** Godot's Compatibility renderer, because the game is 2D and must run without a dedicated graphics card.
 - **Forward and blame marks:** forward values use circles and blame uses diamonds, on both dots and wires. Filled dots are outputs and hollow dots are inputs. Gray means no value has arrived.
 - **Checking the board:** `game/checks/check.gd` plays the board with simulated mouse and key events, because the wiring tests in `core` can't show that the controls work. Any error Godot reports while it plays fails the check.
@@ -229,7 +230,6 @@ None of these block chapter 1.
 - Whether newcomers find the difficulty right. The user found 2.4 straightforward, but had already seen its puzzle in the prototype. Needs playtests.
 - Whether the game itself is also called Babbage.
 - Whether it will be sold. Assumed to be a free hobby project.
-- Whether macOS builds work reliably through godot-rust.
 - How long the chapter 7 model takes to train on an ordinary processor, and how good its stories are. Settle this before designing chapters 4 to 8.
 
 ## Measurements
