@@ -223,6 +223,13 @@ pub fn count_table(examples: &[ContextCounts]) -> Vec<[f64; SYMBOLS]> {
     examples.iter().map(chances_counted_in).collect()
 }
 
+pub fn count_table_error(examples: &[ContextCounts]) -> f64 {
+    let surprises = examples
+        .iter()
+        .map(|example| total_surprise(&example.next, &chances_counted_in(example)));
+    surprises.sum::<f64>() / letter_count(examples)
+}
+
 pub fn chances_counted_in(example: &ContextCounts) -> [f64; SYMBOLS] {
     let seen: f64 = example.next.iter().sum();
     example.next.map(|count| count / seen)

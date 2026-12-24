@@ -32,6 +32,10 @@ pub fn told_apart(first: f64, second: f64) -> [String; 2] {
         .unwrap_or_else(|| with_decimals(USUAL_ERROR_DECIMALS))
 }
 
+pub fn score_text(score: f64) -> String {
+    error_text(score, USUAL_ERROR_DECIMALS)
+}
+
 fn error_text(error: f64, decimals: usize) -> String {
     if !error.is_finite() || error >= LARGEST_WRITTEN_OUT {
         return number_text(error);

@@ -1,0 +1,32 @@
+title = "The best possible score"
+story = [
+  "One surprise grades one letter. To grade Babbage, you need the average surprise over all the letters that come up.",
+  "Even a perfect guesser is surprised now and then. You know the exact chances of a die, and you still can’t tell which side comes next. So there is a lowest possible average, and nobody can score below it.",
+  "How low it is depends on the chances. After q it is nearly always u, so there is little left to be surprised by. After a, many letters are likely, and the average is higher. This average surprise is called entropy.",
+  "It has to be an average over what really comes up. If a symbol has a chance of 0.97, you meet its surprise 97 times in 100 letters. If its chance is 0, you never meet it, so its surprise shouldn’t count at all. Surprise takes a whole list, place by place, and sends out 100 where the chance is 0, because Log stops at −100.",
+  "The board gets the chances from your Count table, after one letter at a time. Once it works, the game takes the average over every letter in the names. That is the best possible score for a machine that sees only one letter.",
+]
+goal = "Turn a list of chances into its average surprise."
+hints = [
+  "After q, u comes up 57 times out of 59, and i only once. If you add up their surprises just as they are, i counts as much as u. How much should each one count?",
+  "Multiply every surprise by its own chance, then add up the results. You don’t have to divide by anything, because the chances already add up to 1. One of your parts does both steps at once.",
+  "Wire chances into Surprise. Then wire chances and Surprise into a Dot, and the Dot to “average surprise”. In case 1 the letter before is q. There u has a chance of 0.966 and a surprise of 0.034, which makes 0.033. The end mark and i each have a chance of 0.017 and a surprise of 4.08, which makes 0.069 each. Added up, that is 0.17.",
+]
+parts = []
+fewest_parts = 2
+builds = ["entropy_meter"]
+unlocks = ["entropy_meter"]
+
+cases = [
+  { chances = "q" },
+  { chances = "." },
+  { chances = "a" },
+]
+
+[[inputs]]
+name = "chances"
+signal = "forward"
+chances_after_letters = true
+
+[[outputs]]
+name = "average surprise"

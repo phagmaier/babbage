@@ -6,6 +6,8 @@ use serde::{Deserialize, Deserializer};
 use crate::names::{SYMBOLS, symbol_label, symbol_spelled};
 use crate::number_text::number_text;
 
+const NO_ANSWER: &str = "no answer";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Number,
@@ -68,6 +70,15 @@ impl Value {
         }
     }
 
+    pub fn largest_place(&self) -> Self {
+        match self {
+            Self::List(numbers) => {
+                Self::Number(numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+            }
+            Self::Number(_) | Self::Letter(_) => self.clone(),
+        }
+    }
+
     pub fn each_place(&self, change: impl Fn(f64) -> f64) -> Self {
         match self {
             Self::List(numbers) => Self::List(numbers.iter().copied().map(change).collect()),
@@ -77,13 +88,13 @@ impl Value {
 
     pub fn text(&self) -> String {
         match self {
-            Self::Number(number) => number_text(*number),
+            Self::Number(number) => place_text(*number),
             Self::Letter(number) => {
                 format!("{} ({number})", symbol_label(*number as usize))
             }
             Self::List(numbers) if numbers.len() == SYMBOLS => summary(numbers),
             Self::List(numbers) => {
-                let texts: Vec<String> = numbers.iter().copied().map(number_text).collect();
+                let texts: Vec<String> = numbers.iter().copied().map(place_text).collect();
                 format!("[{}]", texts.join(", "))
             }
         }
@@ -124,17 +135,25 @@ impl Value {
     }
 }
 
+fn place_text(number: f64) -> String {
+    if number.is_nan() {
+        NO_ANSWER.to_owned()
+    } else {
+        number_text(number)
+    }
+}
+
 fn symbol_and_number(symbol: usize, number: f64) -> String {
-    format!("{} {}", symbol_label(symbol), number_text(number))
+    format!("{} {}", symbol_label(symbol), place_text(number))
 }
 
 fn summary(numbers: &[f64]) -> String {
     if let Some(unusable) = numbers.iter().find(|number| !number.is_finite()) {
-        return number_text(*unusable);
+        return place_text(*unusable);
     }
     let first = numbers[0];
     if numbers.iter().all(|number| *number == first) {
-        return format!("all {}", number_text(first));
+        return format!("all {}", place_text(first));
     }
     let largest_first = |a: &(usize, &f64), b: &(usize, &f64)| b.1.total_cmp(a.1);
     let mut filled = numbers.iter().enumerate().filter(|(_, it)| **it != 0.0);
@@ -180,6 +199,7 @@ mod tests {
             (list_with(&[(3, -4.0), (4, 2.0), (5, 2.0)]), "most d 2"),
             (Value::List(vec![0.5; SYMBOLS]), "all 0.5"),
             (list_with(&[(3, f64::INFINITY), (4, f64::NAN)]), "too big"),
+            (list_with(&[(3, f64::NAN), (4, 1.0)]), "no answer"),
         ] {
             assert_eq!(list.text(), text);
         }

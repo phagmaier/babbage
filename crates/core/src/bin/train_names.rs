@@ -1,4 +1,4 @@
-use babbage_core::letter_model::{LetterModel, count_table};
+use babbage_core::letter_model::{LetterModel, count_table, count_table_error};
 use babbage_core::names::{
     ContextCounts, NAMES, Name, SYMBOLS, SplitNames, count_contexts, hold_out_tenth, parse_names,
     spell,
@@ -147,7 +147,6 @@ fn compare_with_counts(model: &LetterModel, examples: &[ContextCounts]) {
     let mut largest_gap = 0.0_f64;
     let mut weighted_gap = 0.0;
     let mut letters = 0.0;
-    let mut best_error = 0.0;
     for (example, counted) in examples.iter().zip(count_table(examples)) {
         let learned = model.chances(&example.context);
         let seen: f64 = example.next.iter().sum();
@@ -156,14 +155,11 @@ fn compare_with_counts(model: &LetterModel, examples: &[ContextCounts]) {
             let gap = (learned[symbol] - counted[symbol]).abs();
             largest_gap = largest_gap.max(gap);
             weighted_gap += seen * gap / SYMBOLS as f64;
-            if counted[symbol] > 0.0 {
-                best_error -= example.next[symbol] * counted[symbol].ln();
-            }
         }
     }
     println!(
         "count table's training error {:.4}, largest gap in any chance {:.4}, average gap {:.5}",
-        best_error / letters,
+        count_table_error(examples),
         largest_gap,
         weighted_gap / letters
     );

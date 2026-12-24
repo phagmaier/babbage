@@ -321,12 +321,14 @@ impl Campaign {
                 })
                 .collect();
             let numbers = level.values_inside(kind, &arriving, board.dial_settings(part));
-            let shows_first_place = !level.takes_lists()
+            let shows_one_place = !level.takes_lists()
                 && arriving
                     .iter()
                     .flatten()
                     .any(|value| value.single().is_none());
-            let source_of_numbers = if shows_first_place {
+            let source_of_numbers = if shows_one_place && kind == PartKind::Surprise {
+                "used once for each place in the list. This is the place with the highest chance."
+            } else if shows_one_place {
                 "used once for each place in the lists. This is the first place."
             } else {
                 "with the numbers reaching this part now."
@@ -2101,6 +2103,56 @@ mod tests {
         assert_eq!(inside.inputs[&letter], Value::Letter(26.0));
         let shown = inside.board.evaluate(&inside.inputs);
         assert_eq!(shown[&output.into()], values[&node.into()]);
+    }
+
+    #[test]
+    fn a_surprise_opens_with_the_likeliest_place_of_a_list_and_never_a_chance_of_0() {
+        let folder = TempDir::new().unwrap();
+        let files = [
+            ("3-04.toml", include_str!("../../../game/levels/3-04.toml")),
+            ("3-05.toml", include_str!("../../../game/levels/3-05.toml")),
+        ];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let mut board = campaign.board(FIRST).0;
+        let chance = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        let [one, divide, log] =
+            [PartKind::Dial, PartKind::Divide, PartKind::Log].map(|kind| board.add_part(kind));
+        board.turn_dial(one, 0, 1.0);
+        for (source, node, slot) in [
+            (one, divide, 0),
+            (chance, divide, 1),
+            (divide, log, 0),
+            (log, output, 0),
+        ] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let message = campaign.test(FIRST, &board, &[]).unwrap().message;
+        assert!(message.ends_with("Surprise is now in your toolbox."));
+
+        let (mut later, _) = campaign.board(SECOND);
+        let chances = later.inputs().next().unwrap();
+        let node = later.add_part(PartKind::Surprise);
+        later.connect(chances, Socket { node, slot: 0 }).unwrap();
+        let level = campaign.level(SECOND).unwrap();
+        let after_the_end_mark = level.values_on(&later, 1);
+        assert_eq!(after_the_end_mark[&chances].numbers()[0], 0.0);
+        let values = later.evaluate(&after_the_end_mark);
+        let inside = campaign.look_inside(&later, &values, node).unwrap();
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 3.4, used once for each place in the list. This is the place with \
+             the highest chance."
+        );
+        let shown = inside.board.evaluate(&inside.inputs);
+        assert!(
+            shown
+                .values()
+                .flat_map(Value::numbers)
+                .all(|it| it.is_finite())
+        );
+        let likeliest = after_the_end_mark[&chances].largest_place();
+        assert_eq!(inside.inputs[&chance], likeliest);
     }
 
     #[test]

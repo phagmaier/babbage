@@ -2125,6 +2125,93 @@ func check_count_table() -> void:
 	player.click(player.center(level.close_button))
 
 
+func check_surprise() -> void:
+	await start_game(write_levels(levels_with_surprise()), new_save_path())
+	await choose_level(0)
+	expect("a chance is turned into a surprise", [level.title.text, card(1).text],
+		["3.4 Surprise", "Case 2\nchance\u00a00.5\nneeded 0.69\nsurprise –"])
+	var log_part := add_titled("Log")
+	drag_wire(input_view(0), log_part.input_ports[0])
+	drag_wire(log_part, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("a forgotten minus sign is explained", level.message.text.ends_with(
+		"so its sign has to be turned around."), true)
+	await picture("surprise-without-minus")
+
+	var dial := add_titled("Dial")
+	var product := add_titled("Multiply ×")
+	drag_wire(log_part, product.input_ports[0])
+	drag_wire(dial, product.input_ports[1])
+	drag_wire(product, output_view(0).input_ports[0])
+	expect("a dial at 0 leaves no unusable number", unusable_numbers(board), [])
+	type_dials(dial, ["-1"])
+	expect("Log, Dial, and Multiply fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("turning the sign around solves it", main.campaign.is_solved(0), true)
+	expect("Surprise joins the toolbox", level.message.text.ends_with("Surprise is now in your toolbox."), true)
+	expect("no text overlaps", crowded_views(), [])
+	await picture("surprise-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("surprise fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	await picture("surprise-smallest")
+
+
+func check_entropy() -> void:
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("a case says which letter its chances come after", card(0).text,
+		"Case 1\nchances\u00a0after “q”\nneeded 0.17\naverage surprise –")
+	var surprise: BuiltView = add_titled("Surprise")
+	var total := add_titled("Total")
+	drag_wire(input_view(0), surprise.input_ports[0])
+	drag_wire(surprise, total.input_ports[0])
+	drag_wire(total, output_view(0).input_ports[0])
+	reach(surprise)
+	expect("every surprise can be read, even for a chance of 0", [places_read()[1], places_read()[U]],
+		["a 100", "u 0.03"])
+	player.click(player.center(level.run_button))
+	expect("counting every symbol equally is explained", level.message.text.contains(
+		"That counts the surprise of every symbol equally"), true)
+	await picture("entropy-counted-equally")
+
+	player.click(player.center(total.remove_button))
+	var dot := add_titled("Dot")
+	drag_wire(input_view(0), dot.input_ports[0])
+	drag_wire(surprise, dot.input_ports[1])
+	drag_wire(dot, output_view(0).input_ports[0])
+	expect("Surprise and Dot fit side by side", overlapping_parts(), 0)
+	for index in level.cases.get_child_count():
+		player.click(player.center(card(index)))
+		expect("a chance of 0 leaves no unusable number in case %d" % (index + 1), unusable_numbers(board), [])
+	player.click(player.center(level.run_button))
+	expect("weighing by the chances solves it", main.campaign.is_solved(1), true)
+	expect("the best possible score is shown", level.message.text.contains(
+		"the average surprise comes to 2.3939. That is the best possible score"), true)
+	expect("Entropy meter joins the toolbox", level.message.text.ends_with(
+		"Entropy meter is now in your toolbox."), true)
+	expect("no text overlaps on the average", crowded_views(), [])
+	await picture("entropy-solved")
+	player.click(player.center(card(1)))
+	player.click(player.center(surprise.open_button))
+	expect("Surprise opens with the highest chance", level.inside_caption.text.ends_with(
+		"This is the place with the highest chance."), true)
+	expect("the opened wiring has no unusable number", unusable_numbers(level.opened_board), [])
+	await picture("surprise-opened")
+	player.click(player.center(level.close_button))
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the average fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no place is cut off", places_cut_off(), [])
+	await picture("entropy-smallest")
+
+
+func unusable_numbers(shown: BoardView) -> Array:
+	var texts := []
+	for view: NodeView in shown.views.values():
+		texts.append_array(view.value_labels.map(func(label: Label) -> String: return label.text))
+	return texts.filter(func(text: String) -> bool: return "too big" in text or "no answer" in text)
+
+
 func check_code_by_mouse() -> void:
 	await start_game(write_levels(levels_with_code()), new_save_path())
 	await choose_level(0)
@@ -2426,6 +2513,18 @@ func levels_with_counts() -> Dictionary[String, String]:
 		'parts = ["tally", "divide", "letter_input", %s]' % PARTS_BEFORE_CHAPTER_3
 	)
 	return {"3-02.toml": text, "3-03.toml": text}
+
+
+func levels_with_surprise() -> Dictionary[String, String]:
+	var parts := '"divide", "letter_input", "count_table", %s]' % PARTS_BEFORE_CHAPTER_3
+	return {
+		"3-04.toml": FileAccess.get_file_as_string("res://levels/3-04.toml").replace(
+			'parts = ["log"]', 'parts = ["log", ' + parts
+		),
+		"3-05.toml": FileAccess.get_file_as_string("res://levels/3-05.toml").replace(
+			"parts = []", "parts = [" + parts
+		),
+	}
 
 
 func levels_with_code() -> Dictionary[String, String]:
