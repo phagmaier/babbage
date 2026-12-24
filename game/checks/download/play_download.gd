@@ -7,6 +7,10 @@ const DESKTOP_WINDOW := Vector2i(1920, 1010)
 const NAME_MODEL := 1
 const LONGEST_TRAINING_IN_SECONDS := 60.0
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
+const BOARDS_IN_OLD_SAVE := 29
+const PLACES_IN_OLD_SAVE: PackedVector2Array = [
+	Vector2(192, 56), Vector2(443.54266, 203), Vector2(476, 203), Vector2(16, 203), Vector2(246, 203)
+]
 
 var expected_levels := (get_script() as GDScript).resource_path.get_base_dir().path_join(
 	"../../levels").simplify_path()
@@ -117,6 +121,24 @@ func training_visit() -> void:
 	print("3.10 trained for %.1f s. %s" % [seconds, level.average_error.text])
 	expect("training passes 3.10", main.campaign.is_solved(NAME_MODEL), true)
 	expect("training takes less than a minute", seconds < LONGEST_TRAINING_IN_SECONDS, true)
+
+
+func old_save_visit() -> void:
+	expect("an old save opens without a notice", main.map.notice.text, "")
+	var places: Dictionary[int, PackedVector2Array] = {0: PLACES_IN_OLD_SAVE}
+	var boards := 0
+	for index in main.campaign.level_count():
+		var is_challenge := not main.campaign.skipped_labels(index).is_empty()
+		expect("%s is as solved as before" % main.campaign.heading(index),
+			main.campaign.is_solved(index), not is_challenge)
+		main.open_level(index)
+		await wait_two_frames()
+		board = main.level.board_view
+		if board.visible:
+			boards += 1
+			expect("no part of %s has moved" % main.campaign.heading(index), board.places(),
+				places.get(index, main.campaign.places(index)))
+	expect("the old save has boards to look at", boards, BOARDS_IN_OLD_SAVE)
 
 
 func open_name_training() -> void:

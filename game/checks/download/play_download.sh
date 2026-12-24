@@ -58,3 +58,9 @@ cp "$saves/progress.toml" ../damaged.toml
 visit damaged_visit
 cmp ../damaged.toml "$saves/progress.damaged-1.toml"
 visit training_visit
+
+old_save="$checks/download/save-before-first-release"
+rm -r "$saves"
+cp -r "$old_save" "$saves"
+visit old_save_visit
+cmp "$old_save/progress.toml" "$saves/progress.toml"

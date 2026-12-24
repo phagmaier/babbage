@@ -1,0 +1,3759 @@
+version = 1
+
+[[levels.1-01.board.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = 2.5
+
+[[levels.1-01.board.parts]]
+kind = "multiply"
+at = [443.54266, 203.0]
+
+[[levels.1-01.board.parts]]
+kind = "multiply"
+at = [476.0, 203.0]
+
+[[levels.1-01.board.parts]]
+kind = "dial"
+at = [16.0, 203.0]
+setting = 0.0
+
+[[levels.1-01.board.parts]]
+kind = "multiply"
+at = [246.0, 203.0]
+
+[[levels.1-01.board.wires]]
+
+[levels.1-01.board.wires.from]
+part = 1
+
+[levels.1-01.board.wires.to]
+output = 0
+
+[[levels.1-01.board.wires]]
+
+[levels.1-01.board.wires.from]
+input = 0
+
+[levels.1-01.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-01.board.wires]]
+
+[levels.1-01.board.wires.from]
+part = 0
+
+[levels.1-01.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-01.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = 2.5
+
+[[levels.1-01.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-01.solution.wires]]
+
+[levels.1-01.solution.wires.from]
+part = 1
+
+[levels.1-01.solution.wires.to]
+output = 0
+
+[[levels.1-01.solution.wires]]
+
+[levels.1-01.solution.wires.from]
+input = 0
+
+[levels.1-01.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-01.solution.wires]]
+
+[levels.1-01.solution.wires.from]
+part = 0
+
+[levels.1-01.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-02.board.parts]]
+kind = "dial"
+at = [442.0797, 323.0]
+setting = 1.5
+
+[[levels.1-02.board.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-02.board.parts]]
+kind = "dial"
+at = [340.49933, 182.91023]
+setting = 4.0
+
+[[levels.1-02.board.parts]]
+kind = "add"
+at = [459.49887, 323.0]
+
+[[levels.1-02.board.parts]]
+kind = "multiply"
+at = [550.58154, 104.97931]
+
+[[levels.1-02.board.parts]]
+kind = "add"
+at = [716.0, 8.0]
+
+[[levels.1-02.board.parts]]
+kind = "multiply"
+at = [415.75583, 293.32938]
+
+[[levels.1-02.board.wires]]
+
+[levels.1-02.board.wires.from]
+part = 3
+
+[levels.1-02.board.wires.to]
+output = 0
+
+[[levels.1-02.board.wires]]
+
+[levels.1-02.board.wires.from]
+input = 0
+
+[levels.1-02.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-02.board.wires]]
+
+[levels.1-02.board.wires.from]
+part = 0
+
+[levels.1-02.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-02.board.wires]]
+
+[levels.1-02.board.wires.from]
+part = 1
+
+[levels.1-02.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-02.board.wires]]
+
+[levels.1-02.board.wires.from]
+part = 2
+
+[levels.1-02.board.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-02.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = 1.5
+
+[[levels.1-02.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-02.solution.parts]]
+kind = "dial"
+at = [192.0, 180.0]
+setting = 4.0
+
+[[levels.1-02.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.1-02.solution.wires]]
+
+[levels.1-02.solution.wires.from]
+part = 3
+
+[levels.1-02.solution.wires.to]
+output = 0
+
+[[levels.1-02.solution.wires]]
+
+[levels.1-02.solution.wires.from]
+input = 0
+
+[levels.1-02.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-02.solution.wires]]
+
+[levels.1-02.solution.wires.from]
+part = 0
+
+[levels.1-02.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-02.solution.wires]]
+
+[levels.1-02.solution.wires.from]
+part = 1
+
+[levels.1-02.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-02.solution.wires]]
+
+[levels.1-02.solution.wires.from]
+part = 2
+
+[levels.1-02.solution.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-03.board.parts]]
+kind = "dial"
+at = [217.87468, 328.0074]
+setting = -1.0
+
+[[levels.1-03.board.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-03.board.parts]]
+kind = "add"
+at = [19.526278, 77.8503]
+
+[[levels.1-03.board.parts]]
+kind = "multiply"
+at = [696.0, 56.0]
+
+[[levels.1-03.board.parts]]
+kind = "dial"
+at = [193.25212, 204.13095]
+setting = 0.0
+
+[[levels.1-03.board.parts]]
+kind = "multiply"
+at = [686.0, 304.0]
+
+[[levels.1-03.board.parts]]
+kind = "dial"
+at = [854.0, 56.0]
+setting = 0.0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 3
+
+[levels.1-03.board.wires.to]
+output = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+input = 1
+
+[levels.1-03.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 0
+
+[levels.1-03.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+input = 0
+
+[levels.1-03.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 1
+
+[levels.1-03.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 2
+
+[levels.1-03.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-03.board.wires]]
+
+[levels.1-03.board.wires.from]
+part = 2
+
+[levels.1-03.board.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-03.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = -1.0
+
+[[levels.1-03.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-03.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.1-03.solution.parts]]
+kind = "multiply"
+at = [696.0, 56.0]
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 3
+
+[levels.1-03.solution.wires.to]
+output = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+input = 1
+
+[levels.1-03.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 0
+
+[levels.1-03.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+input = 0
+
+[levels.1-03.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 1
+
+[levels.1-03.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 2
+
+[levels.1-03.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-03.solution.wires]]
+
+[levels.1-03.solution.wires.from]
+part = 2
+
+[levels.1-03.solution.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-04.board.parts]]
+kind = "error"
+at = [39.104008, 16.596882]
+
+[[levels.1-04.board.parts]]
+kind = "error"
+at = [192.0, 180.0]
+
+[[levels.1-04.board.parts]]
+kind = "add"
+at = [16.0, 43.699776]
+
+[[levels.1-04.board.parts]]
+kind = "dial"
+at = [266.93292, 191.0]
+setting = 0.5
+
+[[levels.1-04.board.parts]]
+kind = "multiply"
+at = [696.0, 56.0]
+
+[[levels.1-04.board.parts]]
+kind = "add"
+at = [429.7513, 139.94206]
+
+[[levels.1-04.board.parts]]
+kind = "add"
+at = [476.0, 191.0]
+
+[[levels.1-04.board.parts]]
+kind = "error"
+at = [283.34442, 165.0]
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+part = 4
+
+[levels.1-04.board.wires.to]
+output = 0
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+input = 0
+
+[levels.1-04.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+input = 1
+
+[levels.1-04.board.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+input = 2
+
+[levels.1-04.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+input = 3
+
+[levels.1-04.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+part = 0
+
+[levels.1-04.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+part = 1
+
+[levels.1-04.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+part = 2
+
+[levels.1-04.board.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.1-04.board.wires]]
+
+[levels.1-04.board.wires.from]
+part = 3
+
+[levels.1-04.board.wires.to.part]
+index = 4
+slot = 1
+
+[[levels.1-04.solution.parts]]
+kind = "error"
+at = [192.0, 56.0]
+
+[[levels.1-04.solution.parts]]
+kind = "error"
+at = [192.0, 180.0]
+
+[[levels.1-04.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.1-04.solution.parts]]
+kind = "dial"
+at = [192.0, 304.0]
+setting = 0.5
+
+[[levels.1-04.solution.parts]]
+kind = "multiply"
+at = [696.0, 56.0]
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+part = 4
+
+[levels.1-04.solution.wires.to]
+output = 0
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+input = 0
+
+[levels.1-04.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+input = 1
+
+[levels.1-04.solution.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+input = 2
+
+[levels.1-04.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+input = 3
+
+[levels.1-04.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+part = 0
+
+[levels.1-04.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+part = 1
+
+[levels.1-04.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+part = 2
+
+[levels.1-04.solution.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.1-04.solution.wires]]
+
+[levels.1-04.solution.wires.from]
+part = 3
+
+[levels.1-04.solution.wires.to.part]
+index = 4
+slot = 1
+
+[[levels.1-05.board.parts]]
+kind = "dial"
+at = [128.06741, 554.6788]
+setting = 1.5
+
+[[levels.1-05.board.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-05.board.parts]]
+kind = "dial"
+at = [192.0, 180.0]
+setting = 0.7
+
+[[levels.1-05.board.parts]]
+kind = "multiply"
+at = [360.0, 180.0]
+
+[[levels.1-05.board.parts]]
+kind = "dial"
+at = [1356.0, 223.39691]
+setting = -0.4
+
+[[levels.1-05.board.parts]]
+kind = "multiply"
+at = [16.0, 596.54706]
+
+[[levels.1-05.board.parts]]
+kind = "add"
+at = [419.51254, 272.32977]
+
+[[levels.1-05.board.parts]]
+kind = "add"
+at = [24.218405, 388.2488]
+
+[[levels.1-05.board.parts]]
+kind = "error"
+at = [654.0, 180.0]
+
+[[levels.1-05.board.parts]]
+kind = "error"
+at = [93.3829, 229.79991]
+
+[[levels.1-05.board.parts]]
+kind = "add"
+at = [1010.071, 130.83089]
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 7
+
+[levels.1-05.board.wires.to]
+output = 0
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+input = 0
+
+[levels.1-05.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 0
+
+[levels.1-05.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+input = 1
+
+[levels.1-05.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 2
+
+[levels.1-05.board.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+input = 2
+
+[levels.1-05.board.wires.to.part]
+index = 5
+slot = 0
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 4
+
+[levels.1-05.board.wires.to.part]
+index = 5
+slot = 1
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 1
+
+[levels.1-05.board.wires.to.part]
+index = 6
+slot = 0
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 3
+
+[levels.1-05.board.wires.to.part]
+index = 6
+slot = 1
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 6
+
+[levels.1-05.board.wires.to.part]
+index = 7
+slot = 0
+
+[[levels.1-05.board.wires]]
+
+[levels.1-05.board.wires.from]
+part = 5
+
+[levels.1-05.board.wires.to.part]
+index = 7
+slot = 1
+
+[[levels.1-05.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = 1.5
+
+[[levels.1-05.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.1-05.solution.parts]]
+kind = "dial"
+at = [192.0, 180.0]
+setting = 0.7
+
+[[levels.1-05.solution.parts]]
+kind = "multiply"
+at = [360.0, 180.0]
+
+[[levels.1-05.solution.parts]]
+kind = "dial"
+at = [192.0, 304.0]
+setting = -0.4
+
+[[levels.1-05.solution.parts]]
+kind = "multiply"
+at = [360.0, 304.0]
+
+[[levels.1-05.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.1-05.solution.parts]]
+kind = "add"
+at = [696.0, 56.0]
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 7
+
+[levels.1-05.solution.wires.to]
+output = 0
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+input = 0
+
+[levels.1-05.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 0
+
+[levels.1-05.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+input = 1
+
+[levels.1-05.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 2
+
+[levels.1-05.solution.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+input = 2
+
+[levels.1-05.solution.wires.to.part]
+index = 5
+slot = 0
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 4
+
+[levels.1-05.solution.wires.to.part]
+index = 5
+slot = 1
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 1
+
+[levels.1-05.solution.wires.to.part]
+index = 6
+slot = 0
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 3
+
+[levels.1-05.solution.wires.to.part]
+index = 6
+slot = 1
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 6
+
+[levels.1-05.solution.wires.to.part]
+index = 7
+slot = 0
+
+[[levels.1-05.solution.wires]]
+
+[levels.1-05.solution.wires.from]
+part = 5
+
+[levels.1-05.solution.wires.to.part]
+index = 7
+slot = 1
+
+[[levels.1-06.board.parts]]
+kind = "multiply"
+at = [75.2458, 116.82936]
+
+[[levels.1-06.board.parts]]
+kind = "total"
+at = [125.683556, 148.0]
+
+[[levels.1-06.board.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.1-06.board.parts]]
+kind = "dial"
+at = [468.0, 140.39023]
+setting = 0.0
+
+[[levels.1-06.board.parts]]
+kind = "add"
+at = [242.0, 56.0]
+
+[[levels.1-06.board.parts]]
+kind = "dial"
+at = [16.0, 8.0]
+setting = 0.0
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+part = 1
+
+[levels.1-06.board.wires.to]
+output = 0
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+part = 2
+
+[levels.1-06.board.wires.to]
+output = 1
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+input = 0
+
+[levels.1-06.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+input = 1
+
+[levels.1-06.board.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+part = 0
+
+[levels.1-06.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+part = 1
+
+[levels.1-06.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-06.board.wires]]
+
+[levels.1-06.board.wires.from]
+input = 2
+
+[levels.1-06.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.1-06.solution.parts]]
+kind = "multiply"
+at = [192.0, 56.0]
+
+[[levels.1-06.solution.parts]]
+kind = "total"
+at = [360.0, 56.0]
+
+[[levels.1-06.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+part = 1
+
+[levels.1-06.solution.wires.to]
+output = 0
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+part = 2
+
+[levels.1-06.solution.wires.to]
+output = 1
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+input = 0
+
+[levels.1-06.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+input = 1
+
+[levels.1-06.solution.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+part = 0
+
+[levels.1-06.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+part = 1
+
+[levels.1-06.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.1-06.solution.wires]]
+
+[levels.1-06.solution.wires.from]
+input = 2
+
+[levels.1-06.solution.wires.to.part]
+index = 2
+slot = 1
+
+[levels.1-07]
+best_error = 0.28197916666666684
+
+[[levels.1-07.board.parts]]
+kind = "neuron"
+at = [192.0, 56.0]
+setting = [1.7, -0.3, -0.6, 6.0]
+
+[[levels.1-07.board.parts]]
+kind = "total"
+at = [534.0, 56.0]
+
+[[levels.1-07.board.parts]]
+kind = "dial"
+at = [534.0, 180.0]
+setting = 0.0
+
+[[levels.1-07.board.parts]]
+kind = "add"
+at = [619.53656, 238.0]
+
+[[levels.1-07.board.wires]]
+
+[levels.1-07.board.wires.from]
+part = 0
+
+[levels.1-07.board.wires.to]
+output = 0
+
+[[levels.1-07.board.wires]]
+
+[levels.1-07.board.wires.from]
+input = 0
+
+[levels.1-07.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.1-07.solution.parts]]
+kind = "neuron"
+at = [192.0, 56.0]
+setting = [1.7, -0.3, -0.6, 6.0]
+
+[[levels.1-07.solution.wires]]
+
+[levels.1-07.solution.wires.from]
+part = 0
+
+[levels.1-07.solution.wires.to]
+output = 0
+
+[[levels.1-07.solution.wires]]
+
+[levels.1-07.solution.wires.from]
+input = 0
+
+[levels.1-07.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-01.board.parts]]
+kind = "dial"
+at = [169.13855, 148.0]
+setting = -1.0
+
+[[levels.2-01.board.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.2-01.board.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.2-01.board.parts]]
+kind = "dial"
+at = [468.0, 8.0]
+setting = 10.0
+
+[[levels.2-01.board.parts]]
+kind = "multiply"
+at = [316.72104, 114.608]
+
+[[levels.2-01.board.parts]]
+kind = "total"
+at = [358.89362, 15.342796]
+
+[[levels.2-01.board.parts]]
+kind = "multiply"
+at = [56.024784, 23.034723]
+
+[[levels.2-01.board.parts]]
+kind = "average_error"
+at = [16.0, 8.0]
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+part = 4
+
+[levels.2-01.board.wires.to]
+output = 0
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+input = 0
+
+[levels.2-01.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+part = 0
+
+[levels.2-01.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+input = 1
+
+[levels.2-01.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+part = 1
+
+[levels.2-01.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+part = 2
+
+[levels.2-01.board.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.2-01.board.wires]]
+
+[levels.2-01.board.wires.from]
+part = 3
+
+[levels.2-01.board.wires.to.part]
+index = 4
+slot = 1
+
+[[levels.2-01.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = -1.0
+
+[[levels.2-01.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.2-01.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.2-01.solution.parts]]
+kind = "dial"
+at = [192.0, 180.0]
+setting = 10.0
+
+[[levels.2-01.solution.parts]]
+kind = "multiply"
+at = [696.0, 56.0]
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+part = 4
+
+[levels.2-01.solution.wires.to]
+output = 0
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+input = 0
+
+[levels.2-01.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+part = 0
+
+[levels.2-01.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+input = 1
+
+[levels.2-01.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+part = 1
+
+[levels.2-01.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+part = 2
+
+[levels.2-01.solution.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.2-01.solution.wires]]
+
+[levels.2-01.solution.wires.from]
+part = 3
+
+[levels.2-01.solution.wires.to.part]
+index = 4
+slot = 1
+
+[[levels.2-02.board.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = -0.3
+
+[[levels.2-02.board.parts]]
+kind = "multiply"
+at = [532.60034, 127.78884]
+
+[[levels.2-02.board.parts]]
+kind = "add"
+at = [511.23557, 8.0]
+
+[[levels.2-02.board.parts]]
+kind = "average_error"
+at = [652.0, 120.54189]
+
+[[levels.2-02.board.parts]]
+kind = "error"
+at = [450.0, 180.0]
+
+[[levels.2-02.board.parts]]
+kind = "dial"
+at = [366.0, 180.0]
+setting = 0.0
+
+[[levels.2-02.board.wires]]
+
+[levels.2-02.board.wires.from]
+part = 2
+
+[levels.2-02.board.wires.to]
+output = 0
+
+[[levels.2-02.board.wires]]
+
+[levels.2-02.board.wires.from]
+input = 1
+
+[levels.2-02.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-02.board.wires]]
+
+[levels.2-02.board.wires.from]
+part = 0
+
+[levels.2-02.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-02.board.wires]]
+
+[levels.2-02.board.wires.from]
+input = 0
+
+[levels.2-02.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-02.board.wires]]
+
+[levels.2-02.board.wires.from]
+part = 1
+
+[levels.2-02.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-02.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = -0.3
+
+[[levels.2-02.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.2-02.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.2-02.solution.wires]]
+
+[levels.2-02.solution.wires.from]
+part = 2
+
+[levels.2-02.solution.wires.to]
+output = 0
+
+[[levels.2-02.solution.wires]]
+
+[levels.2-02.solution.wires.from]
+input = 1
+
+[levels.2-02.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-02.solution.wires]]
+
+[levels.2-02.solution.wires.from]
+part = 0
+
+[levels.2-02.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-02.solution.wires]]
+
+[levels.2-02.solution.wires.from]
+input = 0
+
+[levels.2-02.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-02.solution.wires]]
+
+[levels.2-02.solution.wires.from]
+part = 1
+
+[levels.2-02.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-03.board.parts]]
+kind = "step"
+at = [528.449, 109.667114]
+setting = 0.0
+
+[[levels.2-03.board.parts]]
+kind = "add"
+at = [906.99603, 31.316158]
+
+[[levels.2-03.board.parts]]
+kind = "add"
+at = [1138.3557, 8.0]
+
+[[levels.2-03.board.wires]]
+
+[levels.2-03.board.wires.from]
+input = 2
+
+[levels.2-03.board.wires.to]
+output = 0
+
+[[levels.2-03.board.wires]]
+
+[levels.2-03.board.wires.from]
+input = 2
+
+[levels.2-03.board.wires.to]
+output = 1
+
+[levels.2-03.solution]
+parts = []
+
+[[levels.2-03.solution.wires]]
+
+[levels.2-03.solution.wires.from]
+input = 2
+
+[levels.2-03.solution.wires.to]
+output = 0
+
+[[levels.2-03.solution.wires]]
+
+[levels.2-03.solution.wires.from]
+input = 2
+
+[levels.2-03.solution.wires.to]
+output = 1
+
+[[levels.2-04.board.parts]]
+kind = "multiply"
+at = [192.0, 56.0]
+
+[[levels.2-04.board.parts]]
+kind = "multiply"
+at = [192.0, 180.0]
+
+[[levels.2-04.board.parts]]
+kind = "total"
+at = [468.0, 148.0]
+
+[[levels.2-04.board.parts]]
+kind = "add"
+at = [242.0, 148.0]
+
+[[levels.2-04.board.parts]]
+kind = "error"
+at = [34.76907, 122.0]
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+part = 0
+
+[levels.2-04.board.wires.to]
+output = 0
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+part = 1
+
+[levels.2-04.board.wires.to]
+output = 1
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 1
+
+[levels.2-04.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 2
+
+[levels.2-04.board.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 0
+
+[levels.2-04.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-04.board.wires]]
+
+[levels.2-04.board.wires.from]
+input = 2
+
+[levels.2-04.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-04.solution.parts]]
+kind = "multiply"
+at = [192.0, 56.0]
+
+[[levels.2-04.solution.parts]]
+kind = "multiply"
+at = [192.0, 180.0]
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+part = 0
+
+[levels.2-04.solution.wires.to]
+output = 0
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+part = 1
+
+[levels.2-04.solution.wires.to]
+output = 1
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 1
+
+[levels.2-04.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 2
+
+[levels.2-04.solution.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 0
+
+[levels.2-04.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-04.solution.wires]]
+
+[levels.2-04.solution.wires.from]
+input = 2
+
+[levels.2-04.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-05.board.parts]]
+kind = "dial"
+at = [306.85117, 59.68951]
+setting = -1.0
+
+[[levels.2-05.board.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.2-05.board.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.2-05.board.parts]]
+kind = "dial"
+at = [190.36807, 18.149216]
+setting = 2.0
+
+[[levels.2-05.board.parts]]
+kind = "multiply"
+at = [716.0, 134.45253]
+
+[[levels.2-05.board.parts]]
+kind = "multiply"
+at = [411.4048, 113.55738]
+
+[[levels.2-05.board.parts]]
+kind = "multiply"
+at = [222.87383, 302.0]
+
+[[levels.2-05.board.parts]]
+kind = "total"
+at = [534.0, 180.0]
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+part = 4
+
+[levels.2-05.board.wires.to]
+output = 0
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+input = 1
+
+[levels.2-05.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+part = 0
+
+[levels.2-05.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+input = 0
+
+[levels.2-05.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+part = 1
+
+[levels.2-05.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+part = 2
+
+[levels.2-05.board.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.2-05.board.wires]]
+
+[levels.2-05.board.wires.from]
+part = 3
+
+[levels.2-05.board.wires.to.part]
+index = 4
+slot = 1
+
+[[levels.2-05.solution.parts]]
+kind = "dial"
+at = [192.0, 56.0]
+setting = -1.0
+
+[[levels.2-05.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.2-05.solution.parts]]
+kind = "add"
+at = [528.0, 56.0]
+
+[[levels.2-05.solution.parts]]
+kind = "dial"
+at = [192.0, 180.0]
+setting = 2.0
+
+[[levels.2-05.solution.parts]]
+kind = "multiply"
+at = [696.0, 56.0]
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+part = 4
+
+[levels.2-05.solution.wires.to]
+output = 0
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+input = 1
+
+[levels.2-05.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+part = 0
+
+[levels.2-05.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+input = 0
+
+[levels.2-05.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+part = 1
+
+[levels.2-05.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+part = 2
+
+[levels.2-05.solution.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.2-05.solution.wires]]
+
+[levels.2-05.solution.wires.from]
+part = 3
+
+[levels.2-05.solution.wires.to.part]
+index = 4
+slot = 1
+
+[[levels.2-06.board.parts]]
+kind = "error_backward"
+at = [1248.0, 8.0]
+
+[[levels.2-06.board.parts]]
+kind = "add_backward"
+at = [850.14307, 389.46292]
+
+[[levels.2-06.board.parts]]
+kind = "total_backward"
+at = [791.54285, 323.19678]
+
+[[levels.2-06.board.parts]]
+kind = "multiply_backward"
+at = [1200.0, 56.0]
+
+[[levels.2-06.board.parts]]
+kind = "multiply"
+at = [1356.0, 52.214806]
+
+[[levels.2-06.board.parts]]
+kind = "add_backward"
+at = [908.0, 180.0]
+
+[[levels.2-06.board.parts]]
+kind = "dial"
+at = [692.01575, 592.0]
+setting = 0.0
+
+[[levels.2-06.board.wires]]
+from_output = 1
+
+[levels.2-06.board.wires.from]
+part = 3
+
+[levels.2-06.board.wires.to]
+output = 0
+
+[[levels.2-06.board.wires]]
+from_output = 1
+
+[levels.2-06.board.wires.from]
+part = 1
+
+[levels.2-06.board.wires.to]
+output = 1
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+input = 2
+
+[levels.2-06.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+input = 3
+
+[levels.2-06.board.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+part = 0
+
+[levels.2-06.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+part = 1
+
+[levels.2-06.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+input = 0
+
+[levels.2-06.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+input = 1
+
+[levels.2-06.board.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.2-06.board.wires]]
+
+[levels.2-06.board.wires.from]
+part = 2
+
+[levels.2-06.board.wires.to.part]
+index = 3
+slot = 2
+
+[[levels.2-06.solution.parts]]
+kind = "error_backward"
+at = [192.0, 56.0]
+
+[[levels.2-06.solution.parts]]
+kind = "add_backward"
+at = [528.0, 56.0]
+
+[[levels.2-06.solution.parts]]
+kind = "total_backward"
+at = [864.0, 56.0]
+
+[[levels.2-06.solution.parts]]
+kind = "multiply_backward"
+at = [1200.0, 56.0]
+
+[[levels.2-06.solution.wires]]
+from_output = 1
+
+[levels.2-06.solution.wires.from]
+part = 3
+
+[levels.2-06.solution.wires.to]
+output = 0
+
+[[levels.2-06.solution.wires]]
+from_output = 1
+
+[levels.2-06.solution.wires.from]
+part = 1
+
+[levels.2-06.solution.wires.to]
+output = 1
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+input = 2
+
+[levels.2-06.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+input = 3
+
+[levels.2-06.solution.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+part = 0
+
+[levels.2-06.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+part = 1
+
+[levels.2-06.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+input = 0
+
+[levels.2-06.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+input = 1
+
+[levels.2-06.solution.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.2-06.solution.wires]]
+
+[levels.2-06.solution.wires.from]
+part = 2
+
+[levels.2-06.solution.wires.to.part]
+index = 3
+slot = 2
+
+[[levels.2-07.board.parts]]
+kind = "multiply"
+at = [192.0, 56.0]
+
+[[levels.2-07.board.parts]]
+kind = "multiply"
+at = [234.83174, 138.70619]
+
+[[levels.2-07.board.parts]]
+kind = "add"
+at = [360.0, 56.0]
+
+[[levels.2-07.board.parts]]
+kind = "dial"
+at = [33.017532, 14.898792]
+setting = 0.0
+
+[[levels.2-07.board.parts]]
+kind = "several_dials"
+at = [360.0, 58.0]
+setting = [0.0, 0.0, 0.0]
+
+[[levels.2-07.board.parts]]
+kind = "dot"
+at = [210.0, 122.0]
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+part = 2
+
+[levels.2-07.board.wires.to]
+output = 0
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+input = 0
+
+[levels.2-07.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+input = 1
+
+[levels.2-07.board.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+input = 2
+
+[levels.2-07.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+input = 3
+
+[levels.2-07.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+part = 0
+
+[levels.2-07.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-07.board.wires]]
+
+[levels.2-07.board.wires.from]
+part = 1
+
+[levels.2-07.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.2-07.solution.parts]]
+kind = "multiply"
+at = [192.0, 56.0]
+
+[[levels.2-07.solution.parts]]
+kind = "multiply"
+at = [192.0, 180.0]
+
+[[levels.2-07.solution.parts]]
+kind = "add"
+at = [360.0, 56.0]
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+part = 2
+
+[levels.2-07.solution.wires.to]
+output = 0
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+input = 0
+
+[levels.2-07.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+input = 1
+
+[levels.2-07.solution.wires.to.part]
+index = 0
+slot = 1
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+input = 2
+
+[levels.2-07.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+input = 3
+
+[levels.2-07.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+part = 0
+
+[levels.2-07.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-07.solution.wires]]
+
+[levels.2-07.solution.wires.from]
+part = 1
+
+[levels.2-07.solution.wires.to.part]
+index = 2
+slot = 1
+
+[levels.2-08.board]
+steps = ["guess", "blame", "turn", "clear"]
+
+[levels.2-08.solution]
+steps = ["guess", "blame", "turn", "clear"]
+
+[levels.2-09]
+best_error = 0.2609711147042401
+
+[[levels.2-09.board.parts]]
+kind = "neuron"
+at = [1036.7145, 149.63104]
+setting = [1.6859232708673981, -0.33822307733436197, -0.646180867057191, 6.413993260852768]
+
+[[levels.2-09.board.parts]]
+kind = "neuron_backward"
+at = [632.0, 56.0]
+
+[[levels.2-09.board.parts]]
+kind = "average_error"
+at = [1292.0, 434.0]
+
+[[levels.2-09.board.parts]]
+kind = "total"
+at = [686.0, 56.0]
+
+[[levels.2-09.board.wires]]
+
+[levels.2-09.board.wires.from]
+part = 0
+
+[levels.2-09.board.wires.to]
+output = 0
+
+[[levels.2-09.board.wires]]
+
+[levels.2-09.board.wires.from]
+input = 0
+
+[levels.2-09.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-09.solution.parts]]
+kind = "neuron"
+at = [192.0, 56.0]
+setting = [1.6859232708673981, -0.33822307733436197, -0.646180867057191, 6.413993260852768]
+
+[[levels.2-09.solution.wires]]
+
+[levels.2-09.solution.wires.from]
+part = 0
+
+[levels.2-09.solution.wires.to]
+output = 0
+
+[[levels.2-09.solution.wires]]
+
+[levels.2-09.solution.wires.from]
+input = 0
+
+[levels.2-09.solution.wires.to.part]
+index = 0
+slot = 0
+
+[levels.2-10]
+best_error = 0.02084849982338283
+
+[[levels.2-10.board.parts]]
+kind = "layer"
+at = [28.284147, 44.0]
+setting = [0.2207539920703605, -0.19186133041192677, -0.6140567420294842, -0.025024180353674496, 0.8362480966573352, 0.8628925633126978, 0.31778647643518787, -0.17256580814268793, -0.556718681250721, 0.8147032576303751, 0.45236419162054464, 0.4444234280064983]
+
+[[levels.2-10.board.parts]]
+kind = "bend"
+at = [468.0, 108.469574]
+
+[[levels.2-10.board.parts]]
+kind = "neuron"
+at = [696.0, 56.0]
+setting = [-0.2129567453726893, 0.8627039260399959, -0.9630622008694726, 0.41474171762742684]
+
+[[levels.2-10.board.parts]]
+kind = "neuron_backward"
+at = [188.0, 90.0]
+
+[[levels.2-10.board.parts]]
+kind = "multiply_backward"
+at = [188.0, 88.0]
+
+[[levels.2-10.board.parts]]
+kind = "add"
+at = [242.0, 56.0]
+
+[[levels.2-10.board.wires]]
+
+[levels.2-10.board.wires.from]
+part = 2
+
+[levels.2-10.board.wires.to]
+output = 0
+
+[[levels.2-10.board.wires]]
+
+[levels.2-10.board.wires.from]
+input = 0
+
+[levels.2-10.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-10.board.wires]]
+
+[levels.2-10.board.wires.from]
+part = 0
+
+[levels.2-10.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-10.board.wires]]
+
+[levels.2-10.board.wires.from]
+part = 1
+
+[levels.2-10.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.2-10.solution.parts]]
+kind = "layer"
+at = [192.0, 56.0]
+setting = [0.2207539920703605, -0.19186133041192677, -0.6140567420294842, -0.025024180353674496, 0.8362480966573352, 0.8628925633126978, 0.31778647643518787, -0.17256580814268793, -0.556718681250721, 0.8147032576303751, 0.45236419162054464, 0.4444234280064983]
+
+[[levels.2-10.solution.parts]]
+kind = "bend"
+at = [528.0, 56.0]
+
+[[levels.2-10.solution.parts]]
+kind = "neuron"
+at = [696.0, 56.0]
+setting = [-0.2129567453726893, 0.8627039260399959, -0.9630622008694726, 0.41474171762742684]
+
+[[levels.2-10.solution.wires]]
+
+[levels.2-10.solution.wires.from]
+part = 2
+
+[levels.2-10.solution.wires.to]
+output = 0
+
+[[levels.2-10.solution.wires]]
+
+[levels.2-10.solution.wires.from]
+input = 0
+
+[levels.2-10.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.2-10.solution.wires]]
+
+[levels.2-10.solution.wires.from]
+part = 0
+
+[levels.2-10.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.2-10.solution.wires]]
+
+[levels.2-10.solution.wires.from]
+part = 1
+
+[levels.2-10.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-01.board.parts]]
+kind = "match"
+at = [192.0, 56.0]
+setting = 0.0
+
+[[levels.3-01.board.parts]]
+kind = "match"
+at = [192.0, 180.0]
+setting = 1.0
+
+[[levels.3-01.board.parts]]
+kind = "match"
+at = [676.0, 148.68475]
+setting = 2.0
+
+[[levels.3-01.board.parts]]
+kind = "bundle"
+at = [528.0, 56.0]
+
+[[levels.3-01.board.parts]]
+kind = "total"
+at = [433.81238, 151.99911]
+
+[[levels.3-01.board.parts]]
+kind = "bend"
+at = [366.0, 56.0]
+
+[[levels.3-01.board.parts]]
+kind = "multiply_backward"
+at = [312.0, 56.0]
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+part = 3
+
+[levels.3-01.board.wires.to]
+output = 0
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+input = 0
+
+[levels.3-01.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+input = 0
+
+[levels.3-01.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+input = 0
+
+[levels.3-01.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+part = 0
+
+[levels.3-01.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+part = 1
+
+[levels.3-01.board.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.3-01.board.wires]]
+
+[levels.3-01.board.wires.from]
+part = 2
+
+[levels.3-01.board.wires.to.part]
+index = 3
+slot = 2
+
+[[levels.3-01.solution.parts]]
+kind = "match"
+at = [192.0, 56.0]
+setting = 0.0
+
+[[levels.3-01.solution.parts]]
+kind = "match"
+at = [192.0, 180.0]
+setting = 1.0
+
+[[levels.3-01.solution.parts]]
+kind = "match"
+at = [192.0, 304.0]
+setting = 2.0
+
+[[levels.3-01.solution.parts]]
+kind = "bundle"
+at = [528.0, 56.0]
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+part = 3
+
+[levels.3-01.solution.wires.to]
+output = 0
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+input = 0
+
+[levels.3-01.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+input = 0
+
+[levels.3-01.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+input = 0
+
+[levels.3-01.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+part = 0
+
+[levels.3-01.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+part = 1
+
+[levels.3-01.solution.wires.to.part]
+index = 3
+slot = 1
+
+[[levels.3-01.solution.wires]]
+
+[levels.3-01.solution.wires.from]
+part = 2
+
+[levels.3-01.solution.wires.to.part]
+index = 3
+slot = 2
+
+[[levels.3-02.board.parts]]
+kind = "tally"
+at = [192.0, 56.0]
+
+[[levels.3-02.board.parts]]
+kind = "total"
+at = [342.75882, 20.538988]
+
+[[levels.3-02.board.parts]]
+kind = "divide"
+at = [404.0, 122.0]
+
+[[levels.3-02.board.parts]]
+kind = "divide"
+at = [210.36525, 122.0]
+
+[[levels.3-02.board.parts]]
+kind = "letter_input"
+at = [16.0, 156.0]
+
+[[levels.3-02.board.parts]]
+kind = "dial"
+at = [298.88113, 8.0]
+setting = 0.0
+
+[[levels.3-02.board.wires]]
+
+[levels.3-02.board.wires.from]
+part = 2
+
+[levels.3-02.board.wires.to]
+output = 0
+
+[[levels.3-02.board.wires]]
+
+[levels.3-02.board.wires.from]
+input = 0
+
+[levels.3-02.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-02.board.wires]]
+
+[levels.3-02.board.wires.from]
+part = 0
+
+[levels.3-02.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-02.board.wires]]
+
+[levels.3-02.board.wires.from]
+part = 0
+
+[levels.3-02.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-02.board.wires]]
+
+[levels.3-02.board.wires.from]
+part = 1
+
+[levels.3-02.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-02.solution.parts]]
+kind = "tally"
+at = [192.0, 56.0]
+
+[[levels.3-02.solution.parts]]
+kind = "total"
+at = [528.0, 56.0]
+
+[[levels.3-02.solution.parts]]
+kind = "divide"
+at = [696.0, 56.0]
+
+[[levels.3-02.solution.wires]]
+
+[levels.3-02.solution.wires.from]
+part = 2
+
+[levels.3-02.solution.wires.to]
+output = 0
+
+[[levels.3-02.solution.wires]]
+
+[levels.3-02.solution.wires.from]
+input = 0
+
+[levels.3-02.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-02.solution.wires]]
+
+[levels.3-02.solution.wires.from]
+part = 0
+
+[levels.3-02.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-02.solution.wires]]
+
+[levels.3-02.solution.wires.from]
+part = 0
+
+[levels.3-02.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-02.solution.wires]]
+
+[levels.3-02.solution.wires.from]
+part = 1
+
+[levels.3-02.solution.wires.to.part]
+index = 2
+slot = 1
+
+[levels.3-03.board]
+code = """
+def pick(chances, roll):
+    total = 0
+    for letter in range(len(chances)):
+        total = total + chances[letter]
+        if roll < total:
+            return letter
+    return 0
+"""
+
+[levels.3-03.solution]
+code = """
+def pick(chances, roll):
+    total = 0
+    for letter in range(len(chances)):
+        total = total + chances[letter]
+        if roll < total:
+            return letter
+    return 0
+"""
+
+[[levels.3-04.board.parts]]
+kind = "log"
+at = [455.74225, 40.072968]
+
+[[levels.3-04.board.parts]]
+kind = "dial"
+at = [468.0, 8.0]
+setting = -1.0
+
+[[levels.3-04.board.parts]]
+kind = "multiply"
+at = [94.83105, 148.0]
+
+[[levels.3-04.board.parts]]
+kind = "multiply"
+at = [16.0, 85.88324]
+
+[[levels.3-04.board.parts]]
+kind = "average_error"
+at = [210.0, 54.0]
+
+[[levels.3-04.board.parts]]
+kind = "letter_input"
+at = [404.0, 41.790886]
+
+[[levels.3-04.board.wires]]
+
+[levels.3-04.board.wires.from]
+part = 2
+
+[levels.3-04.board.wires.to]
+output = 0
+
+[[levels.3-04.board.wires]]
+
+[levels.3-04.board.wires.from]
+input = 0
+
+[levels.3-04.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-04.board.wires]]
+
+[levels.3-04.board.wires.from]
+part = 0
+
+[levels.3-04.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-04.board.wires]]
+
+[levels.3-04.board.wires.from]
+part = 1
+
+[levels.3-04.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-04.solution.parts]]
+kind = "log"
+at = [192.0, 56.0]
+
+[[levels.3-04.solution.parts]]
+kind = "dial"
+at = [192.0, 180.0]
+setting = -1.0
+
+[[levels.3-04.solution.parts]]
+kind = "multiply"
+at = [360.0, 56.0]
+
+[[levels.3-04.solution.wires]]
+
+[levels.3-04.solution.wires.from]
+part = 2
+
+[levels.3-04.solution.wires.to]
+output = 0
+
+[[levels.3-04.solution.wires]]
+
+[levels.3-04.solution.wires.from]
+input = 0
+
+[levels.3-04.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-04.solution.wires]]
+
+[levels.3-04.solution.wires.from]
+part = 0
+
+[levels.3-04.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-04.solution.wires]]
+
+[levels.3-04.solution.wires.from]
+part = 1
+
+[levels.3-04.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-05.board.parts]]
+kind = "surprise"
+at = [649.096, 196.0]
+
+[[levels.3-05.board.parts]]
+kind = "dot"
+at = [106.84536, 162.0]
+
+[[levels.3-05.board.parts]]
+kind = "letter_input"
+at = [218.0, 180.0]
+
+[[levels.3-05.board.parts]]
+kind = "neuron"
+at = [192.87323, 13.142074]
+setting = [0.0, 0.0, 0.0, 0.0]
+
+[[levels.3-05.board.parts]]
+kind = "error"
+at = [652.0, 146.93758]
+
+[[levels.3-05.board.wires]]
+
+[levels.3-05.board.wires.from]
+part = 1
+
+[levels.3-05.board.wires.to]
+output = 0
+
+[[levels.3-05.board.wires]]
+
+[levels.3-05.board.wires.from]
+input = 0
+
+[levels.3-05.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-05.board.wires]]
+
+[levels.3-05.board.wires.from]
+input = 0
+
+[levels.3-05.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-05.board.wires]]
+
+[levels.3-05.board.wires.from]
+part = 0
+
+[levels.3-05.board.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.3-05.solution.parts]]
+kind = "surprise"
+at = [192.0, 56.0]
+
+[[levels.3-05.solution.parts]]
+kind = "dot"
+at = [528.0, 56.0]
+
+[[levels.3-05.solution.wires]]
+
+[levels.3-05.solution.wires.from]
+part = 1
+
+[levels.3-05.solution.wires.to]
+output = 0
+
+[[levels.3-05.solution.wires]]
+
+[levels.3-05.solution.wires.from]
+input = 0
+
+[levels.3-05.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-05.solution.wires]]
+
+[levels.3-05.solution.wires.from]
+input = 0
+
+[levels.3-05.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-05.solution.wires]]
+
+[levels.3-05.solution.wires.from]
+part = 0
+
+[levels.3-05.solution.wires.to.part]
+index = 1
+slot = 1
+
+[[levels.3-06.board.parts]]
+kind = "exp"
+at = [192.0, 56.0]
+
+[[levels.3-06.board.parts]]
+kind = "total"
+at = [360.0, 56.0]
+
+[[levels.3-06.board.parts]]
+kind = "divide"
+at = [91.12863, 144.59283]
+
+[[levels.3-06.board.parts]]
+kind = "average_error"
+at = [360.0768, 265.18246]
+
+[[levels.3-06.board.parts]]
+kind = "exp"
+at = [1118.0667, 523.0]
+
+[[levels.3-06.board.parts]]
+kind = "step"
+at = [547.66394, 41.808296]
+setting = 0.0
+
+[[levels.3-06.board.wires]]
+
+[levels.3-06.board.wires.from]
+part = 2
+
+[levels.3-06.board.wires.to]
+output = 0
+
+[[levels.3-06.board.wires]]
+
+[levels.3-06.board.wires.from]
+input = 0
+
+[levels.3-06.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-06.board.wires]]
+
+[levels.3-06.board.wires.from]
+part = 0
+
+[levels.3-06.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-06.board.wires]]
+
+[levels.3-06.board.wires.from]
+part = 0
+
+[levels.3-06.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-06.board.wires]]
+
+[levels.3-06.board.wires.from]
+part = 1
+
+[levels.3-06.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-06.solution.parts]]
+kind = "exp"
+at = [192.0, 56.0]
+
+[[levels.3-06.solution.parts]]
+kind = "total"
+at = [360.0, 56.0]
+
+[[levels.3-06.solution.parts]]
+kind = "divide"
+at = [528.0, 56.0]
+
+[[levels.3-06.solution.wires]]
+
+[levels.3-06.solution.wires.from]
+part = 2
+
+[levels.3-06.solution.wires.to]
+output = 0
+
+[[levels.3-06.solution.wires]]
+
+[levels.3-06.solution.wires.from]
+input = 0
+
+[levels.3-06.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-06.solution.wires]]
+
+[levels.3-06.solution.wires.from]
+part = 0
+
+[levels.3-06.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-06.solution.wires]]
+
+[levels.3-06.solution.wires.from]
+part = 0
+
+[levels.3-06.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-06.solution.wires]]
+
+[levels.3-06.solution.wires.from]
+part = 1
+
+[levels.3-06.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-07.board.parts]]
+kind = "surprise"
+at = [192.0, 56.0]
+
+[[levels.3-07.board.parts]]
+kind = "letter_input"
+at = [404.0, 156.0]
+
+[[levels.3-07.board.parts]]
+kind = "dot"
+at = [145.83864, 8.0]
+
+[[levels.3-07.board.parts]]
+kind = "error_backward"
+at = [188.0, 122.0]
+
+[[levels.3-07.board.parts]]
+kind = "neuron_backward"
+at = [188.0, 90.0]
+
+[[levels.3-07.board.parts]]
+kind = "entropy_meter"
+at = [210.0, 156.0]
+
+[[levels.3-07.board.wires]]
+
+[levels.3-07.board.wires.from]
+part = 2
+
+[levels.3-07.board.wires.to]
+output = 0
+
+[[levels.3-07.board.wires]]
+
+[levels.3-07.board.wires.from]
+input = 0
+
+[levels.3-07.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-07.board.wires]]
+
+[levels.3-07.board.wires.from]
+input = 1
+
+[levels.3-07.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-07.board.wires]]
+
+[levels.3-07.board.wires.from]
+part = 0
+
+[levels.3-07.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-07.board.wires]]
+
+[levels.3-07.board.wires.from]
+part = 1
+
+[levels.3-07.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-07.solution.parts]]
+kind = "surprise"
+at = [192.0, 56.0]
+
+[[levels.3-07.solution.parts]]
+kind = "letter_input"
+at = [192.0, 180.0]
+
+[[levels.3-07.solution.parts]]
+kind = "dot"
+at = [528.0, 56.0]
+
+[[levels.3-07.solution.wires]]
+
+[levels.3-07.solution.wires.from]
+part = 2
+
+[levels.3-07.solution.wires.to]
+output = 0
+
+[[levels.3-07.solution.wires]]
+
+[levels.3-07.solution.wires.from]
+input = 0
+
+[levels.3-07.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-07.solution.wires]]
+
+[levels.3-07.solution.wires.from]
+input = 1
+
+[levels.3-07.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-07.solution.wires]]
+
+[levels.3-07.solution.wires.from]
+part = 0
+
+[levels.3-07.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-07.solution.wires]]
+
+[levels.3-07.solution.wires.from]
+part = 1
+
+[levels.3-07.solution.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-08.board.parts]]
+kind = "softmax"
+at = [563.61414, 175.0]
+
+[[levels.3-08.board.parts]]
+kind = "letter_input"
+at = [22.932508, 118.394165]
+
+[[levels.3-08.board.parts]]
+kind = "subtract"
+at = [528.0, 56.0]
+
+[[levels.3-08.board.parts]]
+kind = "multiply"
+at = [534.0, 167.0]
+
+[[levels.3-08.board.parts]]
+kind = "several_dials"
+at = [608.0, 77.0]
+setting = [0.0, 0.0, 0.0]
+
+[[levels.3-08.board.parts]]
+kind = "surprise"
+at = [205.69687, 156.52568]
+
+[[levels.3-08.board.wires]]
+
+[levels.3-08.board.wires.from]
+part = 2
+
+[levels.3-08.board.wires.to]
+output = 0
+
+[[levels.3-08.board.wires]]
+
+[levels.3-08.board.wires.from]
+input = 0
+
+[levels.3-08.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-08.board.wires]]
+
+[levels.3-08.board.wires.from]
+input = 1
+
+[levels.3-08.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-08.board.wires]]
+
+[levels.3-08.board.wires.from]
+part = 0
+
+[levels.3-08.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-08.board.wires]]
+
+[levels.3-08.board.wires.from]
+part = 1
+
+[levels.3-08.board.wires.to.part]
+index = 2
+slot = 1
+
+[[levels.3-08.solution.parts]]
+kind = "softmax"
+at = [192.0, 56.0]
+
+[[levels.3-08.solution.parts]]
+kind = "letter_input"
+at = [192.0, 180.0]
+
+[[levels.3-08.solution.parts]]
+kind = "subtract"
+at = [528.0, 56.0]
+
+[[levels.3-08.solution.wires]]
+
+[levels.3-08.solution.wires.from]
+part = 2
+
+[levels.3-08.solution.wires.to]
+output = 0
+
+[[levels.3-08.solution.wires]]
+
+[levels.3-08.solution.wires.from]
+input = 0
+
+[levels.3-08.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-08.solution.wires]]
+
+[levels.3-08.solution.wires.from]
+input = 1
+
+[levels.3-08.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-08.solution.wires]]
+
+[levels.3-08.solution.wires.from]
+part = 0
+
+[levels.3-08.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-08.solution.wires]]
+
+[levels.3-08.solution.wires.from]
+part = 1
+
+[levels.3-08.solution.wires.to.part]
+index = 2
+slot = 1
+
+[levels.3-09]
+best_error = 2.3947352334351795
+
+[[levels.3-09.board.parts]]
+kind = "letter_input"
+at = [989.32495, 20.24144]
+
+[[levels.3-09.board.parts]]
+kind = "letter_layer"
+at = [528.0, 56.0]
+setting = [-7.977105425265293, -1.480100472706586, 1.827683184696312, 1.8298397665192951, 1.336091388554373, -2.060117026849471, 1.4168997460330965, 1.6180006356516965, 0.26122459776386353, -2.536319147165617, 3.8107616159200095, 2.3975086591748256, -0.2301218016214094, 1.7208764688922413, -0.14827580648673103, -2.424822066466521, 1.4564596990038667, 0.4282952335195984, -0.640510699107375, 0.8137005122566535, 0.41397910914318425, -3.151513340436537, 1.279441284357565, 0.9670315442826128, -0.07225633872707403, -1.9083029352645893, 1.051651614328014, 0.500769899117892, -4.281299513219255, 0.7391308337500268, 0.7998383155618185, 0.9149964275793542, -2.949256116733159, -0.3644207233782999, -0.0007381660844094475, 0.9450732649695162, -1.4465945264897948, 0.7725141381229129, 0.8514248942834002, 0.2544954283076777, 1.396667212983754, 2.025145596320234, -4.393453504167227, -0.6855127867137166, 0.7383115129057535, 0.5506463683326616, 0.3798710141344058, 0.1014342029827326, -0.5919684849810152, 1.5874701158279256, 0.2917428603155258, 1.3159099579402183, 0.0034564804564267866, 0.5443452978746287, -0.2120474889090071, 0.31470967387052007, 3.2694607999529506, -1.6317187414006853, 1.172883060519443, 1.7327604833471524, -0.8958979459892412, -1.2018497738515912, -0.6291462353889202, 1.0470716710571808, 1.1633578742022115, -1.286711140911188, 1.023204877772625, -1.815316931508174, -1.1911128221897878, 0.7118264320750665, -0.9569372779216293, -0.44509471957855556, 2.9672751971662414, -0.32274857576050037, -2.3615718108334005, 1.5121865241478145, -1.0773509867664004, -1.0181213796633835, -0.5218180573246022, 1.6524284853806033, -0.9997211914947624, -0.38853609576035014, 1.1731472164963972, -1.7921584175056213, 1.3762390932812552, -2.4406048749571947, 1.095625135457043, -1.2765191115264032, -1.6397986297012346, 4.271526395333164, 1.2469570254830167, -0.8741089829435738, 4.431999360297077, 1.2704465093224409, -2.319490509003833, -2.96004996555724, 1.7576050618443302, -1.3509447775583834, 3.899442838966468, 0.5744518836555108, -2.7845489637144216, 0.34936838511540125, 0.5747500986202159, -1.4962519368615808, -1.4221088679395995, -0.7990079220368692, 0.9240734862082369, -1.401503435014291, 1.1935245100353447, 1.020516863605589, -2.041519179629964, -2.385988806950216, 1.9096092671459655, 1.2704162490320885, 0.5961965270688648, 2.0945320203282605, -0.09820059940876104, 1.2640790469010188, -1.044964638165032, -1.9833560306269404, -0.7054658186823818, 0.07899729887309404, 0.36390758762098296, 1.4415388583383983, -1.579030791966203, -0.8472603166259617, 1.4450230752067488, 0.2787346627380466, -2.101056600367553, 0.33401444873928693, -1.7192618199167524, 2.19488680719606, -0.9654456535527729, 1.6207346418790873, -1.635161608816297, 0.5210594332160563, -2.2784100398372877, 0.49448234839003585, -0.0709819141993183, 0.7638874361217664, -1.7982066360126412, 0.6327840334765511, 0.546667619018705, -1.7230509644326228, -1.9794641833817541, -0.6610803287506535, 0.07969150520005938, 1.046008181302077, 0.970189674327414, 1.7882292954101973, -1.896069561655306, 0.49049467082939935, -0.37313248169916396, 0.5330184073923404, 0.8438896042703131, 0.7132752512088731, -2.1615970531996194, 1.799447286852756, -0.07971585758917206, 1.7352743641311068, 0.02864130496591568, 0.034668604643998985, 0.15752369726125795, 0.6273673790023201, -0.9269647670944269, -1.1746636216747095, -1.4342580625591221, 0.6565419969719068, 4.607965642801764, 0.7697791933595933, -1.406548903729269, 0.9933931062237993, -0.3494391015163027, -0.8848813461630156, 1.5275030907861333, -1.3346469337842104, -0.5885119630831611, 1.157040017136517, -0.6271013073453049, -0.2639685118000415, 2.30156763474167, -0.45095519342374785, 0.6199600681189311, 0.6950088572212659, -0.7199287880920001, -0.6727219001789508, -0.31497307741832314, -2.304779679147444, -0.6593075266151396, -0.5451495900717338, 0.4349002650660998, -1.5440156424409073, -1.8605834141181985, 0.5465279357358174, 0.8691631381445615, -1.067090678597143, 2.3895885923097966, 2.9609277774104235, 0.8414270545497494, -0.6884977848949608, -1.4895652181568508, 0.22189323055084867, -0.8349505170778614, 0.6294111638381952, 0.19482103188644534, -1.1365749657771425, -0.5443466307399024, 1.1320091915844332, 0.45400168472285024, 0.3013075847504279, 1.3773475861975528, -1.2538442550088074, 1.8872100279065187, -0.6334095748569667, -1.4575352294875743, -1.1849727634256988, 2.188356968498707, 1.8480569427539983, -0.32632837903832707, -1.9872644884070938, -1.0441559450772577, 1.280271192376259, -1.170146035776266, -1.5172027591694903, -2.2721233335910886, 1.074863065218417, 0.844562138933091, -1.6124632355772903, 0.7308794923798778, 1.4354748195914866, 1.2584362712315802, 1.1917047370434484, -1.2405249706258714, -0.6227671180703787, 0.9557564643274621, -2.6454597703241154, 0.8448581136803927, 1.6481703280384876, -1.3767791170962114, 0.029153465318872494, -0.7196396503257849, 1.1133196663621119, 0.09099113732493894, -0.3617091033715343, -0.7927242204779226, -0.13142625445564868, 1.9938285693360247, 0.8299503666268369, -0.5196336063461215, 0.6884362377620732, 1.7711999926606823, -2.5277408052993247, -6.786331864196357, 0.6021277105976123, 1.3661230345559976, 0.5009927982946795, 0.8026568043558641, 2.0920070767693097, -0.998089636809689, 0.436974645602377, 1.1495265467033182, -0.5867024716364618, 1.8264165523944293, 0.5973533764436975, -1.5246374426121112, 1.3835243644057775, -3.401992151527332, 0.9878546086538053, -0.589843955832589, 1.1918588274026496, 0.288342681873477, 3.389561181956969, -0.6941137416279498, -0.8977021852392294, -1.1321122558320196, 2.7082289922446283, -0.4173721610859866, -0.6114140634996901, 0.5089413850681938, 1.5207658649261528, -0.2785613165625154, -0.6686077240458158, -2.0931988576592953, -1.0329202727512121, -1.539700270435028, 3.8218058831710375, -0.4488552003395123, -0.19459289385168646, -0.11733876460985083, -1.3666714399923985, -1.4396524331992007, 4.266288942673449, -0.5490943717555478, -0.475100221464666, -0.23289474391787948, -1.8413510304473797, -0.4726809835970145, 0.9415131171503025, 1.6290008858428195, -1.523709550176063, -0.5503791487777205, -2.1434670593896845, 1.3415094046884959, -1.0503099342727689, -1.3805165784198976, 2.117045505321896, 1.4635196329533677, -0.6933563866247768, 1.7287940704733877, 0.8614391576864475, -2.027588841526418, -0.29231562745157913, 1.0908013002835024, -1.117196761655786, -0.5410884408817196, 0.9821875571998767, 0.5513233703108632, -0.7542712023922374, -0.5508326013309726, -1.2448848651207922, 0.9771288829915696, -0.6294806141575044, 1.9796504074925445, -1.1645156802171697, 0.7401563791983077, 0.3934419134338115, 1.6461510609174543, -0.818452596303365, 1.6799591742631754, 0.8149482417475784, 1.700528267394897, -0.9085535133939237, -2.5697251171351922, 1.1875076106382403, -1.751858423330061, -1.7395899521672564, 1.7320933344379144, 0.8753568402503559, -2.5069844058884216, 0.5504132855341856, 1.2931415174914296, -1.5006657298385875, -3.6027528975350545, 0.07101807608292454, 0.2779634239975661, 0.5502043931626845, 2.422104243926836, -0.36029840591707407, -1.657283954160574, 1.7369328875167467, -0.2557556543245924, 0.6845210936487282, 1.9194094070378795, 3.0191101238234452, 1.433443881073778, 0.35438412200728914, 1.1455587301380579, -1.2594108799986774, -1.6172690303082988, -2.3868287733616658, 1.9846675827140892, -0.859301160540368, -1.714931053954122, -3.6812294305736177, 2.9673164455404355, -1.0260190463809944, 1.5082936175106019, 2.843785202466389, -0.6821414400639514, -0.47227098875664225, -0.15650115052528518, -2.877095085262525, 0.9875728585731358, -1.4713935858992115, -1.407413874658729, -0.7852672878032216, 1.5756156063741418, -0.02660588282064798, 1.5898337340551918, 0.09738390210262099, -3.246469605023016, 1.5634177021813438, 2.592214023026329, 0.06364854352554167, 0.05607215277693861, 1.92314526693855, -1.9240100771552207, 0.3736462010090023, 2.0985640292505465, 0.2963776336741143, -1.3137204035063628, -2.165864895916229, 2.328840758155575, -0.4364081946334222, -0.9610522178826374, -0.5430955495245978, -2.78577381583138, 0.3510763182687468, 1.1552139543425335, -1.5653243933821936, -0.2968767813230893, 0.09158580754370459, -0.7224429181910499, -0.019218938616055954, 1.3992377641344849, -0.22007830881957316, -3.3571986298816126, 1.4658821534672384, 0.19631147031938823, 0.9902695895667907, -2.7369396270108712, 0.3800150506554217, 0.19798619085588157, 0.189945908715662, -2.915698877245312, -2.0876680050451664, 0.14577910611222672, 0.29315368498920547, 1.27946046536632, 2.61012513221106, -1.9900459807180748, 1.244992739584434, -0.6648745380893526, 0.7910400221764157, 1.081352458744298, -0.45025699177030487, -0.43761336301962217, 1.749446072936459, 1.217253952021652, 1.6419640372125786, -0.920987917837485, 0.3063842045022904, -0.506229627243737, 0.852844814844282, 0.5485418041496616, 0.2012872597643098, -1.4593015924209352, 0.8674735558448273, -0.5952740872759964, -0.8349480019682983, 4.176294376524179, 0.008166225855484698, -0.3581546985871043, -0.9042065476795418, -0.11883433232950684, -1.359720945413771, -1.913429603697332, 0.47344289928044575, 3.4083521343899683, -0.2708189438926728, 1.5685138451047334, 0.6567009787528153, 0.5069646586745141, -1.9814597058268768, -0.7330551572688458, -0.6918030357400807, -0.3226943201938076, -0.5425023132340585, -0.6761496404126158, 0.5756593791962589, -1.5427611046364822, -0.11602775503742334, -0.16255464227488123, -0.23158765453417818, -1.3549455501727832, -0.06065440291480886, -0.0994963624815164, -0.22108974423793845, 0.620865152179654, -0.03983662096555178, -0.11090703573718987, -0.5835867354263186, -0.19818640203290577, -0.3672338223258109, -0.7612378373325056, -0.06532552032576515, -0.025616344968525186, -0.6319524070738625, -0.2976952505344933, -0.3179996205217102, 6.717517352222235, -0.09003565557188636, -0.06875437252845827, -0.0319833257109124, -0.4647338323913228, -0.06983988386089605, -0.4214036377223883, -0.5091708783612177, 0.32821140667612947, 0.6242070166352645, 1.0684644760554871, -0.4677041891950932, -1.2148157125936878, 1.2717734785492731, -0.8762179710313186, 0.67566759759692, 0.29569811478572183, 0.5110579824679599, 0.1604448330178873, 0.7834373542139453, 0.5005054450344488, 0.04550186441427862, -1.2943816958509815, 1.0025097256467745, -0.193765831424241, -0.09893229049248939, 0.5437193426332805, -0.25454395578357314, 1.0988612816698098, 0.2100937743112014, -2.1912286665045997, 0.45325129607701714, -2.0512401608258592, 0.9083794361283908, 0.09655429734703241, 0.09634303782695737, 1.4004136483566945, -1.4117172655479286, 0.04176533790860218, -1.9312693021714464, -2.3414052293442675, 3.5408770239171816, 0.34293791949972907, -1.4042307499601063, 1.103845700102738, 0.09620375795201822, 1.0161410625428715, -2.6857974632919843, 0.423646332076292, 1.4936372939133706, 0.21756332662769506, -2.726565556206216, 2.2099274953657733, 2.735871138963917, 0.5333400497967242, -0.16418780443802689, -0.29937245056042144, -1.3161317457078936, 0.10611482784296315, -2.082884118940617, 0.6186960211351055, 0.8056224522776506, -2.2142016912401754, 0.5690488150068087, -2.8966496294132393, 0.6763813410689684, -1.6528234261094066, -0.7669527067150244, 3.5515650311758993, 1.1117107182690291, 0.3031998158180796, -2.154616223304967, 0.15934182694758758, -2.773207371037749, 0.3636007546526033, 1.5336244461528772, -1.7361574720954924, -0.9632096416295601, 1.2757586233125207, -0.4902973012390972, 2.800678214189883, 0.16485481717828163, -1.8859426653757114, 1.4769664155690074, -1.0915796630919425, 1.3680177196196979, 1.8465707788783339, -1.8599816768817967, -1.7253743468928286, 1.8819448710500999, 1.8067137557439943, 1.9829138540315199, -0.9377305108861554, 0.6315303558759322, 2.046744076649521, -1.232977875560187, -0.9027340607178104, -1.1609473183874588, 0.3702294279692579, 0.7247445460880535, 0.8356689657165066, 1.2501964685057145, -3.837830268430682, 0.8633949916487925, -0.9650162094211888, 0.8777273253287726, 2.3312353125410237, -0.04014371351302229, -3.6007884929908305, 0.49803866515190054, -0.0839320575702439, 1.850361027244876, -3.047096345025454, 1.4431092327316613, 0.9172875018416143, 2.260561494748631, -0.7313574627407837, -0.9440733948960349, -1.1817559357966048, 2.4623696197940985, -0.4425812505792381, -0.6429832658516441, -1.1539498822200107, 3.4224918263151243, -0.2829227384293601, 2.109720802181262, -0.9372113302810178, -1.084552649448505, -1.597263975413294, 2.333152408478937, -0.47746808869466617, -0.2024059637286534, 0.42473655130783616, -1.4337013422724056, -1.5147646382013078, -1.5869468622753333, -0.5714729489889206, -0.508677424830842, -0.24231036050568486, 2.108963121062358, -0.5028838105755413, 0.1542250158437184, 0.878879712808387, -0.8700591439928399, -1.1108869096227691, 0.005345387688668847, 0.843902873695834, 1.1377796754756075, -0.765438350781136, 0.7802919821028709, 1.774301957589699, -0.3229547078547882, -0.8307863046150059, -0.7151479360735689, 0.11416025119293477, 2.653809827673116, 0.9978502471904036, -0.5840607245865056, -0.2426656467401109, 0.06601979835061968, -1.6572588997880466, 0.19159831724400248, -1.8693759950144442, -0.6702044544654644, -0.6297647170743202, -0.28985466697235257, 1.5757824808351828, -0.6154890701096942, 0.9941525617391536, -0.07244710379951026, -0.6753040828968032, -0.8860665121194107, -1.1077310382087295, -1.2799076101800575, 1.3106748025789399, -0.5855294632380804, -1.090699053556948, 0.9131691407256028, -0.22749852565807194, -0.6415303582587004, -0.5099746245636497, -1.0246393586460496, -1.5191358738441954, -0.10193376436672112, -0.4414505811028422, -0.17209038281706582, -2.3154307289893916, 0.5421880280203145, 1.950480088679902, 0.1772529661326974, -0.5008016220536876, 1.1369648231539808, 3.7537378418578466, 0.2027405685840672, 2.1708098628274213, 1.518238079297467, 0.0969052165820376, 0.03547348521564564, 1.3719057373634544, 1.6408453449556761, -1.4816058032480102, -0.736353577681634, -0.0454661341444745, -3.143398994415049, -3.8964855256803594, 1.1629066746575623, 0.5169901370548748, 1.4692890567768597, 0.9948636827245068, 2.8763622943865705, -1.2674760535265466, 0.2967661726577513, 0.21638802854761152, -0.145943989165935, 1.450186327845367, 0.14623931574636279, -0.6369219699611163, 1.6569221863739088, 0.07008783010936297, 0.0486495774165282, -3.298025076368751, -0.9173420235197074, 0.4128517747394528, 1.3768895255831815, 0.5225525840146532, -1.2156372917120666, -1.4772770831162128, 0.645029977288556, -0.6067789223822722, -0.8483517726706192, -0.14575857129697187, 0.9501374567330906, -0.36400374262968704, -0.9183382316243118, 0.2651948545792625, 2.4067597527544193, -1.9344069487662696, 0.8498055397555603, -0.6552578645076861, -0.2767654998066499, -0.6095906052128556, -1.7842936829891145, -1.8861302796179136, 1.1214834785012957, 0.8733084499201937, -0.7055833312179789, -0.32903506910006075, 1.088003132155886, 3.2451923706251136, 2.4128503299309543, 3.1762668355474912, -0.9586879789693167, -0.5304586365522571, -0.172276542974633, 2.929548136639853, -1.582835660433139, -1.1784967353016291, -0.09775365351763729, 2.3537176715613914, -2.3956931185578365, -1.0309480892749925, 1.4488373904744773, -0.29305852882072464, 0.4703400769978432, 1.9755070940655817, -1.529833937362335, -2.689579790851113, 1.617133189638547, 0.3525585353927248, 0.5073221702364403, 0.7464690403908282, -1.472802864579836, -1.2752538577411585, -2.534986195802837, 1.1433488591603276, -1.39123373929702]
+
+[[levels.3-09.board.parts]]
+kind = "softmax"
+at = [1292.0, 510.31915]
+
+[[levels.3-09.board.parts]]
+kind = "subtract"
+at = [836.2868, 37.24696]
+
+[[levels.3-09.board.parts]]
+kind = "letter_layer"
+at = [886.0, 180.0]
+setting = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+[[levels.3-09.board.parts]]
+kind = "neuron"
+at = [356.0, 304.0]
+setting = [0.0, 0.0, 0.0, 0.0]
+
+[[levels.3-09.board.wires]]
+
+[levels.3-09.board.wires.from]
+part = 2
+
+[levels.3-09.board.wires.to]
+output = 0
+
+[[levels.3-09.board.wires]]
+
+[levels.3-09.board.wires.from]
+input = 0
+
+[levels.3-09.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-09.board.wires]]
+
+[levels.3-09.board.wires.from]
+part = 0
+
+[levels.3-09.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-09.board.wires]]
+
+[levels.3-09.board.wires.from]
+part = 1
+
+[levels.3-09.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-09.solution.parts]]
+kind = "letter_input"
+at = [192.0, 56.0]
+
+[[levels.3-09.solution.parts]]
+kind = "letter_layer"
+at = [528.0, 56.0]
+setting = [-7.977105425265293, -1.480100472706586, 1.827683184696312, 1.8298397665192951, 1.336091388554373, -2.060117026849471, 1.4168997460330965, 1.6180006356516965, 0.26122459776386353, -2.536319147165617, 3.8107616159200095, 2.3975086591748256, -0.2301218016214094, 1.7208764688922413, -0.14827580648673103, -2.424822066466521, 1.4564596990038667, 0.4282952335195984, -0.640510699107375, 0.8137005122566535, 0.41397910914318425, -3.151513340436537, 1.279441284357565, 0.9670315442826128, -0.07225633872707403, -1.9083029352645893, 1.051651614328014, 0.500769899117892, -4.281299513219255, 0.7391308337500268, 0.7998383155618185, 0.9149964275793542, -2.949256116733159, -0.3644207233782999, -0.0007381660844094475, 0.9450732649695162, -1.4465945264897948, 0.7725141381229129, 0.8514248942834002, 0.2544954283076777, 1.396667212983754, 2.025145596320234, -4.393453504167227, -0.6855127867137166, 0.7383115129057535, 0.5506463683326616, 0.3798710141344058, 0.1014342029827326, -0.5919684849810152, 1.5874701158279256, 0.2917428603155258, 1.3159099579402183, 0.0034564804564267866, 0.5443452978746287, -0.2120474889090071, 0.31470967387052007, 3.2694607999529506, -1.6317187414006853, 1.172883060519443, 1.7327604833471524, -0.8958979459892412, -1.2018497738515912, -0.6291462353889202, 1.0470716710571808, 1.1633578742022115, -1.286711140911188, 1.023204877772625, -1.815316931508174, -1.1911128221897878, 0.7118264320750665, -0.9569372779216293, -0.44509471957855556, 2.9672751971662414, -0.32274857576050037, -2.3615718108334005, 1.5121865241478145, -1.0773509867664004, -1.0181213796633835, -0.5218180573246022, 1.6524284853806033, -0.9997211914947624, -0.38853609576035014, 1.1731472164963972, -1.7921584175056213, 1.3762390932812552, -2.4406048749571947, 1.095625135457043, -1.2765191115264032, -1.6397986297012346, 4.271526395333164, 1.2469570254830167, -0.8741089829435738, 4.431999360297077, 1.2704465093224409, -2.319490509003833, -2.96004996555724, 1.7576050618443302, -1.3509447775583834, 3.899442838966468, 0.5744518836555108, -2.7845489637144216, 0.34936838511540125, 0.5747500986202159, -1.4962519368615808, -1.4221088679395995, -0.7990079220368692, 0.9240734862082369, -1.401503435014291, 1.1935245100353447, 1.020516863605589, -2.041519179629964, -2.385988806950216, 1.9096092671459655, 1.2704162490320885, 0.5961965270688648, 2.0945320203282605, -0.09820059940876104, 1.2640790469010188, -1.044964638165032, -1.9833560306269404, -0.7054658186823818, 0.07899729887309404, 0.36390758762098296, 1.4415388583383983, -1.579030791966203, -0.8472603166259617, 1.4450230752067488, 0.2787346627380466, -2.101056600367553, 0.33401444873928693, -1.7192618199167524, 2.19488680719606, -0.9654456535527729, 1.6207346418790873, -1.635161608816297, 0.5210594332160563, -2.2784100398372877, 0.49448234839003585, -0.0709819141993183, 0.7638874361217664, -1.7982066360126412, 0.6327840334765511, 0.546667619018705, -1.7230509644326228, -1.9794641833817541, -0.6610803287506535, 0.07969150520005938, 1.046008181302077, 0.970189674327414, 1.7882292954101973, -1.896069561655306, 0.49049467082939935, -0.37313248169916396, 0.5330184073923404, 0.8438896042703131, 0.7132752512088731, -2.1615970531996194, 1.799447286852756, -0.07971585758917206, 1.7352743641311068, 0.02864130496591568, 0.034668604643998985, 0.15752369726125795, 0.6273673790023201, -0.9269647670944269, -1.1746636216747095, -1.4342580625591221, 0.6565419969719068, 4.607965642801764, 0.7697791933595933, -1.406548903729269, 0.9933931062237993, -0.3494391015163027, -0.8848813461630156, 1.5275030907861333, -1.3346469337842104, -0.5885119630831611, 1.157040017136517, -0.6271013073453049, -0.2639685118000415, 2.30156763474167, -0.45095519342374785, 0.6199600681189311, 0.6950088572212659, -0.7199287880920001, -0.6727219001789508, -0.31497307741832314, -2.304779679147444, -0.6593075266151396, -0.5451495900717338, 0.4349002650660998, -1.5440156424409073, -1.8605834141181985, 0.5465279357358174, 0.8691631381445615, -1.067090678597143, 2.3895885923097966, 2.9609277774104235, 0.8414270545497494, -0.6884977848949608, -1.4895652181568508, 0.22189323055084867, -0.8349505170778614, 0.6294111638381952, 0.19482103188644534, -1.1365749657771425, -0.5443466307399024, 1.1320091915844332, 0.45400168472285024, 0.3013075847504279, 1.3773475861975528, -1.2538442550088074, 1.8872100279065187, -0.6334095748569667, -1.4575352294875743, -1.1849727634256988, 2.188356968498707, 1.8480569427539983, -0.32632837903832707, -1.9872644884070938, -1.0441559450772577, 1.280271192376259, -1.170146035776266, -1.5172027591694903, -2.2721233335910886, 1.074863065218417, 0.844562138933091, -1.6124632355772903, 0.7308794923798778, 1.4354748195914866, 1.2584362712315802, 1.1917047370434484, -1.2405249706258714, -0.6227671180703787, 0.9557564643274621, -2.6454597703241154, 0.8448581136803927, 1.6481703280384876, -1.3767791170962114, 0.029153465318872494, -0.7196396503257849, 1.1133196663621119, 0.09099113732493894, -0.3617091033715343, -0.7927242204779226, -0.13142625445564868, 1.9938285693360247, 0.8299503666268369, -0.5196336063461215, 0.6884362377620732, 1.7711999926606823, -2.5277408052993247, -6.786331864196357, 0.6021277105976123, 1.3661230345559976, 0.5009927982946795, 0.8026568043558641, 2.0920070767693097, -0.998089636809689, 0.436974645602377, 1.1495265467033182, -0.5867024716364618, 1.8264165523944293, 0.5973533764436975, -1.5246374426121112, 1.3835243644057775, -3.401992151527332, 0.9878546086538053, -0.589843955832589, 1.1918588274026496, 0.288342681873477, 3.389561181956969, -0.6941137416279498, -0.8977021852392294, -1.1321122558320196, 2.7082289922446283, -0.4173721610859866, -0.6114140634996901, 0.5089413850681938, 1.5207658649261528, -0.2785613165625154, -0.6686077240458158, -2.0931988576592953, -1.0329202727512121, -1.539700270435028, 3.8218058831710375, -0.4488552003395123, -0.19459289385168646, -0.11733876460985083, -1.3666714399923985, -1.4396524331992007, 4.266288942673449, -0.5490943717555478, -0.475100221464666, -0.23289474391787948, -1.8413510304473797, -0.4726809835970145, 0.9415131171503025, 1.6290008858428195, -1.523709550176063, -0.5503791487777205, -2.1434670593896845, 1.3415094046884959, -1.0503099342727689, -1.3805165784198976, 2.117045505321896, 1.4635196329533677, -0.6933563866247768, 1.7287940704733877, 0.8614391576864475, -2.027588841526418, -0.29231562745157913, 1.0908013002835024, -1.117196761655786, -0.5410884408817196, 0.9821875571998767, 0.5513233703108632, -0.7542712023922374, -0.5508326013309726, -1.2448848651207922, 0.9771288829915696, -0.6294806141575044, 1.9796504074925445, -1.1645156802171697, 0.7401563791983077, 0.3934419134338115, 1.6461510609174543, -0.818452596303365, 1.6799591742631754, 0.8149482417475784, 1.700528267394897, -0.9085535133939237, -2.5697251171351922, 1.1875076106382403, -1.751858423330061, -1.7395899521672564, 1.7320933344379144, 0.8753568402503559, -2.5069844058884216, 0.5504132855341856, 1.2931415174914296, -1.5006657298385875, -3.6027528975350545, 0.07101807608292454, 0.2779634239975661, 0.5502043931626845, 2.422104243926836, -0.36029840591707407, -1.657283954160574, 1.7369328875167467, -0.2557556543245924, 0.6845210936487282, 1.9194094070378795, 3.0191101238234452, 1.433443881073778, 0.35438412200728914, 1.1455587301380579, -1.2594108799986774, -1.6172690303082988, -2.3868287733616658, 1.9846675827140892, -0.859301160540368, -1.714931053954122, -3.6812294305736177, 2.9673164455404355, -1.0260190463809944, 1.5082936175106019, 2.843785202466389, -0.6821414400639514, -0.47227098875664225, -0.15650115052528518, -2.877095085262525, 0.9875728585731358, -1.4713935858992115, -1.407413874658729, -0.7852672878032216, 1.5756156063741418, -0.02660588282064798, 1.5898337340551918, 0.09738390210262099, -3.246469605023016, 1.5634177021813438, 2.592214023026329, 0.06364854352554167, 0.05607215277693861, 1.92314526693855, -1.9240100771552207, 0.3736462010090023, 2.0985640292505465, 0.2963776336741143, -1.3137204035063628, -2.165864895916229, 2.328840758155575, -0.4364081946334222, -0.9610522178826374, -0.5430955495245978, -2.78577381583138, 0.3510763182687468, 1.1552139543425335, -1.5653243933821936, -0.2968767813230893, 0.09158580754370459, -0.7224429181910499, -0.019218938616055954, 1.3992377641344849, -0.22007830881957316, -3.3571986298816126, 1.4658821534672384, 0.19631147031938823, 0.9902695895667907, -2.7369396270108712, 0.3800150506554217, 0.19798619085588157, 0.189945908715662, -2.915698877245312, -2.0876680050451664, 0.14577910611222672, 0.29315368498920547, 1.27946046536632, 2.61012513221106, -1.9900459807180748, 1.244992739584434, -0.6648745380893526, 0.7910400221764157, 1.081352458744298, -0.45025699177030487, -0.43761336301962217, 1.749446072936459, 1.217253952021652, 1.6419640372125786, -0.920987917837485, 0.3063842045022904, -0.506229627243737, 0.852844814844282, 0.5485418041496616, 0.2012872597643098, -1.4593015924209352, 0.8674735558448273, -0.5952740872759964, -0.8349480019682983, 4.176294376524179, 0.008166225855484698, -0.3581546985871043, -0.9042065476795418, -0.11883433232950684, -1.359720945413771, -1.913429603697332, 0.47344289928044575, 3.4083521343899683, -0.2708189438926728, 1.5685138451047334, 0.6567009787528153, 0.5069646586745141, -1.9814597058268768, -0.7330551572688458, -0.6918030357400807, -0.3226943201938076, -0.5425023132340585, -0.6761496404126158, 0.5756593791962589, -1.5427611046364822, -0.11602775503742334, -0.16255464227488123, -0.23158765453417818, -1.3549455501727832, -0.06065440291480886, -0.0994963624815164, -0.22108974423793845, 0.620865152179654, -0.03983662096555178, -0.11090703573718987, -0.5835867354263186, -0.19818640203290577, -0.3672338223258109, -0.7612378373325056, -0.06532552032576515, -0.025616344968525186, -0.6319524070738625, -0.2976952505344933, -0.3179996205217102, 6.717517352222235, -0.09003565557188636, -0.06875437252845827, -0.0319833257109124, -0.4647338323913228, -0.06983988386089605, -0.4214036377223883, -0.5091708783612177, 0.32821140667612947, 0.6242070166352645, 1.0684644760554871, -0.4677041891950932, -1.2148157125936878, 1.2717734785492731, -0.8762179710313186, 0.67566759759692, 0.29569811478572183, 0.5110579824679599, 0.1604448330178873, 0.7834373542139453, 0.5005054450344488, 0.04550186441427862, -1.2943816958509815, 1.0025097256467745, -0.193765831424241, -0.09893229049248939, 0.5437193426332805, -0.25454395578357314, 1.0988612816698098, 0.2100937743112014, -2.1912286665045997, 0.45325129607701714, -2.0512401608258592, 0.9083794361283908, 0.09655429734703241, 0.09634303782695737, 1.4004136483566945, -1.4117172655479286, 0.04176533790860218, -1.9312693021714464, -2.3414052293442675, 3.5408770239171816, 0.34293791949972907, -1.4042307499601063, 1.103845700102738, 0.09620375795201822, 1.0161410625428715, -2.6857974632919843, 0.423646332076292, 1.4936372939133706, 0.21756332662769506, -2.726565556206216, 2.2099274953657733, 2.735871138963917, 0.5333400497967242, -0.16418780443802689, -0.29937245056042144, -1.3161317457078936, 0.10611482784296315, -2.082884118940617, 0.6186960211351055, 0.8056224522776506, -2.2142016912401754, 0.5690488150068087, -2.8966496294132393, 0.6763813410689684, -1.6528234261094066, -0.7669527067150244, 3.5515650311758993, 1.1117107182690291, 0.3031998158180796, -2.154616223304967, 0.15934182694758758, -2.773207371037749, 0.3636007546526033, 1.5336244461528772, -1.7361574720954924, -0.9632096416295601, 1.2757586233125207, -0.4902973012390972, 2.800678214189883, 0.16485481717828163, -1.8859426653757114, 1.4769664155690074, -1.0915796630919425, 1.3680177196196979, 1.8465707788783339, -1.8599816768817967, -1.7253743468928286, 1.8819448710500999, 1.8067137557439943, 1.9829138540315199, -0.9377305108861554, 0.6315303558759322, 2.046744076649521, -1.232977875560187, -0.9027340607178104, -1.1609473183874588, 0.3702294279692579, 0.7247445460880535, 0.8356689657165066, 1.2501964685057145, -3.837830268430682, 0.8633949916487925, -0.9650162094211888, 0.8777273253287726, 2.3312353125410237, -0.04014371351302229, -3.6007884929908305, 0.49803866515190054, -0.0839320575702439, 1.850361027244876, -3.047096345025454, 1.4431092327316613, 0.9172875018416143, 2.260561494748631, -0.7313574627407837, -0.9440733948960349, -1.1817559357966048, 2.4623696197940985, -0.4425812505792381, -0.6429832658516441, -1.1539498822200107, 3.4224918263151243, -0.2829227384293601, 2.109720802181262, -0.9372113302810178, -1.084552649448505, -1.597263975413294, 2.333152408478937, -0.47746808869466617, -0.2024059637286534, 0.42473655130783616, -1.4337013422724056, -1.5147646382013078, -1.5869468622753333, -0.5714729489889206, -0.508677424830842, -0.24231036050568486, 2.108963121062358, -0.5028838105755413, 0.1542250158437184, 0.878879712808387, -0.8700591439928399, -1.1108869096227691, 0.005345387688668847, 0.843902873695834, 1.1377796754756075, -0.765438350781136, 0.7802919821028709, 1.774301957589699, -0.3229547078547882, -0.8307863046150059, -0.7151479360735689, 0.11416025119293477, 2.653809827673116, 0.9978502471904036, -0.5840607245865056, -0.2426656467401109, 0.06601979835061968, -1.6572588997880466, 0.19159831724400248, -1.8693759950144442, -0.6702044544654644, -0.6297647170743202, -0.28985466697235257, 1.5757824808351828, -0.6154890701096942, 0.9941525617391536, -0.07244710379951026, -0.6753040828968032, -0.8860665121194107, -1.1077310382087295, -1.2799076101800575, 1.3106748025789399, -0.5855294632380804, -1.090699053556948, 0.9131691407256028, -0.22749852565807194, -0.6415303582587004, -0.5099746245636497, -1.0246393586460496, -1.5191358738441954, -0.10193376436672112, -0.4414505811028422, -0.17209038281706582, -2.3154307289893916, 0.5421880280203145, 1.950480088679902, 0.1772529661326974, -0.5008016220536876, 1.1369648231539808, 3.7537378418578466, 0.2027405685840672, 2.1708098628274213, 1.518238079297467, 0.0969052165820376, 0.03547348521564564, 1.3719057373634544, 1.6408453449556761, -1.4816058032480102, -0.736353577681634, -0.0454661341444745, -3.143398994415049, -3.8964855256803594, 1.1629066746575623, 0.5169901370548748, 1.4692890567768597, 0.9948636827245068, 2.8763622943865705, -1.2674760535265466, 0.2967661726577513, 0.21638802854761152, -0.145943989165935, 1.450186327845367, 0.14623931574636279, -0.6369219699611163, 1.6569221863739088, 0.07008783010936297, 0.0486495774165282, -3.298025076368751, -0.9173420235197074, 0.4128517747394528, 1.3768895255831815, 0.5225525840146532, -1.2156372917120666, -1.4772770831162128, 0.645029977288556, -0.6067789223822722, -0.8483517726706192, -0.14575857129697187, 0.9501374567330906, -0.36400374262968704, -0.9183382316243118, 0.2651948545792625, 2.4067597527544193, -1.9344069487662696, 0.8498055397555603, -0.6552578645076861, -0.2767654998066499, -0.6095906052128556, -1.7842936829891145, -1.8861302796179136, 1.1214834785012957, 0.8733084499201937, -0.7055833312179789, -0.32903506910006075, 1.088003132155886, 3.2451923706251136, 2.4128503299309543, 3.1762668355474912, -0.9586879789693167, -0.5304586365522571, -0.172276542974633, 2.929548136639853, -1.582835660433139, -1.1784967353016291, -0.09775365351763729, 2.3537176715613914, -2.3956931185578365, -1.0309480892749925, 1.4488373904744773, -0.29305852882072464, 0.4703400769978432, 1.9755070940655817, -1.529833937362335, -2.689579790851113, 1.617133189638547, 0.3525585353927248, 0.5073221702364403, 0.7464690403908282, -1.472802864579836, -1.2752538577411585, -2.534986195802837, 1.1433488591603276, -1.39123373929702]
+
+[[levels.3-09.solution.parts]]
+kind = "softmax"
+at = [864.0, 56.0]
+
+[[levels.3-09.solution.wires]]
+
+[levels.3-09.solution.wires.from]
+part = 2
+
+[levels.3-09.solution.wires.to]
+output = 0
+
+[[levels.3-09.solution.wires]]
+
+[levels.3-09.solution.wires.from]
+input = 0
+
+[levels.3-09.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-09.solution.wires]]
+
+[levels.3-09.solution.wires.from]
+part = 0
+
+[levels.3-09.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-09.solution.wires]]
+
+[levels.3-09.solution.wires.from]
+part = 1
+
+[levels.3-09.solution.wires.to.part]
+index = 2
+slot = 0
+
+[levels.3-10]
+best_error = 2.0398778542437945
+
+[[levels.3-10.board.parts]]
+kind = "context_input"
+at = [192.0, 56.0]
+
+[[levels.3-10.board.parts]]
+kind = "hidden_layer"
+at = [528.0, 56.0]
+
+[levels.3-10.board.parts.setting]
+file = "8e3f3990413dfd61"
+
+[[levels.3-10.board.parts]]
+kind = "bend"
+at = [864.0, 56.0]
+
+[[levels.3-10.board.parts]]
+kind = "score_layer"
+at = [404.0, 23.0]
+
+[levels.3-10.board.parts.setting]
+file = "dac7fff805c875ef"
+
+[[levels.3-10.board.parts]]
+kind = "softmax"
+at = [206.40771, 152.64444]
+
+[[levels.3-10.board.parts]]
+kind = "error"
+at = [325.04343, 8.0]
+
+[[levels.3-10.board.parts]]
+kind = "surprise"
+at = [80.53482, 97.21555]
+
+[[levels.3-10.board.parts]]
+kind = "hidden_layer"
+at = [90.183945, 70.0]
+
+[levels.3-10.board.parts.setting]
+file = "9af801f92927c325"
+
+[[levels.3-10.board.wires]]
+
+[levels.3-10.board.wires.from]
+part = 4
+
+[levels.3-10.board.wires.to]
+output = 0
+
+[[levels.3-10.board.wires]]
+
+[levels.3-10.board.wires.from]
+input = 0
+
+[levels.3-10.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-10.board.wires]]
+
+[levels.3-10.board.wires.from]
+part = 0
+
+[levels.3-10.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-10.board.wires]]
+
+[levels.3-10.board.wires.from]
+part = 1
+
+[levels.3-10.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-10.board.wires]]
+
+[levels.3-10.board.wires.from]
+part = 2
+
+[levels.3-10.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.3-10.board.wires]]
+
+[levels.3-10.board.wires.from]
+part = 3
+
+[levels.3-10.board.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.3-10.solution.parts]]
+kind = "context_input"
+at = [192.0, 56.0]
+
+[[levels.3-10.solution.parts]]
+kind = "hidden_layer"
+at = [528.0, 56.0]
+
+[levels.3-10.solution.parts.setting]
+file = "8e3f3990413dfd61"
+
+[[levels.3-10.solution.parts]]
+kind = "bend"
+at = [864.0, 56.0]
+
+[[levels.3-10.solution.parts]]
+kind = "score_layer"
+at = [1032.0, 56.0]
+
+[levels.3-10.solution.parts.setting]
+file = "dac7fff805c875ef"
+
+[[levels.3-10.solution.parts]]
+kind = "softmax"
+at = [1368.0, 56.0]
+
+[[levels.3-10.solution.wires]]
+
+[levels.3-10.solution.wires.from]
+part = 4
+
+[levels.3-10.solution.wires.to]
+output = 0
+
+[[levels.3-10.solution.wires]]
+
+[levels.3-10.solution.wires.from]
+input = 0
+
+[levels.3-10.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-10.solution.wires]]
+
+[levels.3-10.solution.wires.from]
+part = 0
+
+[levels.3-10.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-10.solution.wires]]
+
+[levels.3-10.solution.wires.from]
+part = 1
+
+[levels.3-10.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-10.solution.wires]]
+
+[levels.3-10.solution.wires.from]
+part = 2
+
+[levels.3-10.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.3-10.solution.wires]]
+
+[levels.3-10.solution.wires.from]
+part = 3
+
+[levels.3-10.solution.wires.to.part]
+index = 4
+slot = 0
+
+[levels.3-11]
+best_error = 2.31057819181695
+
+[[levels.3-11.board.parts]]
+kind = "context_input"
+at = [543.9803, 107.5452]
+
+[[levels.3-11.board.parts]]
+kind = "hidden_layer"
+at = [44.801006, 61.135094]
+
+[levels.3-11.board.parts.setting]
+file = "05add7f57663d4df"
+
+[[levels.3-11.board.parts]]
+kind = "bend"
+at = [864.0, 56.0]
+
+[[levels.3-11.board.parts]]
+kind = "score_layer"
+at = [1032.0, 56.0]
+
+[levels.3-11.board.parts.setting]
+file = "793865bfc3433dae"
+
+[[levels.3-11.board.parts]]
+kind = "softmax"
+at = [451.2042, 156.0]
+
+[[levels.3-11.board.parts]]
+kind = "context_input"
+at = [356.45816, 22.357824]
+
+[[levels.3-11.board.parts]]
+kind = "score_layer"
+at = [330.0, 23.0]
+
+[levels.3-11.board.parts.setting]
+file = "86e2fd4f9ad7e205"
+
+[[levels.3-11.board.parts]]
+kind = "divide"
+at = [342.46207, 122.0]
+
+[[levels.3-11.board.wires]]
+
+[levels.3-11.board.wires.from]
+part = 4
+
+[levels.3-11.board.wires.to]
+output = 0
+
+[[levels.3-11.board.wires]]
+
+[levels.3-11.board.wires.from]
+input = 0
+
+[levels.3-11.board.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-11.board.wires]]
+
+[levels.3-11.board.wires.from]
+part = 0
+
+[levels.3-11.board.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-11.board.wires]]
+
+[levels.3-11.board.wires.from]
+part = 1
+
+[levels.3-11.board.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-11.board.wires]]
+
+[levels.3-11.board.wires.from]
+part = 2
+
+[levels.3-11.board.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.3-11.board.wires]]
+
+[levels.3-11.board.wires.from]
+part = 3
+
+[levels.3-11.board.wires.to.part]
+index = 4
+slot = 0
+
+[[levels.3-11.solution.parts]]
+kind = "context_input"
+at = [192.0, 56.0]
+
+[[levels.3-11.solution.parts]]
+kind = "hidden_layer"
+at = [528.0, 56.0]
+
+[levels.3-11.solution.parts.setting]
+file = "05add7f57663d4df"
+
+[[levels.3-11.solution.parts]]
+kind = "bend"
+at = [864.0, 56.0]
+
+[[levels.3-11.solution.parts]]
+kind = "score_layer"
+at = [1032.0, 56.0]
+
+[levels.3-11.solution.parts.setting]
+file = "793865bfc3433dae"
+
+[[levels.3-11.solution.parts]]
+kind = "softmax"
+at = [1368.0, 56.0]
+
+[[levels.3-11.solution.wires]]
+
+[levels.3-11.solution.wires.from]
+part = 4
+
+[levels.3-11.solution.wires.to]
+output = 0
+
+[[levels.3-11.solution.wires]]
+
+[levels.3-11.solution.wires.from]
+input = 0
+
+[levels.3-11.solution.wires.to.part]
+index = 0
+slot = 0
+
+[[levels.3-11.solution.wires]]
+
+[levels.3-11.solution.wires.from]
+part = 0
+
+[levels.3-11.solution.wires.to.part]
+index = 1
+slot = 0
+
+[[levels.3-11.solution.wires]]
+
+[levels.3-11.solution.wires.from]
+part = 1
+
+[levels.3-11.solution.wires.to.part]
+index = 2
+slot = 0
+
+[[levels.3-11.solution.wires]]
+
+[levels.3-11.solution.wires.from]
+part = 2
+
+[levels.3-11.solution.wires.to.part]
+index = 3
+slot = 0
+
+[[levels.3-11.solution.wires]]
+
+[levels.3-11.solution.wires.from]
+part = 3
+
+[levels.3-11.solution.wires.to.part]
+index = 4
+slot = 0
+
+[levels.3-12.board]
+code = """
+def make_name():
+    last = [0, 0, 0]
+    name = []
+    while True:
+        letter = pick(guess(last), roll())
+        if letter == 0:
+            return name
+        name.append(letter)
+        last = [last[1], last[2], letter]
+"""
+
+[levels.3-12.solution]
+code = """
+def make_name():
+    last = [0, 0, 0]
+    name = []
+    while True:
+        letter = pick(guess(last), roll())
+        if letter == 0:
+            return name
+        name.append(letter)
+        last = [last[1], last[2], letter]
+"""
+
+[levels.skip-1-05-and-1-06.board]
+wires = []
+
+[[levels.skip-1-05-and-1-06.board.parts]]
+kind = "error"
+at = [218.0, 56.0]
+
+[[levels.skip-1-05-and-1-06.board.parts]]
+kind = "multiply"
+at = [716.0, 323.0]
+
+[[levels.skip-1-05-and-1-06.board.parts]]
+kind = "multiply"
+at = [716.0, 190.22304]
+
+[levels.skip-2-01-and-2-02.board]
+wires = []
+
+[[levels.skip-2-01-and-2-02.board.parts]]
+kind = "add"
+at = [1067.0103, 613.0]
+
+[[levels.skip-2-01-and-2-02.board.parts]]
+kind = "dot"
+at = [254.30186, 412.15326]
+
+[[levels.skip-2-01-and-2-02.board.parts]]
+kind = "dial"
+at = [16.0, 271.7429]
+setting = 0.0
+
+[levels.skip-3-04-and-3-05.board]
+wires = []
+
+[[levels.skip-3-04-and-3-05.board.parts]]
+kind = "neuron_backward"
+at = [1065.3912, 510.0]
+
+[[levels.skip-3-04-and-3-05.board.parts]]
+kind = "count_table"
+at = [142.44858, 576.0]
+
+[[levels.skip-3-04-and-3-05.board.parts]]
+kind = "letter_input"
+at = [886.0, 56.0]
+
+# end of save
