@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-038
-- Last done: BAB-037
+- Next: BAB-039
+- Last done: BAB-038
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -21,14 +21,8 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
-- [ ] BAB-038: Add sound
-  - Blocked: the user has to hear it and agree. Everything else is built and checked.
-  - Spec: Playing a level, Sound, Babbage's voice as sound, Volume · Files: `game/sound/`
-  - Note: to hear Babbage without playing through, open a finished save (see `finish_game` in AGENTS.md), then 3.12 and “End of chapter”. Each effect is one line in `make_effects` in `sounds.gd`, and the voice is `make_letters` below it. There is no music, and turning a dial is silent; ask whether the user misses either.
-  - Done when: the user has heard connecting, a refused wire, passing, failing, and Babbage's names, and agrees with how they sound.
-
 - [ ] BAB-039: Finish the look
-  - Spec: Playing a level · Depends on: BAB-038
+  - Spec: Playing a level
   - Files: `game/project.godot`, `game/export_presets.cfg`, `game/map/`, `game/look/`
   - Note: the game still has Godot's own icon. Babbage's face from the endings could be the new one. The map is a plain list of 33 cards. Use the save that `finish_game` writes (see AGENTS.md) to take a picture of every real level, because the current pictures use changed ones. The look is the user's call: show them the pictures and ask what seems unfinished before changing the map.
   - Done when: the window, the taskbar, and the Windows file show the game's own icon; in pictures of the map, all 33 levels, and the three endings at 1040 × 600, 1280 × 720, and 1920 × 1080 no text is cut off or overlaps; everything on the user's list is fixed or recorded as left out.
@@ -57,7 +51,7 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-038 to BAB-041, BAB-045, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-039 to BAB-041, BAB-045, and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version
