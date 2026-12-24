@@ -121,6 +121,7 @@ func respond_to_turn(event: InputEventKey, turns: Dictionary[StringName, int], s
 
 
 func _notification(what: int) -> void:
+	ScreenReader.report_part_in_view(self, what)
 	if what == NOTIFICATION_FOCUS_EXIT:
 		settle()
 	if what == NOTIFICATION_FOCUS_ENTER or what == NOTIFICATION_FOCUS_EXIT:

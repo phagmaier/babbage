@@ -48,7 +48,7 @@ static func picture_extent(board: Board, id: int) -> Vector2:
 
 
 func add_dial_count(count: String, at: Vector2) -> void:
-	var label := Label.new()
+	var label := SpokenLabel.new()
 	label.text = "%s dials" % count
 	label.theme_type_variation = GameTheme.NODE_TITLE
 	label.position = at

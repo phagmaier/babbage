@@ -13,5 +13,6 @@ func be_pressed(_request: Variant) -> void:
 
 
 func _notification(what: int) -> void:
+	ScreenReader.report_part_in_view(self, what)
 	if what == NOTIFICATION_ACCESSIBILITY_UPDATE:
 		ScreenReader.offer_responses(self)

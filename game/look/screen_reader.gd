@@ -1,5 +1,7 @@
 class_name ScreenReader
 
+const SMALLEST_PART := Vector2.ONE
+
 
 static func list_all_inside(view: Control) -> void:
 	AccessibilityServer.update_set_flag(
@@ -35,3 +37,30 @@ static func can_be_used(control: Control) -> bool:
 	if control is TextEdit and not control.editable:
 		return false
 	return control.get_focus_mode_with_override() != Control.FOCUS_NONE
+
+
+static func report_part_in_view(control: Control, what: int) -> void:
+	match what:
+		Node.NOTIFICATION_ENTER_TREE:
+			control.set_notify_transform(true)
+		CanvasItem.NOTIFICATION_TRANSFORM_CHANGED:
+			control.queue_accessibility_update()
+		Node.NOTIFICATION_ACCESSIBILITY_UPDATE:
+			AccessibilityServer.update_set_bounds(
+				control.get_accessibility_element(), part_in_view(control)
+			)
+
+
+static func part_in_view(control: Control) -> Rect2:
+	var part := control.get_global_rect()
+	var around := control.get_parent_control()
+	while around:
+		if around is ScrollContainer or around.clip_contents:
+			part = nearest_part(part, around.get_global_rect())
+		around = around.get_parent_control()
+	return Rect2(part.position - control.global_position, part.size)
+
+
+static func nearest_part(rect: Rect2, view: Rect2) -> Rect2:
+	var start := rect.position.clamp(view.position, view.end - SMALLEST_PART)
+	return Rect2(start, rect.end.clamp(start + SMALLEST_PART, view.end) - start)

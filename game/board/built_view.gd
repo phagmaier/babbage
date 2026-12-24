@@ -102,7 +102,7 @@ func add_slot(slot: int, middle: float, input_names: PackedStringArray) -> void:
 
 
 func add_name(text: String, left: float, middle: float) -> Label:
-	var label := Label.new()
+	var label := SpokenLabel.new()
 	label.text = text
 	label.theme_type_variation = GameTheme.NODE_TITLE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

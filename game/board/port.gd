@@ -68,6 +68,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	ScreenReader.report_part_in_view(self, what)
 	match what:
 		NOTIFICATION_MOUSE_ENTER:
 			is_hovered = true

@@ -54,6 +54,7 @@ const LONGEST_DRAG_IN_MILLISECONDS := 5000
 const MOST_WHEEL_TURNS := 60
 const SECONDS_FOR_SOUNDS_TO_STOP := 0.5
 const CLICK := AccessibilityServer.ACTION_CLICK
+const FOCUS := AccessibilityServer.ACTION_FOCUS
 const SET_VALUE := AccessibilityServer.ACTION_SET_VALUE
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 const WIDESCREEN_LAPTOP := Vector2(1366, 768)
@@ -1845,14 +1846,13 @@ func expect_screen_reader_keeps_up(title: String) -> void:
 	).map(func(button: Button) -> String: return button.accessibility_name), [])
 	expect("%s: a screen reader can open what scrolls into view" % title, controls.filter(
 		func(control: Control) -> bool:
-			return (
-				control is ScrollContainer and control is not ReadableScroll
-				or control is ItemList and control is not SymbolList
-			)
+			return control is ItemList or control is ScrollContainer and control is not ReadableScroll
 	).map(path_in_game), [])
 	expect("%s: a screen reader lists everything named" % title, controls.filter(
 		func(control: Control) -> bool:
-			var has_role := control is Picture or control is Port or control is DialKnob
+			var has_role := (
+				control is Picture or control is Port or control is DialKnob or control is SymbolList
+			)
 			return control.get_class() == "Control" and control.accessibility_name and not has_role
 	).map(path_in_game), [])
 	expect("%s: a screen reader can use nothing that is locked" % title, controls.filter(
@@ -1867,8 +1867,25 @@ func expect_screen_reader_keeps_up(title: String) -> void:
 		func(control: Control) -> bool:
 			return control is Label and control.accessibility_name and control is not SpokenLabel
 	).map(path_in_game), [])
+	expect("%s: pointing on the board finds what is in view" % title, controls.filter(
+		func(control: Control) -> bool:
+			return is_read_on_board(control) and not control.is_transform_notification_enabled()
+	).map(path_in_game), [])
 	expect("%s: a screen reader's list goes on to its end" % title,
 		controls.filter(ends_the_list_early).map(path_in_game), [])
+
+
+func is_read_on_board(control: Control) -> bool:
+	var is_read := (
+		control is Label or control is BaseButton or control is LineEdit or control is Panel
+		or control is Port or control is DialKnob
+	)
+	var above := control.get_parent()
+	while is_read and above:
+		if above is BoardScroll:
+			return true
+		above = above.get_parent()
+	return false
 
 
 func ends_the_list_early(control: Control) -> bool:
@@ -2391,13 +2408,21 @@ func check_reading_by_keyboard() -> void:
 	reach(reader.places)
 	for place in 6:
 		player.press(KEY_RIGHT)
-	expect("the Right key goes on to the next row", reader.places.get_selected_items(), PackedInt32Array([5]))
+	expect("the Right key goes on to the next row", reader.places.marked, 5)
 	for place in 2:
 		player.press(KEY_LEFT)
-	expect("the Left key goes back to the row before", reader.places.get_selected_items(), PackedInt32Array([3]))
+	expect("the Left key goes back to the row before", reader.places.marked, 3)
 	expect("the arrow keys stay in the list", root.gui_get_focus_owner(), reader.places)
 	player.type("q")
-	expect("a letter key jumps to its place", reader.places.get_selected_items(), PackedInt32Array([17]))
+	expect("a letter key jumps to its place", reader.places.marked, 17)
+	var visited := []
+	for key: Key in [KEY_DOWN, KEY_UP, KEY_PAGEUP, KEY_PAGEDOWN, KEY_E, KEY_E, KEY_Q]:
+		if key in [KEY_E, KEY_Q]:
+			player.type(OS.get_keycode_string(key).to_lower())
+		else:
+			player.press(key)
+		visited.append(reader.places.marked)
+	expect("the other keys move by rows and through the letters", visited, [21, 17, 1, 17, 0, 5, 17])
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("27 places fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
 	expect("no place is cut off", places_cut_off(), [])
@@ -2405,7 +2430,7 @@ func check_reading_by_keyboard() -> void:
 	reach(card(1))
 	player.press(KEY_ENTER)
 	expect("another case is read right away", [places_read()[0], places_read()[17]], ["end 1", "q 0"])
-	expect("the chosen place stays chosen", reader.places.get_selected_items(), PackedInt32Array([17]))
+	expect("the chosen place stays chosen", reader.places.marked, 17)
 
 
 func check_counts() -> void:
@@ -2874,7 +2899,7 @@ func check_learning_to_count() -> void:
 func check_comparing_letters() -> void:
 	await resize_window(ROOMY_WINDOW)
 	var letters := level.gaps.letters
-	expect("the first case is the chosen letter", letters.selected_place(), Q)
+	expect("the first case is the chosen letter", letters.marked, Q)
 	expect("learned and counted chances are side by side", [level.list_reader.heading.text, places_read()[U]],
 		["Learned, counted after “q”", "u 0.96, 0.97"])
 	reach(letters)
@@ -2882,7 +2907,7 @@ func check_comparing_letters() -> void:
 	expect("typing a letter chooses it", input_view(0).value_labels[0].text, "a (1)")
 	player.press(KEY_LEFT)
 	await process_frame
-	expect("the end mark can be chosen by keyboard", [letters.selected_place(), input_view(0).value_labels[0].text,
+	expect("the end mark can be chosen by keyboard", [letters.marked, input_view(0).value_labels[0].text,
 		level.list_reader.heading.text], [0, "end (0)", "Learned, counted after the end mark"])
 	expect("the heading fits", text_box(level.list_reader.heading).size.x < level.list_reader.size.x, true)
 	expect("a pair is never cut off", places_cut_off(), [])
@@ -2890,10 +2915,17 @@ func check_comparing_letters() -> void:
 	expect("the next letter follows", input_view(0).value_labels[0].text, "a (1)")
 	player.click(board.parts.get_child(1).global_position + Vector2(60, 12))
 	expect("the scores can still be read", level.list_reader.heading.text, "Place by place: Letter layer")
-	var x_box := letters.get_item_rect(X)
+	var x_box := letters.box_of(X)
 	player.click(letters.global_position + x_box.get_center())
 	expect("choosing a letter goes back to comparing", [level.list_reader.heading.text, input_view(0).value_labels[0].text],
 		["Learned, counted after “x”", "x (24)"])
+	ScreenReader.use(letters, CLICK, Q)
+	expect("a letter pressed through a screen reader is shown", [letters.marked,
+		level.list_reader.heading.text, input_view(0).value_labels[0].text], [Q, "Learned, counted after “q”", "q (17)"])
+	reach(level.run_button)
+	ScreenReader.use(letters, FOCUS, X)
+	expect("a letter reached through a screen reader is shown", [letters.marked, root.gui_get_focus_owner(),
+		input_view(0).value_labels[0].text], [X, letters, "x (24)"])
 
 
 func check_learning_lock() -> void:
@@ -2923,7 +2955,7 @@ func check_learning_lock() -> void:
 		board.parts.get_child_count(), level.reset.choices.is_visible_in_tree(), panel.step_size.text, panel.rounds.text],
 		[true, 3, false, "5", "100000"])
 	var letters := level.gaps.letters
-	player.click(letters.global_position + letters.get_item_rect(1).get_center())
+	player.click(letters.global_position + letters.box_of(1).get_center())
 	expect("another letter can still be looked at", input_view(0).value_labels[0].text, "a (1)")
 	player.click(player.center(level.run_button))
 	await wait_for_round(paused_at + 5)
@@ -3322,6 +3354,18 @@ func check_wide_board_by_keyboard() -> void:
 	await process_frame
 	expect("a part moved by keyboard stays in view", is_on_view(parts[-1]), true)
 	expect("the output makes way for it", parts_at_ends(), [])
+	expect("a screen reader finds all of a part in view", ScreenReader.part_in_view(parts[-1]),
+		Rect2(Vector2.ZERO, parts[-1].size))
+	expect("some parts are out of view", is_on_view(input_view(0)), false)
+	expect("a screen reader finds nothing beside the board", found_beside_board(), [])
+
+
+func found_beside_board() -> Array:
+	var view := board.scroll.get_global_rect().grow(1)
+	return board.field.find_children("*", "Control", true, false).filter(func(control: Control) -> bool:
+		var part := ScreenReader.part_in_view(control)
+		return not view.encloses(Rect2(control.global_position + part.position, part.size))
+	).map(path_in_game)
 
 
 func check_old_arrangement() -> void:
@@ -3606,7 +3650,7 @@ func shown_error() -> float:
 
 
 func gaps_shown() -> Array:
-	return Array(level.gaps.letters.shown_texts())
+	return Array(level.gaps.letters.texts)
 
 
 func unusable_numbers(shown: BoardView) -> Array:
@@ -4078,9 +4122,9 @@ func texts_cut_off(places: SymbolList) -> Array:
 	var font := places.get_theme_font(&"font")
 	var font_size := places.get_theme_font_size(&"font_size")
 	var cut_off := []
-	for place in places.item_count:
-		var shown := places.get_item_rect(place, false)
-		var text := places.get_item_text(place)
+	for place in places.texts.size():
+		var shown := places.box_of(place)
+		var text := places.texts[place]
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		if not room.encloses(shown) or width > shown.size.x:
 			cut_off.append(text)

@@ -16,7 +16,7 @@ var level: Level
 func _ready() -> void:
 	letters.accessibility_name = heading.text
 	letters.resized.connect(share_out_columns)
-	letters.item_selected.connect(
+	letters.place_chosen.connect(
 		func(letter: int) -> void: letter_chosen.emit(level.case_with_letter(letter))
 	)
 
@@ -41,8 +41,8 @@ func show_gaps(board: Board) -> void:
 	letters.show_texts(texts)
 	for letter in level.symbols():
 		var is_close := likeness != null and likeness.is_close_after(letter)
-		letters.set_item_custom_bg_color(letter, CLOSE_SHADE if is_close else Color.TRANSPARENT)
+		letters.shade(letter, CLOSE_SHADE if is_close else Color.TRANSPARENT)
 
 
 func choose(case_index: int) -> void:
-	letters.select(level.letter_in(case_index))
+	letters.mark(level.letter_in(case_index))

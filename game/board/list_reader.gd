@@ -63,8 +63,8 @@ func shade_list(view: BoardView, outlet: Vector2i) -> void:
 
 func shade_places(shares: PackedFloat64Array, color: Color) -> void:
 	for place in shares.size():
-		places.set_item_custom_bg_color(place, Color(color, shares[place] * STRONGEST_SHADE))
+		places.shade(place, Color(color, shares[place] * STRONGEST_SHADE))
 
 
 func shown_places() -> PackedStringArray:
-	return places.shown_texts()
+	return places.texts

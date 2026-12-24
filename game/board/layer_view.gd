@@ -47,7 +47,7 @@ static func create_layer(board: Board, id: int) -> LayerView:
 
 
 func add_name(text: String, room: Rect2) -> void:
-	var label := Label.new()
+	var label := SpokenLabel.new()
 	label.text = text
 	label.theme_type_variation = GameTheme.NODE_TITLE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

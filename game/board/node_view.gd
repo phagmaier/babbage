@@ -11,7 +11,7 @@ var title: String
 var input_ports: Array[Port] = []
 var output_ports: Array[Port] = []
 var output_names: PackedStringArray
-var title_label := Label.new()
+var title_label := SpokenLabel.new()
 var value_labels: Array[Label] = []
 
 
@@ -92,3 +92,7 @@ func make_room_for_list(label: Label, is_list: bool) -> void:
 	label.reset_size()
 	if is_list:
 		label.size.x = size.x - label.position.x - PORT_OVERHANG
+
+
+func _notification(what: int) -> void:
+	ScreenReader.report_part_in_view(self, what)
