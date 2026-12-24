@@ -129,7 +129,7 @@ func make_room_for_list(label: Label, is_list: bool) -> void:
 func add_open_button() -> void:
 	open_button.text = "Open"
 	open_button.theme_type_variation = GameTheme.SMALL_BUTTON
-	open_button.accessibility_name = "Open %s to see your wiring inside" % title
+	open_button.accessibility_name = title
 	open_button.tooltip_text = "See your wiring inside"
 	open_button.size = OPEN_EXTENT
 	open_button.position = Vector2(size.x - OPEN_RIGHT_GAP, 4)

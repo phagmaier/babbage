@@ -1751,6 +1751,7 @@ func ends_inside() -> Array:
 
 
 func picture(title: String) -> void:
+	expect_screen_reader_keeps_up(title)
 	var folder := OS.get_environment(PICTURE_FOLDER)
 	if not folder:
 		return
@@ -1760,6 +1761,18 @@ func picture(title: String) -> void:
 	var shown := Rect2i(main.get_global_rect())
 	var path := folder.path_join("%s.png" % title)
 	expect("%s is saved" % path, root.get_texture().get_image().get_region(shown).save_png(path), OK)
+
+
+func expect_screen_reader_keeps_up(title: String) -> void:
+	var controls := main.find_children("*", "Control", true, false)
+	expect("%s: a screen reader is told when anything hides" % title, controls.filter(
+		func(control: Control) -> bool:
+			return not control.visibility_changed.is_connected(control.queue_accessibility_update)
+	).size(), 0)
+	expect("%s: no button is read twice" % title, controls.filter(
+		func(control: Control) -> bool:
+			return control is Button and control.text and control.accessibility_name.containsn(control.text)
+	).map(func(button: Button) -> String: return button.accessibility_name), [])
 
 
 func tilt(line: PackedVector2Array) -> float:

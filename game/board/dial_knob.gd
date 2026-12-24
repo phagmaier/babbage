@@ -41,9 +41,8 @@ func _init() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_VSIZE
 
 
-func show_setting(new_setting: float, text: String) -> void:
+func show_setting(new_setting: float) -> void:
 	setting = new_setting
-	accessibility_name = "Turn this dial, now at %s" % text
 	queue_redraw()
 
 

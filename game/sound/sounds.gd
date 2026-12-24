@@ -38,6 +38,13 @@ func _ready() -> void:
 	add_child(voice)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ACCESSIBILITY_UPDATE:
+		AccessibilityServer.update_set_flag(
+			get_accessibility_element(), AccessibilityServer.FLAG_HIDDEN, true
+		)
+
+
 static func make_effects() -> void:
 	effects = {
 		Effect.CONNECTED: Tone.struck({0.0: 587.0}, 0.16, 0.4),

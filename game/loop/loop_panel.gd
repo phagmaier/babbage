@@ -41,7 +41,7 @@ func open(level: Level, steps: PackedStringArray) -> void:
 func offer_step(step: String) -> void:
 	var button := Button.new()
 	button.text = LoopRun.step_title(step)
-	button.accessibility_name = "Add a step: %s" % button.text
+	button.accessibility_name = "Add a step"
 	button.pressed.connect(func() -> void: add_step(step, not button.has_focus(true)))
 	step_buttons[step] = button
 	buttons.add_child(button)

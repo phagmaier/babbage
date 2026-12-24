@@ -46,7 +46,6 @@ func share_out() -> void:
 	more_button.visible = count_in_rows < row_buttons.size()
 	for index in row_buttons.size():
 		row_buttons[index].visible = index < count_in_rows
-		row_buttons[index].queue_accessibility_update()
 		drawer_buttons[index].visible = index >= count_in_rows
 
 
@@ -78,7 +77,6 @@ func show_drawer(is_open: bool) -> void:
 	if not is_open:
 		more_button.focus_next = NodePath()
 		drawer.hide()
-		drawer.queue_accessibility_update()
 		return
 	put_drawer_in_tab_order()
 	drawer.show()

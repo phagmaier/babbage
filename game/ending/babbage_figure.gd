@@ -85,7 +85,7 @@ func take_dials(solved_dials: PackedFloat64Array) -> void:
 func show_wakefulness(amount: float) -> void:
 	wakefulness = amount
 	for index in knobs.size():
-		knobs[index].show_setting(settings[index] * amount, "%.2f" % settings[index])
+		knobs[index].show_setting(settings[index] * amount)
 	queue_redraw()
 
 

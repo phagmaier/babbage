@@ -15,6 +15,10 @@ var ending: EndingView
 @onready var sounds: Sounds = $Sounds
 
 
+func _enter_tree() -> void:
+	get_tree().node_added.connect(tell_screen_reader_when_hidden)
+
+
 func _ready() -> void:
 	theme = GameTheme.build()
 	get_window().min_size = SMALLEST_WINDOW
@@ -22,6 +26,11 @@ func _ready() -> void:
 	sounds.open(save_path.get_base_dir().path_join(SoundSettings.FILE_NAME))
 	map.level_chosen.connect(open_level)
 	map.open(campaign, sounds)
+
+
+func tell_screen_reader_when_hidden(node: Node) -> void:
+	if node is CanvasItem and not node.visibility_changed.is_connected(node.queue_accessibility_update):
+		node.visibility_changed.connect(node.queue_accessibility_update)
 
 
 func open_campaign() -> Campaign:

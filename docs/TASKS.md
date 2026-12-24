@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-045
-- Last done: BAB-039
+- Next: BAB-046
+- Last done: BAB-045
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -21,10 +21,10 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
-- [ ] BAB-045: Keep hidden things from a screen reader
-  - Spec: Playing a level, Toolbox · Files: `game/main.gd`, `game/level/`, `game/board/`, `game/loop/`
-  - Note: found during BAB-036. While a level is open, a screen reader still lists the map's cards and “Reset all progress”, because hiding a control doesn't take it off the list (see Toolbox in SPEC.md). Other places that hide controls weren't checked. Godot also adds a button's text to its accessible name, so “Open Step to see your wiring inside: Open” is read out, and “Add a step” in the loop is built the same way. Babbage's dials are only decoration, on the map and in the endings, but each is named like a dial that can be turned. Godot from Nix doesn't reach a screen reader; the Linux download does, with `--accessibility always`.
-  - Done when: on the map, in a level, inside an opened part, and in an ending, a screen reader lists only the controls that are shown; no button's text is read twice.
+- [ ] BAB-046: Let a screen reader reach everything that is shown
+  - Spec: Playing a level, Reading long lists · Files: `game/look/scroll_view.gd`, `game/board/`, `game/map/`, `game/training/`, `game/ending/babbage_figure.gd`
+  - Note: found during BAB-045, and older than it. After the map scrolled to its end, a screen reader was told of 61 items there but couldn't open 50 of them. In 1.2, opened from that map, it couldn't open 4 of the 6 items on the board. The cause isn't known. Also, Babbage and the training plot have spoken descriptions, but they are never listed, because Godot gives a plain control the role of a container, which is left out unless it has the focus. The map of cases is built the same way but wasn't checked. To read the list, run the game with Godot's official Linux template and `--accessibility always`, and walk it with `Atspi` from Python. Give each run its own display number and D-Bus session, or runs read each other's windows.
+  - Done when: after scrolling the map and a level, every item a screen reader is told of can be opened, and what is in view is listed; the pictures that have a description are listed with it.
 
 - [ ] BAB-040: Decide what to do when Babbage makes up a rude word
   - Blocked: the user decides whether to filter. Recommended: skip words from a short list and roll again, because the ending is the moment players will share.
@@ -45,7 +45,7 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-040, BAB-041, BAB-045, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-040, BAB-041, BAB-046, and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version
