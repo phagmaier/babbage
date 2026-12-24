@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-037
-- Last done: BAB-036
+- Next: BAB-038
+- Last done: BAB-037
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -21,19 +21,13 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
-- [ ] BAB-037: Let a machine be bigger than the window
-  - Spec: Smallest window, Opening size, Toolbox, Save file, Training
-  - Files: `game/board/`, `game/level/`, `game/checks/`, `docs/SPEC.md`
-  - Note: today a part is pushed back inside the visible board, so parts pile up. Measured with the two-row toolbox by adding each level's solution in order: parts overlap in 2.10, 3.10, and 3.11 in every window up to 1366 × 768, at 1280 × 720 also in 2.6, 3.2, and 3.6, and at 1040 × 600 in nearly every level from 1.2 on. The surprise challenge wasn't measured again. In 3.10 they can then only be wired by keyboard. The drawer of the toolbox lies in `Surface`, so it must not scroll with the board. A board that scrolls sideways keeps text readable, which zooming out wouldn't. New parts land in the middle, then right, then left, so wires cross even on a big screen; placing them from input to output would help.
-  - Done when: at 1040 × 600, 1280 × 720, and 1366 × 768 the machines of 2.6, 2.10, 3.8 to 3.10, and the surprise challenge can be built with the mouse alone, with no part over another or under an end of the board; moving the focus or dragging a wire to the edge brings hidden parts into view; Train and the result can be reached; boards from older saves keep their arrangement; looking around still works while the board is locked for training.
-
 - [ ] BAB-038: Add sound
   - Spec: Engine, Playing a level, Story · Files: a new folder in `game/`, `game/map/`, `game/checks/`
   - Note: there is no sound yet. Effects made by code need no licence and fit the drawn look. Assume short effects and Babbage's voice in the chapter 3 ending, without music, unless the user wants it. How it feels is the user's call, so let them play it before this closes. The volume shouldn't be in `progress.toml`, because resetting all progress would reset it too.
   - Done when: connecting, a refused wire, passing, failing, and Babbage's names each have their own sound; turning a dial or training for a minute doesn't become tiresome; the volume can be changed and muted with mouse or keyboard and is kept after a restart; nothing is told by sound alone; the game runs without a sound device; the user has heard it and agrees.
 
 - [ ] BAB-039: Finish the look
-  - Spec: Playing a level · Depends on: BAB-037, BAB-038
+  - Spec: Playing a level · Depends on: BAB-038
   - Files: `game/project.godot`, `game/export_presets.cfg`, `game/map/`, `game/look/`
   - Note: the game still has Godot's own icon. Babbage's face from the endings could be the new one. The map is a plain list of 33 cards. Use the save that `finish_game` writes (see AGENTS.md) to take a picture of every real level, because the current pictures use changed ones. The look is the user's call: show them the pictures and ask what seems unfinished before changing the map.
   - Done when: the window, the taskbar, and the Windows file show the game's own icon; in pictures of the map, all 33 levels, and the three endings at 1040 × 600, 1280 × 720, and 1920 × 1080 no text is cut off or overlaps; everything on the user's list is fixed or recorded as left out.
@@ -56,13 +50,13 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: the choices are in SPEC.md and no longer open questions; the repository has the chosen licence; both downloads hold every notice they need, and the check fails if one is missing.
 
 - [ ] BAB-042: Watch newcomers play the whole game
-  - Blocked: needs BAB-037 and at least two people who know algebra but not machine learning. One of them should use Windows.
+  - Blocked: needs at least two people who know algebra but not machine learning. One of them should use Windows.
   - Spec: Acceptance (1.1 to 3.12 using only what the game teaches), Open questions (difficulty)
   - Note: BAB-012 can still happen earlier with chapter 1 alone. Turing Complete lost players around 70% of the way, so look closely at 3.6 to 3.10.
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-037 to BAB-041, BAB-045, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-038 to BAB-041, BAB-045, and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version

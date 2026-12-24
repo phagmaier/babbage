@@ -1,7 +1,7 @@
-[gd_scene load_steps=20 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
-[ext_resource type="Script" path="res://level/brief.gd" id="2"]
+[ext_resource type="Script" path="res://look/scroll_view.gd" id="2"]
 [ext_resource type="PackedScene" path="res://board/board.tscn" id="3"]
 [ext_resource type="Script" path="res://look/confirm_button.gd" id="4"]
 [ext_resource type="Script" path="res://level/curve_panel.gd" id="5"]
@@ -26,6 +26,12 @@ content_margin_top = 6.0
 content_margin_right = 6.0
 content_margin_bottom = 6.0
 
+[sub_resource type="StyleBoxEmpty" id="2"]
+content_margin_left = 14.0
+content_margin_top = 7.0
+content_margin_right = 14.0
+content_margin_bottom = 7.0
+
 [node name="Level" type="HBoxContainer"]
 anchors_preset = 15
 anchor_right = 1.0
@@ -42,12 +48,12 @@ theme_override_constants/separation = 16
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 3
-focus_mode = 2
+theme_override_styles/panel = SubResource("2")
 follow_focus = true
-draw_focus_border = true
 horizontal_scroll_mode = 0
 accessibility_name = "About this level"
 script = ExtResource("2")
+always_takes_focus = true
 
 [node name="Text" type="VBoxContainer" parent="Side/Brief"]
 layout_mode = 2
@@ -291,6 +297,8 @@ size_flags_horizontal = 3
 theme_override_styles/panel = SubResource("1")
 follow_focus = true
 horizontal_scroll_mode = 0
+accessibility_name = "Board and results"
+script = ExtResource("2")
 
 [node name="Content" type="VBoxContainer" parent="Work"]
 layout_mode = 2
@@ -532,6 +540,15 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 text = "Back to your board"
+
+[node name="InsideRoom" type="ScrollContainer" parent="Inside"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("1")
+horizontal_scroll_mode = 0
+accessibility_name = "Your wiring inside"
+script = ExtResource("2")
 
 [node name="Problem" type="Label" parent="."]
 unique_name_in_owner = true

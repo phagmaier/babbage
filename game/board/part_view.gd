@@ -11,6 +11,7 @@ signal typed(part: PartView, dial: int, text: String)
 const EXTENT := Vector2(144, 84)
 const KEYBOARD_STEP := 24.0
 const MARGIN := Vector2(16, 8)
+const FARTHEST := Vector2(8000, 4000)
 const FIRST_INPUT_TOP := 9.0
 const INPUT_SPACING := 34.0
 const DIRECTIONS := {
@@ -24,7 +25,6 @@ const ORDINALS: Array[String] = ["First", "Second", "Third"]
 var remove_button: RemoveButton
 var grab_offset := Vector2.ZERO
 var is_grabbed := false
-var home := Vector2.ZERO
 var dials: Array[DialControl] = []
 
 
@@ -79,18 +79,13 @@ func add_remove_button() -> void:
 
 
 func place(at: Vector2) -> void:
-	home = within_board(at)
-	position = home
+	position = within_board(at)
 	moved.emit(self)
-
-
-func fit_to_board() -> void:
-	position = within_board(home)
 
 
 func within_board(at: Vector2) -> Vector2:
 	var room: Vector2 = get_parent_control().size - size - MARGIN
-	return at.min(room).max(MARGIN)
+	return at.min(room).clamp(MARGIN, FARTHEST)
 
 
 func let_go() -> void:

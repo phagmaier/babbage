@@ -78,9 +78,9 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		hover(wire_near(event.position))
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		accept_event()
 		var wire := wire_near(event.position)
 		if wire and not draft:
+			accept_event()
 			wire_chosen.emit(wire.target)
 		else:
 			background_pressed.emit()

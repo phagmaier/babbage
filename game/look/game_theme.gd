@@ -15,6 +15,7 @@ const SPOKEN := &"SpokenLabel"
 const PRIMARY_BUTTON := &"PrimaryButton"
 const SMALL_BUTTON := &"SmallButton"
 const PART_DRAWER := &"PartDrawer"
+const BOARD_SCROLL := &"BoardScroll"
 const CASE_CARD := &"CaseCard"
 const PASSED_CASE := &"PassedCase"
 const MISSED_CASE := &"MissedCase"
@@ -39,6 +40,7 @@ static func build() -> Theme:
 	add_panel(theme, PART_PANEL, Palette.PART_EDGE)
 	add_panel(theme, END_PANEL, Palette.LINE)
 	add_part_drawer(theme)
+	add_board_scroll(theme)
 	add_dial_field(theme)
 	add_buttons(theme)
 	add_primary_button(theme)
@@ -49,7 +51,7 @@ static func build() -> Theme:
 	add_item_list(theme)
 	add_code_edit(theme)
 	add_slider(theme)
-	theme.set_stylebox(&"focus", &"ScrollContainer", focus_box())
+	theme.set_stylebox(&"focus", &"ScrollContainer", without_margins(focus_box()))
 	return theme
 
 
@@ -69,6 +71,14 @@ static func add_part_drawer(theme: Theme) -> void:
 	var panel := box(Palette.PANEL, Palette.PART_EDGE, 1)
 	panel.set_content_margin_all(12)
 	theme.set_stylebox(&"panel", PART_DRAWER, panel)
+
+
+static func add_board_scroll(theme: Theme) -> void:
+	theme.set_type_variation(BOARD_SCROLL, &"ScrollContainer")
+	theme.set_stylebox(&"panel", BOARD_SCROLL, without_margins(box(Palette.BOARD, Palette.LINE, 1)))
+	theme.set_stylebox(
+		&"focus", BOARD_SCROLL, without_margins(box(Color.TRANSPARENT, Palette.TEXT, 2))
+	)
 
 
 static func add_dial_field(theme: Theme) -> void:
@@ -186,6 +196,11 @@ static func focus_box() -> StyleBoxFlat:
 	var focus := button_box(Color.TRANSPARENT, Palette.TEXT, 3)
 	focus.set_expand_margin_all(4)
 	return focus
+
+
+static func without_margins(style: StyleBoxFlat) -> StyleBoxFlat:
+	style.set_content_margin_all(0)
+	return style
 
 
 static func button_box(fill: Color, edge: Color, edge_width: int) -> StyleBoxFlat:

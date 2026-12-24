@@ -1,10 +1,6 @@
-extends Panel
+extends Control
 
 const SPACING := 24
-
-
-func _ready() -> void:
-	add_theme_stylebox_override(&"panel", GameTheme.box(Palette.BOARD, Palette.LINE, 1))
 
 
 func _draw() -> void:

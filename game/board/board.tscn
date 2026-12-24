@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://board/board_view.gd" id="1"]
 [ext_resource type="Script" path="res://board/wire_layer.gd" id="2"]
 [ext_resource type="Script" path="res://board/board_grid.gd" id="3"]
 [ext_resource type="Script" path="res://board/toolbox.gd" id="4"]
+[ext_resource type="Script" path="res://board/board_scroll.gd" id="5"]
 
 [node name="Board" type="VBoxContainer"]
 anchors_preset = 15
@@ -40,26 +41,61 @@ accessibility_controls_nodes = [NodePath("../../../Surface/Drawer")]
 
 [node name="Surface" type="Control" parent="."]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 240)
 clip_contents = true
 layout_mode = 2
 size_flags_vertical = 3
 
-[node name="Grid" type="Panel" parent="Surface"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
-script = ExtResource("3")
-
-[node name="Wires" type="Control" parent="Surface"]
+[node name="Scroll" type="ScrollContainer" parent="Surface"]
 unique_name_in_owner = true
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
+mouse_filter = 2
+horizontal_scroll_mode = 4
+vertical_scroll_mode = 0
+accessibility_name = "Board"
+script = ExtResource("5")
+
+[node name="Field" type="Control" parent="Surface/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+script = ExtResource("3")
+
+[node name="Wires" type="Control" parent="Surface/Scroll/Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 1
 script = ExtResource("2")
+
+[node name="Inputs" type="Control" parent="Surface/Scroll/Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Parts" type="Control" parent="Surface/Scroll/Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Outputs" type="Control" parent="Surface/Scroll/Field"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
 
 [node name="EmptyHint" type="Label" parent="Surface"]
 unique_name_in_owner = true
@@ -78,30 +114,6 @@ text = "Drag from a filled dot to a hollow dot to connect them. Add parts when y
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
-
-[node name="Inputs" type="Control" parent="Surface"]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
-
-[node name="Parts" type="Control" parent="Surface"]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
-
-[node name="Outputs" type="Control" parent="Surface"]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 2
 
 [node name="Drawer" type="ScrollContainer" parent="Surface"]
 unique_name_in_owner = true

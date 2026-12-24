@@ -58,7 +58,7 @@ var opened_board: BoardView
 var shown_case := 0
 var code_report: CodeReport
 
-@onready var brief: Brief = %Brief
+@onready var brief: ScrollView = %Brief
 @onready var map_button: Button = %MapButton
 @onready var title: Label = %Title
 @onready var story: VBoxContainer = %Story
@@ -66,7 +66,7 @@ var code_report: CodeReport
 @onready var hints: VBoxContainer = %Hints
 @onready var hint_button: Button = %HintButton
 @onready var reset: ConfirmButton = %ResetLevel
-@onready var work: ScrollContainer = %Work
+@onready var work: ScrollView = %Work
 @onready var board_view: BoardView = %Board
 @onready var loop: LoopPanel = %Loop
 @onready var code: CodePanel = %Code
@@ -87,6 +87,7 @@ var code_report: CodeReport
 @onready var next_button: Button = %NextButton
 @onready var inside: VBoxContainer = %Inside
 @onready var inside_caption: Label = %InsideCaption
+@onready var inside_room: ScrollView = %InsideRoom
 @onready var close_button: Button = %CloseInside
 @onready var problem: Label = %Problem
 
@@ -300,8 +301,9 @@ func look_inside(part: BuiltView) -> void:
 	var hide_focus := not part.open_button.has_focus(true)
 	opened_part = part
 	opened_board = BOARD_SCENE.instantiate()
+	opened_board.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	opened_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inside.add_child(opened_board)
+	inside_room.add_child(opened_board)
 	opened_board.refreshed.connect(read_list)
 	opened_board.open_for_looking(contents.level, contents.board, contents.places)
 	inside_caption.text = contents.caption
