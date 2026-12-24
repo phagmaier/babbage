@@ -1,5 +1,5 @@
 class_name LevelMap
-extends ScrollContainer
+extends ReadableScroll
 
 signal level_chosen(index: int)
 

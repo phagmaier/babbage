@@ -1773,6 +1773,38 @@ func expect_screen_reader_keeps_up(title: String) -> void:
 		func(control: Control) -> bool:
 			return control is Button and control.text and control.accessibility_name.containsn(control.text)
 	).map(func(button: Button) -> String: return button.accessibility_name), [])
+	expect("%s: a screen reader can open what scrolls into view" % title, controls.filter(
+		func(control: Control) -> bool:
+			return (
+				control is ScrollContainer and control is not ReadableScroll
+				or control is ItemList and control is not SymbolList
+			)
+	).map(path_in_game), [])
+	expect("%s: a screen reader lists everything named" % title, controls.filter(
+		func(control: Control) -> bool:
+			var has_role := control is Picture or control is Port or control is DialKnob
+			return control.get_class() == "Control" and control.accessibility_name and not has_role
+	).map(path_in_game), [])
+	expect("%s: a screen reader's list goes on to its end" % title,
+		controls.filter(ends_the_list_early).map(path_in_game), [])
+
+
+func ends_the_list_early(control: Control) -> bool:
+	var is_plain := control is BoxContainer or control is FlowContainer or control.get_class() == "Control"
+	if not is_plain or control.accessibility_name or control.get_child_count(true) > 0:
+		return false
+	if not control.is_visible_in_tree():
+		return false
+	return [control.get_index(true) - 1, control.get_index(true) + 1].any(func(place: int) -> bool:
+		if place < 0 or place >= control.get_parent().get_child_count(true):
+			return false
+		var beside := control.get_parent().get_child(place, true) as CanvasItem
+		return beside != null and not beside.visible and beside.get_child_count(true) > 0
+	)
+
+
+func path_in_game(node: Node) -> String:
+	return str(main.get_path_to(node))
 
 
 func tilt(line: PackedVector2Array) -> float:

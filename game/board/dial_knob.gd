@@ -44,6 +44,7 @@ func _init() -> void:
 func show_setting(new_setting: float) -> void:
 	setting = new_setting
 	queue_redraw()
+	queue_accessibility_update()
 
 
 func turn(towards: float) -> void:
@@ -60,6 +61,21 @@ func settle() -> void:
 func let_go() -> void:
 	is_held = false
 	settle()
+
+
+func turn_at_once(towards: float) -> void:
+	turn(towards)
+	settle()
+
+
+func list_as_slider() -> void:
+	var element := get_accessibility_element()
+	var limit := Board.dial_limit()
+	ScreenReader.list_as(self, AccessibilityServer.ROLE_SLIDER)
+	AccessibilityServer.update_set_num_value(element, setting)
+	AccessibilityServer.update_set_num_range(element, -limit, limit)
+	AccessibilityServer.update_set_num_step(element, FINE_STEP)
+	ScreenReader.offer(self, AccessibilityServer.ACTION_SET_VALUE, turn_at_once)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -105,6 +121,8 @@ func _notification(what: int) -> void:
 		settle()
 	if what == NOTIFICATION_FOCUS_ENTER or what == NOTIFICATION_FOCUS_EXIT:
 		queue_redraw()
+	if what == NOTIFICATION_ACCESSIBILITY_UPDATE and accessibility_name:
+		list_as_slider()
 
 
 func _draw() -> void:

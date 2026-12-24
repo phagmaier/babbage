@@ -1,5 +1,5 @@
 class_name TrainingPlot
-extends Control
+extends Picture
 
 const MARGIN := Vector2(16, 12)
 const LABEL_ROOM := 20.0

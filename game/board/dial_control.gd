@@ -21,6 +21,7 @@ func _init() -> void:
 
 
 func add_knob() -> void:
+	knob.accessibility_name = "Turn this dial"
 	knob.held.connect(held.emit)
 	knob.turned.connect(turned.emit)
 	knob.settled.connect(settled.emit)
@@ -47,5 +48,4 @@ func let_go() -> void:
 
 func show_setting(setting: float, text: String) -> void:
 	knob.show_setting(setting)
-	knob.accessibility_name = "Turn this dial, now at %s" % text
 	field.show_text(text)

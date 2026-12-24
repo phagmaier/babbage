@@ -1,5 +1,5 @@
 class_name MixMapView
-extends Control
+extends Picture
 
 const LABEL_ROOM := 24.0
 const SIDE_ROOM := 10.0

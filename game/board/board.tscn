@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://board/board_view.gd" id="1"]
 [ext_resource type="Script" path="res://board/wire_layer.gd" id="2"]
@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://board/toolbox.gd" id="4"]
 [ext_resource type="Script" path="res://board/board_scroll.gd" id="5"]
 [ext_resource type="Script" path="res://board/wire_counts.gd" id="6"]
+[ext_resource type="Script" path="res://look/readable_scroll.gd" id="7"]
 
 [node name="Board" type="VBoxContainer"]
 anchors_preset = 15
@@ -135,6 +136,7 @@ theme_type_variation = &"PartDrawer"
 follow_focus = true
 horizontal_scroll_mode = 0
 accessibility_name = "More parts"
+script = ExtResource("7")
 
 [node name="DrawerRows" type="HFlowContainer" parent="Surface/Drawer"]
 unique_name_in_owner = true

@@ -1,5 +1,5 @@
 class_name ScrollView
-extends ScrollContainer
+extends ReadableScroll
 
 const KEYBOARD_STEP := 48
 const DIRECTIONS := {

@@ -173,6 +173,7 @@ func start() -> void:
 
 func start_loop() -> void:
 	board_view.hide()
+	cases.hide()
 	loop.open(level, campaign.loop_steps(index))
 	loop.show()
 	run_button.text = RUN_LOOP

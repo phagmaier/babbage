@@ -1,5 +1,5 @@
 class_name BabbageFigure
-extends Control
+extends Picture
 
 const EXTENT := Vector2(320, 340)
 const CABINET := Rect2(10, 30, 300, 280)

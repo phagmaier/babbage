@@ -7,6 +7,11 @@ func _ready() -> void:
 	gui_input.connect(step_across_rows)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ACCESSIBILITY_UPDATE:
+		ScreenReader.list_all_inside(self)
+
+
 func set_columns(count: int) -> void:
 	max_columns = count
 	fit_columns()
