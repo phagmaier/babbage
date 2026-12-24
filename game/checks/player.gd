@@ -43,6 +43,16 @@ func drag(from: Vector2, to: Vector2) -> void:
 	set_button(to, false)
 
 
+func turn_wheel(at: Vector2) -> void:
+	for is_pressed: bool in [true, false]:
+		var wheel := InputEventMouseButton.new()
+		wheel.position = at
+		wheel.global_position = at
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed = is_pressed
+		window.push_input(wheel)
+
+
 func press(key: Key, with_shift := false, with_control := false) -> void:
 	for is_pressed: bool in [true, false]:
 		var event := InputEventKey.new()

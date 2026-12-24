@@ -160,7 +160,7 @@ func choose_level(index: int) -> void:
 
 
 func add_part(title: String) -> PartView:
-	for button: Button in board.part_buttons.get_children():
+	for button: Button in board.toolbox.row_buttons:
 		if button.text == title:
 			player.click(player.center(button))
 			return board.parts.get_child(-1)

@@ -23,6 +23,7 @@ const LOCKED_LOOK := Color(1, 1, 1, 0.4)
 const HELP_LOCKED := "The board is locked while Babbage trains."
 const HELP_START := "Tab reaches every part and dot."
 const HELP_PART := "Arrow keys move this part. Delete removes it."
+const HELP_DRAWER := "Press Enter to add this part. Escape closes the list."
 const HELP_KNOB := "Drag or use arrow keys. Shift is finer, Page keys are faster."
 const HELP_FIELD := "Type a number and press Enter."
 const HELP_OUTPUT := "Press Enter to take a wire from here."
@@ -41,8 +42,7 @@ var is_locked := false
 var symbols := 0
 var chosen_list := NO_LIST
 
-@onready var toolbar: HBoxContainer = %Toolbar
-@onready var part_buttons: HFlowContainer = %PartButtons
+@onready var toolbox: Toolbox = %Toolbox
 @onready var surface: Control = %Surface
 @onready var wire_layer: WireLayer = %Wires
 @onready var empty_hint: Label = %EmptyHint
@@ -56,8 +56,10 @@ var chosen_list := NO_LIST
 
 func _ready() -> void:
 	surface.resized.connect(arrange)
+	toolbox.part_chosen.connect(add_part)
 	wire_layer.wire_chosen.connect(unplug)
 	wire_layer.background_pressed.connect(drop_wire)
+	wire_layer.background_pressed.connect(toolbox.close_drawer)
 	get_viewport().gui_focus_changed.connect(follow_focus)
 	help.text = HELP_START
 
@@ -67,8 +69,7 @@ func open(
 ) -> void:
 	board = restored
 	symbols = level.symbols()
-	for kind in kinds:
-		offer_part(kind)
+	toolbox.offer(kinds)
 	add_ends(board.input_nodes(), level.input_names(), NodeView.create_input, inputs)
 	add_ends(board.output_nodes(), level.output_names(), NodeView.create_output, outputs)
 	var nodes := board.part_nodes()
@@ -79,7 +80,7 @@ func open(
 
 func open_for_looking(level: Level, restored: Board, places: PackedVector2Array) -> void:
 	is_for_looking = true
-	toolbar.hide()
+	toolbox.hide()
 	footer.hide()
 	InputLock.set_locked(self, true)
 	open(level, PackedStringArray(), restored, places)
@@ -91,7 +92,7 @@ func set_locked(new_is_locked: bool) -> void:
 		part.let_go()
 	is_locked = new_is_locked
 	InputLock.set_locked(self, is_locked)
-	toolbar.modulate = LOCKED_LOOK if is_locked else Color.WHITE
+	toolbox.modulate = LOCKED_LOOK if is_locked else Color.WHITE
 	refresh_help()
 
 
@@ -100,14 +101,6 @@ func add_ends(
 ) -> void:
 	for index in nodes.size():
 		adopt(create.call(nodes[index], titles[index]), layer)
-
-
-func offer_part(kind: String) -> void:
-	var button := Button.new()
-	button.text = Board.part_title(kind)
-	button.accessibility_name = "Add a part: %s" % button.text
-	button.pressed.connect(func() -> void: add_part(kind, not button.has_focus(true)))
-	part_buttons.add_child(button)
 
 
 func add_part(kind: String, hide_focus: bool) -> void:
@@ -184,7 +177,7 @@ func remove_part(part: PartView) -> void:
 	parts.remove_child(part)
 	part.queue_free()
 	accept_change()
-	(part_buttons.get_child(0) as Button).grab_focus(hide_focus)
+	toolbox.focus_first(hide_focus)
 
 
 func plug(target: Port) -> void:
@@ -440,7 +433,7 @@ func help_for(control: Control) -> String:
 	if control is LineEdit:
 		return HELP_FIELD
 	if control is not Port:
-		return HELP_START
+		return HELP_DRAWER if toolbox.has_in_drawer(control) else HELP_START
 	var port: Port = control
 	if port.is_output:
 		return HELP_PICKED if picked else HELP_OUTPUT

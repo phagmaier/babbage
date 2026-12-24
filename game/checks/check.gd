@@ -188,7 +188,7 @@ func check_head_start() -> void:
 	player.click(player.center(level.next_button))
 	await enter_level()
 	expect("the second level opens next", level.title.text, "1.2 A head start")
-	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var titles := titles_offered()
 	expect("the second level offers the unlocked parts", titles, ["Add +", "Dial", "Multiply ×"])
 	var speed: DialView = add_with_mouse(1)
 	var product := add_with_mouse(2)
@@ -198,7 +198,7 @@ func check_head_start() -> void:
 	drag_wire(product, sum.input_ports[0])
 	drag_wire(sum, output_view(0).input_ports[0])
 	player.press(KEY_TAB)
-	reach(board.part_buttons.get_child(1))
+	reach(board.toolbox.row_buttons[1])
 	player.press(KEY_ENTER)
 	var start: DialView = board.parts.get_child(3)
 	key_wire(start, sum.input_ports[1])
@@ -252,7 +252,7 @@ func check_reusing_error() -> void:
 	player.click(player.center(level.next_button))
 	await enter_level()
 	expect("the pile opens next", level.title.text, "1.2 The whole pile")
-	expect("the player's Error is offered", board.part_buttons.get_child(3).text, "Error")
+	expect("the player's Error is offered", board.toolbox.row_buttons[3].text, "Error")
 	var errors_used: Array[BuiltView] = [add_with_mouse(3), add_with_mouse(3)]
 	for index in 4:
 		@warning_ignore("integer_division")
@@ -342,7 +342,7 @@ func check_several_dials() -> void:
 
 	player.click(player.center(level.next_button))
 	await enter_level()
-	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var titles := titles_offered()
 	expect("the built parts are offered", titles.slice(-2), ["Average error", "Several dials"])
 	var part: BuiltView = add_with_mouse(titles.size() - 1)
 	for clue in 3:
@@ -452,7 +452,7 @@ func check_skip_challenge() -> void:
 	player.click(player.center(level.next_button))
 	await enter_level()
 	expect("the challenge leads past the skipped levels", level.title.text, "1.7 Tune it by hand")
-	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var titles := titles_offered()
 	var neuron: BuiltView = add_with_mouse(titles.find("Neuron"))
 	player.click(player.center(neuron.open_button))
 	expect("a skipped part says where its wiring comes from", board.status.text,
@@ -640,7 +640,7 @@ func check_steps() -> void:
 
 	player.click(player.center(level.next_button))
 	await enter_level()
-	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var titles := titles_offered()
 	var step: BuiltView = add_with_mouse(titles.find("Step"))
 	for slot in 2:
 		drag_wire(input_view(slot), step.input_ports[slot])
@@ -675,7 +675,7 @@ func check_slopes_challenge() -> void:
 		"Case 1\nsetting\u00a05, error\u00a066, nudged error\u00a067.61\nbottom −3\nafter 10 steps –")
 	var plot := level.curve.plot
 	expect("the marker starts at the challenge's case 1", plot.marker, Vector2(5, 66))
-	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var titles := titles_offered()
 	var several := add_with_mouse(titles.find("Several dials"))
 	for slot in 3:
 		drag_wire(input_view(slot), several.input_ports[slot])
@@ -700,9 +700,7 @@ func check_slopes_challenge() -> void:
 	player.click(player.center(level.next_button))
 	await enter_level()
 	expect("the slopes challenge leads to 2.3", level.title.text, "2.3 Pass it on")
-	expect("2.3 offers the skipped parts", board.part_buttons.get_children().map(
-		func(button: Button) -> String: return button.text
-	), ["Nudge", "Step"])
+	expect("2.3 offers the skipped parts", titles_offered(), ["Nudge", "Step"])
 	player.click(player.center(level.map_button))
 	await process_frame
 	await process_frame
@@ -831,7 +829,7 @@ func check_chain() -> void:
 	await enter_level()
 	await resize_window(LAPTOP_WINDOW)
 	expect("the chain opens next", level.title.text, "1.2 The chain")
-	expect("the chain is played with the whole toolbox", board.part_buttons.get_child_count(), 15)
+	expect("the chain is played with the whole toolbox", titles_offered().size(), 15)
 	var first: BuiltView = add_titled("Error, backward")
 	var sum: BuiltView = add_titled("Add, backward")
 	var total: BuiltView = add_titled("Total, backward")
@@ -1243,7 +1241,7 @@ func check_training_lock() -> void:
 	player.drag(neuron.global_position + Vector2(100, 12), neuron.global_position + Vector2(160, 60))
 	expect("a part can't be moved", everything_locked(neuron), locked)
 	player.click(player.center(neuron.remove_button))
-	player.click(player.center(board.part_buttons.get_child(0)))
+	player.click(player.center(board.toolbox.row_buttons[0]))
 	expect("parts can't be added or removed", everything_locked(neuron), locked)
 	drag_wire(input_view(0), output_view(0).input_ports[0])
 	player.click(player.center(output_view(0).input_ports[0]))
@@ -1331,7 +1329,7 @@ func check_training_restart() -> void:
 func check_training_by_keyboard() -> void:
 	await open_training()
 	var first := input_view(0)
-	reach(board.part_buttons.get_child(0))
+	reach(board.toolbox.row_buttons[0])
 	player.press(KEY_ENTER)
 	var neuron: BuiltView = board.parts.get_child(0)
 	key_wire(first, neuron.input_ports[0])
@@ -1663,7 +1661,7 @@ func text_box(label: Label) -> Rect2:
 
 
 func add_titled(title: String) -> PartView:
-	var titles := board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	var titles := titles_offered()
 	return add_with_mouse(titles.find(title))
 
 
@@ -1739,7 +1737,7 @@ func check_mouse() -> void:
 
 func check_keyboard() -> void:
 	await open_board()
-	reach(board.part_buttons.get_child(1))
+	reach(board.toolbox.row_buttons[1])
 	player.press(KEY_ENTER)
 	var part: PartView = board.parts.get_child(0)
 	expect("a part added by keyboard is focused", root.gui_get_focus_owner(), part)
@@ -1800,7 +1798,7 @@ func check_solving() -> void:
 	expect("only the failing case is selected", card(0).button_pressed and not card(2).button_pressed, true)
 
 	player.click(player.center(for_a.remove_button))
-	reach(board.part_buttons.get_child(0))
+	reach(board.toolbox.row_buttons[0])
 	player.press(KEY_ENTER)
 	var fixed: PartView = board.parts.get_child(1)
 	key_wire(input_view(1), fixed.input_ports[0])
@@ -1880,7 +1878,7 @@ func check_progress() -> void:
 	player.press(KEY_ENTER)
 	await enter_level()
 	expect("the next level opens", level.title.text, "1.2 Second")
-	expect("the unlocked part is offered", board.part_buttons.get_child_count(), 2)
+	expect("the unlocked part is offered", titles_offered().size(), 2)
 
 	await resize_game(ROOMY_WINDOW)
 	var part := add_with_mouse(1)
@@ -2236,7 +2234,7 @@ func check_surprise_challenge() -> void:
 
 
 func titles_offered() -> Array:
-	return board.part_buttons.get_children().map(func(button: Button) -> String: return button.text)
+	return board.toolbox.row_buttons.map(func(button: Button) -> String: return button.text)
 
 
 func check_surprise() -> void:
@@ -2730,6 +2728,114 @@ func check_name_model() -> void:
 	await picture("names-smallest")
 
 
+func check_toolbox() -> void:
+	await open_name_training()
+	var toolbox := board.toolbox
+	for extent: Vector2 in [ROOMY_WINDOW, Vector2(Main.SMALLEST_WINDOW)]:
+		await resize_window(extent)
+		var room := "at %d × %d" % [extent.x, extent.y]
+		var button_height := toolbox.more_button.size.y
+		expect("31 parts take two rows %s" % room, [titles_offered().size(), toolbox.size.y],
+			[31, button_height * 2 + toolbox.rows.get_theme_constant(&"v_separation")])
+		expect("the toolbox stays inside the level %s" % room, buttons_outside(toolbox.rows), [])
+		expect("the parts of the level come first %s" % room, in_view(toolbox.rows).slice(0, 3),
+			["Context input", "Hidden layer", "Score layer"])
+		player.click(player.center(toolbox.more_button))
+		await process_frame
+		await process_frame
+		expect("the drawer opens over the board %s" % room, [toolbox.drawer.is_visible_in_tree(),
+			board.surface.get_global_rect().encloses(toolbox.drawer.get_global_rect())], [true, true])
+		expect("every part is either in the rows or in the drawer %s" % room,
+			in_view(toolbox.rows).slice(0, -1) + in_view(toolbox.drawer_rows), titles_offered())
+		await picture("toolbox-open-%d" % int(extent.x))
+		await walk_through_drawer(room)
+		await use_drawer_with_mouse(room)
+	player.click(player.center(toolbox.more_button))
+	await resize_window(DESKTOP_WINDOW * 3)
+	expect("a window with room for every part needs no drawer", [toolbox.more_button.visible,
+		toolbox.drawer.visible, in_view(toolbox.rows)], [false, false, titles_offered()])
+
+
+func check_first_toolbox() -> void:
+	await open_only_level(FileAccess.get_file_as_string("res://levels/1-07.toml").replace("parts = []",
+		'parts = ["dial", "multiply", "add", "error", "average_error", "several_dials", "total", "dot", "neuron"]'))
+	for extent: Vector2 in [ROOMY_WINDOW, Vector2(Main.SMALLEST_WINDOW)]:
+		await resize_window(extent)
+		expect("chapter 1 shows all its parts at %d × %d" % [extent.x, extent.y],
+			[in_view(board.toolbox.rows), buttons_outside(board.toolbox.rows)], [titles_offered(), []])
+	await picture("toolbox-chapter-1")
+
+
+func walk_through_drawer(room: String) -> void:
+	var toolbox := board.toolbox
+	var reached := []
+	var hidden := []
+	for button in toolbox.drawer_buttons.slice(toolbox.count_in_rows):
+		reached.append(root.gui_get_focus_owner() == button)
+		await process_frame
+		if not toolbox.drawer.get_global_rect().encloses(button.get_global_rect()):
+			hidden.append(button.text)
+		player.press(KEY_TAB)
+	expect("Tab goes through the whole drawer %s" % room, reached.has(false), false)
+	expect("a part reached with Tab is in view %s" % room, hidden, [])
+	expect("Tab leads on to the board and closes the drawer %s" % room, [
+		root.gui_get_focus_owner(), toolbox.drawer.visible], [input_view(0).output_ports[0], false])
+	player.press(KEY_TAB, true)
+	expect("Shift and Tab lead back to the toolbox %s" % room, root.gui_get_focus_owner(), toolbox.more_button)
+	player.press(KEY_ENTER)
+	player.press(KEY_TAB, true)
+	expect("the button is the way out of the drawer %s" % room, [
+		root.gui_get_focus_owner(), toolbox.drawer.visible], [toolbox.more_button, true])
+	reach(toolbox.drawer_buttons[-1])
+	expect("the drawer says how to use it %s" % room, board.help.text, BoardView.HELP_DRAWER)
+	player.press(KEY_ESCAPE)
+	expect("Escape closes the drawer %s" % room, [toolbox.drawer.visible, root.gui_get_focus_owner()],
+		[false, toolbox.more_button])
+
+
+func use_drawer_with_mouse(room: String) -> void:
+	var toolbox := board.toolbox
+	var count := board.parts.get_child_count()
+	player.click(player.center(toolbox.more_button))
+	await process_frame
+	await process_frame
+	var softmax := toolbox.drawer_buttons[titles_offered().find("Softmax")]
+	for turn in 20:
+		if toolbox.drawer.get_global_rect().encloses(softmax.get_global_rect()):
+			break
+		player.turn_wheel(player.center(toolbox.drawer))
+		await process_frame
+	player.click(player.center(softmax))
+	expect("a click in the drawer adds the part and closes it %s" % room, [
+		board.parts.get_child_count(), toolbox.drawer.visible, root.gui_get_focus_owner()
+	], [count + 1, false, board.parts.get_child(-1)])
+	expect("the part is the one that was clicked %s" % room,
+		(board.parts.get_child(-1) as PartView).title, "Softmax")
+	player.click(player.center(toolbox.more_button))
+	player.click(player.center(toolbox.more_button))
+	expect("the same button closes the drawer %s" % room, toolbox.drawer.visible, false)
+	player.click(player.center(toolbox.more_button))
+	await process_frame
+	await process_frame
+	player.click(player.center(level.brief))
+	expect("a click beside the board closes the drawer %s" % room, [
+		toolbox.drawer.visible, board.parts.get_child_count()
+	], [false, count + 1])
+
+
+func in_view(rows: HFlowContainer) -> Array:
+	return shown_buttons(rows).map(func(button: Button) -> String: return button.text)
+
+
+func shown_buttons(rows: HFlowContainer) -> Array:
+	return rows.get_children().filter(func(button: Button) -> bool: return button.visible)
+
+
+func buttons_outside(rows: HFlowContainer) -> Array:
+	return shown_buttons(rows).filter(func(button: Button) -> bool:
+		return not rows.get_global_rect().encloses(button.get_global_rect()))
+
+
 func check_name_lock() -> void:
 	await open_name_training()
 	await resize_window(DESKTOP_WINDOW)
@@ -2746,6 +2852,8 @@ func check_name_lock() -> void:
 	await create_timer(0.3).timeout
 	expect("paused name training stands still", [panel.is_paused(), panel.training.rounds_done()], [true, paused_at])
 	player.click(player.center(parts[4].remove_button))
+	player.click(player.center(board.toolbox.more_button))
+	expect("the drawer stays shut while names are learned", board.toolbox.drawer.visible, false)
 	player.click(player.center(parts[2].input_ports[0]))
 	player.click(player.center(panel.next_seed_button))
 	player.click(player.center(level.reset.ask_button))
@@ -2930,10 +3038,10 @@ func names_level(file_name: String, limit: String, new_limit: String) -> String:
 	return FileAccess.get_file_as_string("res://levels/" + file_name).replace(
 		"error_limit = " + limit, "error_limit = " + new_limit
 	).replace(
-		'parts = ["context_input", ',
-		'parts = ["divide", "letter_input", "count_table", "surprise", "entropy_meter", "softmax",'
-		+ ' "letter_error", "subtract", "letter_error_backward", "letter_layer", %s, "context_input", '
+		'"score_layer"]',
+		'"score_layer", %s, "letter_input", "divide", "count_table", "surprise", "entropy_meter",'
 		% PARTS_BEFORE_CHAPTER_3
+		+ ' "softmax", "letter_error", "subtract", "letter_error_backward"]'
 	)
 
 
@@ -3726,7 +3834,13 @@ func type_dials(part: PartView, settings: Array[String]) -> void:
 
 func add_with_mouse(button_index: int) -> PartView:
 	var count := board.parts.get_child_count()
-	player.click(player.center(board.part_buttons.get_child(button_index)))
+	var button := board.toolbox.row_buttons[button_index]
+	if button.visible:
+		player.click(player.center(button))
+	else:
+		player.click(player.center(board.toolbox.more_button))
+		reach(board.toolbox.drawer_buttons[button_index])
+		player.press(KEY_ENTER)
 	expect("clicking a part button adds a part", board.parts.get_child_count(), count + 1)
 	return board.parts.get_child(count)
 
@@ -3752,7 +3866,8 @@ func key_wire(source: NodeView, target: Port, slot := 0) -> void:
 
 
 func reach(control: Control) -> void:
-	expect("Tab reaches %s" % control.accessibility_name, player.tab_to(control), true)
+	var shown_text: String = control.text if control is Button else ""
+	expect("Tab reaches %s %s" % [control.accessibility_name, shown_text], player.tab_to(control), true)
 
 
 func expect(what: String, actual: Variant, expected: Variant) -> void:

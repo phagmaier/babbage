@@ -14,6 +14,7 @@ const HEADING := &"HeadingLabel"
 const SPOKEN := &"SpokenLabel"
 const PRIMARY_BUTTON := &"PrimaryButton"
 const SMALL_BUTTON := &"SmallButton"
+const PART_DRAWER := &"PartDrawer"
 const CASE_CARD := &"CaseCard"
 const PASSED_CASE := &"PassedCase"
 const MISSED_CASE := &"MissedCase"
@@ -37,6 +38,7 @@ static func build() -> Theme:
 	theme.set_font(&"font", GOAL, bold_font())
 	add_panel(theme, PART_PANEL, Palette.PART_EDGE)
 	add_panel(theme, END_PANEL, Palette.LINE)
+	add_part_drawer(theme)
 	add_dial_field(theme)
 	add_buttons(theme)
 	add_primary_button(theme)
@@ -60,6 +62,13 @@ static func add_label(theme: Theme, variation: StringName, font_size: int, color
 static func add_panel(theme: Theme, variation: StringName, edge: Color) -> void:
 	theme.set_type_variation(variation, &"Panel")
 	theme.set_stylebox(&"panel", variation, box(Palette.PANEL, edge, 1))
+
+
+static func add_part_drawer(theme: Theme) -> void:
+	theme.set_type_variation(PART_DRAWER, &"ScrollContainer")
+	var panel := box(Palette.PANEL, Palette.PART_EDGE, 1)
+	panel.set_content_margin_all(12)
+	theme.set_stylebox(&"panel", PART_DRAWER, panel)
 
 
 static func add_dial_field(theme: Theme) -> void:
