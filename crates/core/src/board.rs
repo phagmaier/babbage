@@ -1170,14 +1170,18 @@ impl Board {
         settled.insert(id, values);
     }
 
-    pub fn part_without_an_answer(&self, inputs: &BTreeMap<NodeId, Value>) -> Option<PartKind> {
+    pub fn part_without_an_answer(
+        &self,
+        output: NodeId,
+        inputs: &BTreeMap<NodeId, Value>,
+    ) -> Option<PartKind> {
         let values = self.evaluate(inputs);
         let gets = |node, slot, is_unanswerable: fn(&f64) -> bool| {
             self.source(Socket { node, slot })
                 .and_then(|source| values.get(&source))
                 .is_some_and(|value| value.numbers().iter().any(is_unanswerable))
         };
-        let mut parts = self.parts();
+        let mut parts = self.parts_behind(output).into_iter();
         let (_, kind) = parts.find(|(node, kind)| match kind {
             PartKind::Divide => gets(*node, 1, |divisor| *divisor == 0.0),
             PartKind::Log | PartKind::Surprise | PartKind::EntropyMeter | PartKind::LetterError => {

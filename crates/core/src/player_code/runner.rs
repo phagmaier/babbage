@@ -885,6 +885,8 @@ impl<'a> Run<'a> {
             (Held::Nothing, Held::Nothing) => true,
             (Held::Truth(left), Held::Truth(right)) => left == right,
             (Held::Number(left), Held::Number(right)) => left == right,
+            (Held::Truth(truth), Held::Number(number))
+            | (Held::Number(number), Held::Truth(truth)) => *number == f64::from(*truth),
             (Held::Text(left), Held::Text(right)) => {
                 self.step(left.len().min(right.len()), line)?;
                 left == right

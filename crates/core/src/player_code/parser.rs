@@ -465,7 +465,7 @@ impl Parser {
         let action = if sign == "=" {
             self.advance();
             let targets = match value.kind {
-                Kind::List(pieces) if !pieces.is_empty() => pieces
+                Kind::List(pieces) if pieces.len() > 1 => pieces
                     .into_iter()
                     .map(|piece| target(piece, line))
                     .collect::<Result<_, _>>()?,

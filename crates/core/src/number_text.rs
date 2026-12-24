@@ -1,16 +1,44 @@
 const LARGEST_WRITTEN_OUT: f64 = 9999.995;
-const SMALLEST_WRITTEN_OUT: f64 = 0.005;
+const SMALLEST_IN_USUAL_DECIMALS: f64 = 0.005;
+const SMALLEST_WRITTEN_OUT: f64 = 0.0001;
+const USUAL_DECIMALS: usize = 2;
+const MOST_DECIMALS: usize = 12;
 const USUAL_ERROR_DECIMALS: usize = 4;
 const MOST_ERROR_DECIMALS: usize = 12;
 
 pub fn number_text(value: f64) -> String {
+    number_with_decimals(value, usual_decimals(value))
+}
+
+pub fn numbers_told_apart(first: f64, second: f64) -> [String; 2] {
+    let as_usual = [first, second].map(number_text);
+    if as_usual[0] != as_usual[1] {
+        return as_usual;
+    }
+    (usual_decimals(first)..=MOST_DECIMALS)
+        .map(|decimals| [first, second].map(|value| number_with_decimals(value, decimals)))
+        .find(|[first, second]| first != second)
+        .unwrap_or(as_usual)
+}
+
+fn usual_decimals(value: f64) -> usize {
+    let size = value.abs();
+    if (SMALLEST_WRITTEN_OUT..SMALLEST_IN_USUAL_DECIMALS).contains(&size) {
+        let first_digit = -size.log10().floor() as usize;
+        first_digit + 1
+    } else {
+        USUAL_DECIMALS
+    }
+}
+
+fn number_with_decimals(value: f64, decimals: usize) -> String {
     if !value.is_finite() {
         return "too big".to_owned();
     }
     let size = value.abs();
     let written_out = value == 0.0 || (SMALLEST_WRITTEN_OUT..LARGEST_WRITTEN_OUT).contains(&size);
     let text = if written_out {
-        format!("{size:.2}")
+        format!("{size:.decimals$}")
             .trim_end_matches('0')
             .trim_end_matches('.')
             .to_owned()
@@ -79,12 +107,30 @@ mod tests {
             (-9999.99, "−9999.99"),
             (9999.999, "1e4"),
             (1_234_567.0, "1.2e6"),
-            (0.001, "1e−3"),
+            (0.001, "0.001"),
+            (-0.004_73, "−0.0047"),
+            (0.000_12, "0.00012"),
+            (0.000_042, "4.2e−5"),
             (f64::INFINITY, "too big"),
             (f64::NAN, "too big"),
         ];
         for (value, text) in examples {
             assert_eq!(number_text(value), text);
+        }
+    }
+
+    #[test]
+    fn numbers_that_would_read_the_same_get_more_decimals() {
+        for (first, second, texts) in [
+            (0.17, 2.5, ["0.17", "2.5"]),
+            (0.0345, 0.0333, ["0.035", "0.033"]),
+            (-0.0345, -0.0333, ["−0.035", "−0.033"]),
+            (0.999_83, 1.0, ["0.9998", "1"]),
+            (0.004_13, 0.004_14, ["0.00413", "0.00414"]),
+            (2.0, 2.0, ["2", "2"]),
+            (f64::INFINITY, f64::NAN, ["too big", "too big"]),
+        ] {
+            assert_eq!(numbers_told_apart(first, second), texts);
         }
     }
 

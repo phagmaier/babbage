@@ -85,6 +85,8 @@ fn expressions_mean_what_they_mean_in_python() {
         ("0 or 'a'", Text("a".to_owned())),
         ("[] and missing", List(vec![])),
         ("True or False and False", Truth(true)),
+        ("0 == False and True == 1 and 1 in [True]", Truth(true)),
+        ("2 == True or 0 != False", Truth(false)),
         ("'ab' + 'c' * 2", Text("abcc".to_owned())),
         ("2 * [0, 1]", numbers(&[0.0, 1.0, 0.0, 1.0])),
         ("[1] * -1", List(vec![])),
@@ -551,6 +553,10 @@ fn a_mistake_while_running_names_its_line() {
         (
             "return -[1]",
             "Line 2: “-” needs a number after it, but this is a list.",
+        ),
+        (
+            "[n] = [5]\n    return n",
+            "Line 2: Only a name or a place in a list can go before “=”.",
         ),
         (
             "return [1, 2, 3][3]",

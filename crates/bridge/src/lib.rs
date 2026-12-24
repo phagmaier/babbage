@@ -628,11 +628,9 @@ impl Level {
         let lines: Vec<String> = comparisons
             .iter()
             .map(|comparison| {
-                let wanted = comparison.wanted.text();
-                let actual = comparison
-                    .actual
-                    .as_ref()
-                    .map_or_else(|| NO_VALUE.to_owned(), Value::text);
+                let [wanted, actual] = comparison
+                    .texts()
+                    .map(|text| text.unwrap_or_else(|| NO_VALUE.to_owned()));
                 let (wanted_name, output) = (comparison.wanted_name, comparison.output);
                 if is_only_one {
                     format!("{wanted_name} {wanted}\n{output} {actual}")

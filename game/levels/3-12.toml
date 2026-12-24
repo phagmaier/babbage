@@ -20,7 +20,7 @@ ending = [
 ]
 
 [speaking]
-knows = [["ada"], ["emma"], ["mia", "mae", "eva", "ela"]]
+knows = [["ada"], ["emma"], ["mia", "mae", "ann", "anna"]]
 starter = """
 def make_name():
     last = [1, 1, 1]

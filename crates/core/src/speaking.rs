@@ -37,7 +37,8 @@ const SUPPLIED: [Supplied; 3] = [
 const UNSEEN_SHORT_NAMES: usize = 11;
 const UNSEEN_LONG_NAME: &str = "bartholomewjuniperly";
 const TRIES_WITH_SEVERAL_NAMES: usize = 60;
-const MOST_GUESSES_IN_PRACTICE: usize = 100;
+const MOST_LETTERS_IN_PRACTICE: usize = 100;
+const MOST_GUESSES_FOR_ONE_LETTER: usize = 500;
 const PRACTICE_SEED: u64 = 1;
 const SAME_CHANCE: f64 = 1e-9;
 const NAMES_IN_A_SAMPLE: usize = 12;
@@ -166,6 +167,12 @@ impl Practice {
         }
         Some(match (&self.names[..], returned) {
             ([name], returned) => what_went_wrong(name, take, returned.as_deref()),
+            (_, Some(returned)) if returned.contains(&END_MARK) => format!(
+                "make_name returned {}, with the end mark in it. Call pick once for each letter. \
+                 When it returns the end mark, the name is over, even where another letter had a \
+                 chance too.",
+                quoted(&returned)
+            ),
             (_, Some(returned)) => format!(
                 "make_name returned {}, but this Babbage only knows {}. The letter that joins the \
                  name also has to be the one that guess gets next. Call pick once for each letter, \
@@ -182,6 +189,15 @@ impl Practice {
         if heard.len() == self.names.len() {
             return None;
         }
+        if let Some((longer, begun)) = self.only_missing_longer_name(&heard) {
+            return Some(format!(
+                "in {} tries {} never came up. After {} the end mark has a chance, but another \
+                 letter has one too. The name is only over when pick returns the end mark.",
+                takes.len(),
+                quoted(longer),
+                quoted(begun)
+            ));
+        }
         Some(format!(
             "in {} tries only {} came up, but this Babbage gives all {} names the same chance. \
              Every letter needs a roll of its own, and roll() gives a new one each time it is \
@@ -190,6 +206,13 @@ impl Practice {
             quoted_in_a_row(&heard),
             self.names.len()
         ))
+    }
+
+    fn only_missing_longer_name<'a>(&'a self, heard: &'a [Name]) -> Option<(&'a Name, &'a Name)> {
+        let mut missing = self.names.iter().filter(|name| !heard.contains(name));
+        let longer = missing.next().filter(|_| missing.next().is_none())?;
+        let begun = heard.iter().find(|name| longer.starts_with(name))?;
+        Some((longer, begun))
     }
 
     fn heard_in(&self, takes: &[Take]) -> Vec<Name> {
@@ -250,7 +273,7 @@ fn what_went_wrong(name: &Name, take: &Take, returned: Option<&[u8]>) -> String 
             quoted(&begun)
         );
     }
-    let never_moved = asked.len() == 1 && take.asked.len() > 1;
+    let never_moved = asked.len() == 1 && take.guesses_for_last_letter > 1;
     if never_moved || (take.was_cut_off && asked.len() < wanted.len()) {
         return format!(
             "guess got the same three letters over and over, {}, so Babbage kept guessing what \
@@ -280,6 +303,15 @@ fn what_went_wrong(name: &Name, take: &Take, returned: Option<&[u8]>) -> String 
     let has_ended = asked.len() == wanted.len();
     match returned {
         None => why_not_a_name(take, picked),
+        Some(returned)
+            if returned.first() == Some(&END_MARK) && returned.iter().any(|it| *it != END_MARK) =>
+        {
+            format!(
+                "make_name returned {}. The end marks before the first letter are only there for \
+                 guess, so they don’t belong in the name.",
+                as_list(returned)
+            )
+        }
         Some(returned) if returned.contains(&END_MARK) => {
             "make_name returned the end mark as part of the name. It only says that the name is \
              over, so it doesn’t belong in the list."
@@ -322,6 +354,7 @@ const WHAT_A_NAME_IS: &str = "A name is a list of letters, such as [1, 4, 1] for
 struct Take {
     returned: Result<CodeValue, Mistake>,
     asked: Vec<Name>,
+    guesses_for_last_letter: usize,
     was_cut_off: bool,
 }
 
@@ -346,12 +379,14 @@ impl Take {
         match (self.name(), &self.returned) {
             (Some(name), _) if name.is_empty() => "made an empty list".to_owned(),
             (Some(name), _) if name.contains(&END_MARK) => {
-                let letters = name.iter().take_while(|letter| **letter != END_MARK);
+                let letters = name.iter().filter(|letter| **letter != END_MARK);
                 let letters: Name = letters.copied().collect();
                 if letters.is_empty() {
                     "made only the end mark".to_owned()
-                } else {
+                } else if name.starts_with(&letters) {
                     format!("made {} and the end mark", spell(&letters))
+                } else {
+                    format!("made {} with end marks in it", spell(&letters))
                 }
             }
             (Some(name), _) => format!("made {}", spell(&name)),
@@ -368,6 +403,7 @@ struct Assistant<'a> {
     picker: &'a Program,
     random: &'a mut Random,
     asked: Vec<Name>,
+    guesses_for_this_letter: usize,
     was_cut_off: bool,
 }
 
@@ -382,12 +418,14 @@ fn perform(
         picker,
         random,
         asked: Vec::new(),
+        guesses_for_this_letter: 0,
         was_cut_off: false,
     };
     let answer = make_name.call_with(MAKE_NAME, &[], &mut assistant);
     Take {
         returned: answer.map(|answer| answer.value),
         asked: assistant.asked,
+        guesses_for_last_letter: assistant.guesses_for_this_letter,
         was_cut_off: assistant.was_cut_off,
     }
 }
@@ -412,8 +450,15 @@ impl Supplier for Assistant<'_> {
 impl Assistant<'_> {
     fn guess(&mut self, last: &CodeValue) -> Result<Answer, String> {
         let last = last_letters(last)?;
-        let chances = (self.chances_after)(self.asked.len(), &last);
-        self.asked.push(last);
+        if self.may_have_another_letter(&last) {
+            self.asked.push(last.clone());
+            self.guesses_for_this_letter = 0;
+        }
+        self.guesses_for_this_letter += 1;
+        let letters_before = self.asked.len() - 1;
+        let chances = (self.guesses_for_this_letter <= MOST_GUESSES_FOR_ONE_LETTER)
+            .then(|| (self.chances_after)(letters_before, &last))
+            .flatten();
         let Some(chances) = chances else {
             self.was_cut_off = true;
             return Err("“guess” was called too often for a single name.".to_owned());
@@ -422,6 +467,12 @@ impl Assistant<'_> {
             value: CodeValue::List(chances.map(CodeValue::Number).to_vec()),
             steps: 0,
         })
+    }
+
+    fn may_have_another_letter(&self, last: &Name) -> bool {
+        let one_letter_repeated = [last[0]; CONTEXT_LETTERS];
+        let hides_a_new_letter = last[0] != END_MARK && last[..] == one_letter_repeated;
+        hides_a_new_letter || self.asked.last() != Some(last)
     }
 
     fn pick(&self, chances: &CodeValue, roll: &CodeValue) -> Result<Answer, String> {
@@ -553,8 +604,8 @@ impl Rehearsal {
             make_name,
             &self.picker,
             &mut self.random,
-            &|guesses, last| {
-                (guesses < MOST_GUESSES_IN_PRACTICE).then(|| practice.chances_after(last))
+            &|letters, last| {
+                (letters < MOST_LETTERS_IN_PRACTICE).then(|| practice.chances_after(last))
             },
         );
         self.mistake = take.mistake().cloned();
@@ -826,6 +877,15 @@ def make_name():
             "        letter = pick(guess(last), roll())",
             "        guess(last)\n        letter = pick(guess(last), roll())",
         );
+        let picks_inline = changed(
+            "        letter = pick(guess(last), roll())",
+            "        dice = roll()
+        total = 0
+        for letter in range(27):
+            total += guess(last)[letter]
+            if dice < total:
+                break",
+        );
         let own_picker = format!("{LOOP}{}", PICKER.replace("range(27)", "range(26, -1, -1)"));
         for code in [
             LOOP,
@@ -833,6 +893,7 @@ def make_name():
             &joined,
             from_the_name,
             &asks_twice,
+            &picks_inline,
             &own_picker,
         ] {
             let report = rehearse(code);
@@ -909,6 +970,11 @@ def make_name():
                  is over, so it doesn’t belong in the list.",
             ),
             (
+                changed("return name", "return [0, 0, 0] + name"),
+                "make_name returned [0, 0, 0, 1, 4, 1]. The end marks before the first letter are \
+                 only there for guess, so they don’t belong in the name.",
+            ),
+            (
                 changed("return name", "break"),
                 "Babbage picked “ada”, but make_name returned nothing. Once the name is over, hand \
                  it back with return.",
@@ -946,12 +1012,37 @@ def make_name():
             assert!(!report.is_solved && report.missed.contains(&0), "{code}");
         }
     }
+
     #[test]
     fn a_loop_that_only_fits_some_machines_is_caught_by_the_others() {
         let one_pick_for_each_use = changed(
             "last = [last[1], last[2], letter]",
             "last = [last[1], last[2], pick(guess(last), roll())]",
         );
+        let picks_again = "\
+def make_name():
+    last = [0, 0, 0]
+    name = []
+    while pick(guess(last), roll()) != 0:
+        letter = pick(guess(last), roll())
+        name.append(letter)
+        last = [last[1], last[2], letter]
+    return name
+";
+        let ends_if = |condition: &str| {
+            changed(
+                "        letter = pick(guess(last), roll())\n        if letter == 0:",
+                &format!(
+                    "        chances = guess(last)\n        letter = pick(chances, roll())\n        \
+                     if {condition}:"
+                ),
+            )
+        };
+        let end_mark_joined = "with the end mark in it. Call pick once for each letter. When it \
+            returns the end mark, the name is over, even where another letter had a chance too.";
+        let ended_too_soon = "in 60 tries “anna” never came up. After “ann” the end mark has a \
+            chance, but another letter has one too. The name is only over when pick returns the \
+            end mark.";
         let one_roll = changed("    name = []", "    name = []\n    once = roll()")
             .replace("pick(guess(last), roll())", "pick(guess(last), once)");
         for (code, case, message) in [
@@ -963,24 +1054,28 @@ def make_name():
             (
                 one_roll,
                 2,
-                "in 60 tries only “mia” and “ela” came up, but this Babbage gives all 4 names the \
+                "in 60 tries only “mia” and “ann” came up, but this Babbage gives all 4 names the \
                  same chance. Every letter needs a roll of its own, and roll() gives a new one \
                  each time it is called.",
             ),
             (
                 changed("roll()", "0.3"),
                 2,
-                "in 60 tries only “ela” came up, but this Babbage gives all 4 names the same \
+                "in 60 tries only “ann” came up, but this Babbage gives all 4 names the same \
                  chance. Every letter needs a roll of its own, and roll() gives a new one each \
                  time it is called.",
             ),
             (
                 one_pick_for_each_use,
                 2,
-                "but this Babbage only knows “mia”, “mae”, “eva”, and “ela”. The letter that joins \
-                 the name also has to be the one that guess gets next. Call pick once for each \
+                "but this Babbage only knows “mia”, “mae”, “ann”, and “anna”. The letter that \
+                 joins the name also has to be the one that guess gets next. Call pick once for each \
                  letter, and keep what it returns.",
             ),
+            (picks_again.to_owned(), 2, end_mark_joined),
+            (ends_if("chances[0] == 1"), 2, end_mark_joined),
+            (ends_if("chances[0] > 0"), 2, ended_too_soon),
+            (ends_if("chances[0] == max(chances)"), 2, ended_too_soon),
             (
                 changed("while True:", "for turn in range(20):"),
                 14,
@@ -998,6 +1093,34 @@ def make_name():
             assert_eq!(report.case_to_show, Some(case), "{code}");
             assert_eq!(report.missed[0], case, "{code}");
         }
+    }
+
+    #[test]
+    fn a_case_shows_what_was_made_even_with_end_marks_in_it() {
+        for (returned, shown) in [
+            ("[0]", "made only the end mark"),
+            ("name + [0]", "made ada and the end mark"),
+            ("[0, 0, 0] + name", "made ada with end marks in it"),
+            ("[1, 0, 4, 1, 0]", "made ada with end marks in it"),
+        ] {
+            let report = rehearse(&changed("return name", &format!("return {returned}")));
+            assert_eq!(report.results[0], shown, "{returned}");
+        }
+    }
+
+    #[test]
+    fn asking_for_the_same_guess_again_never_shortens_a_name() {
+        let long_name = letters(UNSEEN_LONG_NAME);
+        let knows_one = Practice::with(vec![long_name.clone()]);
+        let picker = Program::parse(PICKER).unwrap();
+        let asks_often = changed(
+            "        letter = pick",
+            "        for turn in range(30):\n            guess(last)\n        letter = pick",
+        );
+        let mut voice = Rc::into_inner(voice_that_knows(&knows_one.counts, 3.0)).unwrap();
+        voice.make_name = Program::parse(&asks_often).unwrap();
+        voice.picker = picker;
+        assert_eq!(voice.say(0.1, &mut Random::from_seed(1)), Ok(long_name));
     }
 
     #[test]
@@ -1099,7 +1222,7 @@ def make_name():
             ),
             ("\"ada\"", "\"Ada\"", "must contain only the letters a to z"),
             (
-                "[[\"ada\"], [\"emma\"], [\"mia\", \"mae\", \"eva\", \"ela\"]]",
+                "[[\"ada\"], [\"emma\"], [\"mia\", \"mae\", \"ann\", \"anna\"]]",
                 "[]",
                 "at least one practice machine",
             ),

@@ -517,10 +517,12 @@ impl TriedCase {
 
     fn explanation(&self) -> String {
         let miscount = self.miscount();
-        if self.only_pick().is_some() && !self.fits_another_total() {
-            format!("{miscount} The roll made no difference.")
-        } else if self.only_pick().is_some() {
-            format!("{miscount} {}", self.why_another_total_fails())
+        if let Some(letter) = self.only_pick() {
+            if self.list[letter] > 0.0 && self.fits_another_total() {
+                format!("{miscount} {}", self.why_another_total_fails())
+            } else {
+                format!("{miscount} The roll made no difference.")
+            }
         } else if self.is_one_too_far() {
             format!(
                 "{miscount} Every pick is one letter too far along. Check that a letter’s own {} \
@@ -539,8 +541,8 @@ impl TriedCase {
     fn what_is_lost(&self) -> String {
         let lost = self.picks.iter().filter(|pick| pick.is_none()).count();
         if lost == ROLLS {
-            return "pick never returned a letter. The code came to its end without reaching a \
-                    return."
+            return "pick never returned a letter. Whatever the roll is, the code has to reach a \
+                    return with a letter’s number after it."
                 .to_owned();
         }
         let first = self.picks.iter().position(Option::is_none);
@@ -810,8 +812,8 @@ def pick(counts, roll):
             (
                 "    roll < 1",
                 0,
-                "Case 1: pick never returned a letter. The code came to its end without reaching \
-                 a return.",
+                "Case 1: pick never returned a letter. Whatever the roll is, the code has to reach \
+                 a return with a letter’s number after it.",
             ),
             (
                 singly,
@@ -945,6 +947,13 @@ def pick(counts, roll):
                  mark, but it has only 727 of the 6,857 counts, so it should come up about 11 \
                  times. If Babbage always takes the likeliest letter, it makes the same name \
                  every time.",
+            ),
+            (
+                "def pick(counts, roll):\n    for letter in range(27):\n        if counts[letter] / \
+                 sum(counts) > 0.5:\n            return letter\n    return 0",
+                "Case 2: the end mark came up 100 times in 100 rolls, but it has none of the 6,857 \
+                 counts after the end mark, so it should never come up. The roll made no \
+                 difference.",
             ),
             (
                 "def pick(counts, roll):\n    return int(roll * 27)",

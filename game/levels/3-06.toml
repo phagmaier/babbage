@@ -1,7 +1,7 @@
 title = "Scores to chances"
 story = [
   "Your Count table looks its chances up. Babbage will have to work them out, and a neuron can’t send out a chance. It sends out a score: any number at all, even one below 0. The higher a symbol’s score, the more Babbage expects that symbol next.",
-  "Chances follow two rules. None of them can be below 0, and together they add up to 1. In 3.2 you divided every count by their total. Try that with scores, and watch what happens to a score below 0.",
+  "Chances follow two rules. None of them can be below 0, and together they add up to 1. In 3.2, every count was divided by their total. Divide is the part for that: it divides every place of a list by one number. Try it with scores, and watch what happens to a score below 0.",
   "Exp is a new part that brings every number above 0. Its name is short for exponential, and it undoes Log. It turns 0 into 1. Every time a score goes up by 1, Exp sends out 2.72 times as much. So it is 2.72 for 1, 7.39 for 2, and only 0.37 for −1. However low the score, the result never goes below 0.",
   "That also settles what a score means. If one symbol’s score is 1 higher than another’s, it is 2.72 times as likely, no matter how high the two scores are. That is why cases 2 and 3 need the same chances.",
   "Here a list has three places: the end mark, a, and b. The part you get for it is called Softmax, and it takes a list of any length.",

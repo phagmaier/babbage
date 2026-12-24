@@ -4,10 +4,10 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-032
-- Last done: BAB-031
+- Next: split M5 into tasks
+- Last done: BAB-032, which reviewed `a4b105f..c9c1dd0`. The next review starts after the commit that closes it.
 
-M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 stays an outline until M4 is done.
+M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is still an outline.
 
 ## M2: Chapter 1 playable from start to finish
 
@@ -15,14 +15,6 @@ M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-
   - Needs a person who knows algebra but not machine learning. Do it whenever the user finds one; no other task waits for it.
   - Note: "Next level" after 1.4 goes straight to 1.5, so the skip challenge can only be found on the map. See whether anyone finds it.
   - Done when: where they got stuck, which hints they used, and what they could explain afterward are recorded, and the resulting changes are added as tasks.
-
-## M4: Chapter 3, where Babbage speaks
-
-Uses the letter models and settings already in `crates/core`. The names, which of them are held out, and the counts of letter pairs are in `names.rs`. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
-
-- [ ] BAB-032: Review what the chapter 3 tasks share
-  - Range: `a4b105f`..HEAD
-  - Check that saves from before chapter 3 open with nothing cleared, that code and big sets of dials can't damage or slow down other progress, that no input can change a machine while its thread trains, that player code can't outlive its level, and that 3.1 to 3.12 can be solved in order using only parts and ideas from earlier levels.
 
 ## M5: First release (outline)
 

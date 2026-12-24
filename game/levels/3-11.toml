@@ -9,7 +9,7 @@ goal = "Choose a step size and a number of rounds that bring the error on the he
 hints = [
   "Train once with the settings you find here and watch both lines. They fall together at first. What does the one with squares do after that?",
   "On the held-out names the error is lowest partway through a long run. Training keeps the dials with the lowest error on the 500 names, so it won’t go back to that point for you. And once it has begun to learn by heart, more rounds mostly make that worse. Choose “New starting dials” before every try, and decide when to stop.",
-  "With a step size of 2, the held-out error gets below 2.36 after about 70 rounds and climbs back above it after about 290. Choose “New starting dials”, set 150 rounds, and train.",
+  "With a step size of 2, the held-out error gets below 2.36 after about 70 rounds and climbs back above it after about 300. Choose “New starting dials”, set 150 rounds, and train.",
 ]
 parts = ["context_input", "hidden_layer", "score_layer"]
 fewest_parts = 5

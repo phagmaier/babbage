@@ -2128,7 +2128,7 @@ func check_counts() -> void:
 	await picture("counts-solved")
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("counts fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
-	expect("no place is cut off", places_cut_off(), [])
+	await expect_places_to_fit_in_every_case()
 	await picture("counts-smallest")
 
 
@@ -3035,7 +3035,7 @@ func check_code_by_mouse() -> void:
 	await picture("code-solved")
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("code fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
-	expect("no count is cut off in the smallest window", places_cut_off(), [])
+	await expect_places_to_fit_in_every_case()
 	await picture("code-smallest")
 	expect("a solved picker opens the next level", level.next_button.visible, true)
 
@@ -3142,7 +3142,7 @@ func check_first_words() -> void:
 	expect("the level opens with code to start from", [level.title.text, level.code.editor.get_line(0)],
 		["3.12 First words", RIGHT_LOOP[0]])
 	expect("a case names what its machine knows", [card(0).text, card(2).text],
-		["Case 1\nknows ada\nmade –", "Case 3\nknows mia, mae, eva, ela\nmade –"])
+		["Case 1\nknows ada\nmade –", "Case 3\nknows mia, mae, ann, anna\nmade –"])
 	expect("there is no list to read and no voice yet", [level.list_reader.visible, voice.visible], [false, false])
 	await run_code()
 	expect("the first code starts from the wrong letters", level.message.text.begins_with(
@@ -3411,6 +3411,14 @@ func marked_lines() -> Array:
 
 func places_read() -> Array:
 	return Array(level.list_reader.shown_places())
+
+
+func expect_places_to_fit_in_every_case() -> void:
+	for case_index in level.level.visible_cases():
+		reach(card(case_index))
+		player.press(KEY_ENTER)
+		await process_frame
+		expect("no place is cut off in case %d" % (case_index + 1), places_cut_off(), [])
 
 
 func places_cut_off() -> Array:
