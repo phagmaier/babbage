@@ -47,6 +47,10 @@ func center_in(surface: Control) -> Vector2:
 	return to_surface * (size / 2)
 
 
+func responses() -> Dictionary[AccessibilityServer.AccessibilityAction, Callable]:
+	return {AccessibilityServer.ACTION_CLICK: be_chosen}
+
+
 func be_chosen(_request: Variant) -> void:
 	chosen.emit(self, false)
 
@@ -75,7 +79,7 @@ func _notification(what: int) -> void:
 			queue_redraw()
 		NOTIFICATION_ACCESSIBILITY_UPDATE:
 			ScreenReader.list_as(self, AccessibilityServer.ROLE_BUTTON)
-			ScreenReader.offer(self, AccessibilityServer.ACTION_CLICK, be_chosen)
+			ScreenReader.offer_responses(self)
 
 
 func _draw() -> void:

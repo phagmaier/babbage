@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-047
-- Last done: BAB-046
+- Next: BAB-048
+- Last done: BAB-047
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -21,10 +21,10 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
 
-- [ ] BAB-047: Keep a screen reader from using what is locked
-  - Spec: Screen readers, Locked while training · Files: `game/look/screen_reader.gd`, `game/look/input_lock.gd`, `game/map/level_card.gd`, `game/board/toolbox.gd`, `game/board/built_view.gd`, `game/look/remove_button.gd`
-  - Note: found during BAB-046, and older than it. Godot passes on a screen reader's press even if the button is disabled or its input is locked. With nothing solved, pressing the locked card of 3.12 opened the level, and while training was paused, a toolbox button added a part. Dots and dials are already guarded by `ScreenReader.offer`. The other buttons, text fields, lists, and sliders weren't tried. Two smaller things were found with it: after the board scrolls sideways, pointing at the level text can read out the part that is now under it, and in 2.8 the error of a round is read as “100” instead of “Error 100”, because a label's text is read in place of its name. The scripts that read the list are in `target/reader`, which Git ignores, and `target/reader/go deeds locked` shows both presses.
-  - Done when: pressing, typing, or choosing through a screen reader changes nothing on a locked card, on the board and its toolbox while a machine trains or is paused, or in the training settings then; the same things still work when unlocked.
+- [ ] BAB-048: Let a screen reader choose a letter and point at the right text
+  - Spec: Screen readers · Files: `game/look/symbol_list.gd`, `game/training/letter_gaps.gd`, `game/look/readable_scroll.gd`, `game/look/screen_reader.gd`
+  - Note: both were found during BAB-047. In the list of letters beside the learned counts, a screen reader's choice only marks the letter: Godot's `ItemList` answers with `select`, which doesn't send `item_selected`, so the board goes on showing the letter before. This was read in Godot's source, not tried. And after the board scrolls sideways, pointing at the level text can read out the part that is now under it, because scroll areas don't say that they cut off their contents. Saying so again would keep a screen reader from opening what scrolls into view. `target/reader/go wide`, which Git ignores, counts the wrong answers as “pointer wrong”.
+  - Done when: choosing a letter through a screen reader shows it on the board, as a click does; pointing at the level text reads that text wherever the board is scrolled, and everything out of view can still be opened.
 
 - [ ] BAB-040: Decide what to do when Babbage makes up a rude word
   - Blocked: the user decides whether to filter. Recommended: skip words from a short list and roll again, because the ending is the moment players will share.
@@ -45,7 +45,7 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-040, BAB-041, BAB-047, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-040, BAB-041, BAB-048, and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version

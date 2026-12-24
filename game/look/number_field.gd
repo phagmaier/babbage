@@ -32,6 +32,23 @@ func submit(even_if_unchanged := false) -> void:
 	select_all()
 
 
+func responses() -> Dictionary[AccessibilityServer.AccessibilityAction, Callable]:
+	return {
+		AccessibilityServer.ACTION_SET_VALUE: replace_text,
+		AccessibilityServer.ACTION_REPLACE_SELECTED_TEXT: insert_text_at_caret,
+		AccessibilityServer.ACTION_SHOW_CONTEXT_MENU: keep_menu_closed,
+	}
+
+
+func replace_text(new_text: String) -> void:
+	text = new_text
+	submit(takes_repeats)
+
+
+func keep_menu_closed(_request: Variant) -> void:
+	pass
+
+
 func cancel_typing(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and text != shown_text:
 		accept_event()
@@ -44,3 +61,8 @@ func show_text(new_text: String) -> void:
 	shown_text = new_text
 	if is_untouched:
 		text = new_text
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ACCESSIBILITY_UPDATE:
+		ScreenReader.offer_responses(self)

@@ -18,7 +18,7 @@ var is_dragging := false
 var title := Label.new()
 var slider := FocusSlider.new()
 var reading := Label.new()
-var mute_button := Button.new()
+var mute_button := LockableButton.new()
 
 
 func _ready() -> void:

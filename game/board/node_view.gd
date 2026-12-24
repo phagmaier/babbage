@@ -48,7 +48,7 @@ func prepare(id: int, node_title: String, extent: Vector2, panel: StringName) ->
 
 
 func add_value_label() -> void:
-	var label := Label.new()
+	var label := SpokenLabel.new()
 	label.theme_type_variation = GameTheme.NODE_VALUE
 	value_labels.append(label)
 	add_child(label)

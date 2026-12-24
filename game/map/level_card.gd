@@ -1,5 +1,5 @@
 class_name LevelCard
-extends Button
+extends LockableButton
 
 const EXTENT := Vector2(224, 78)
 const PLAY_NEXT := "Play next"

@@ -63,6 +63,10 @@ func let_go() -> void:
 	settle()
 
 
+func responses() -> Dictionary[AccessibilityServer.AccessibilityAction, Callable]:
+	return {AccessibilityServer.ACTION_SET_VALUE: turn_at_once}
+
+
 func turn_at_once(towards: float) -> void:
 	turn(towards)
 	settle()
@@ -75,7 +79,7 @@ func list_as_slider() -> void:
 	AccessibilityServer.update_set_num_value(element, setting)
 	AccessibilityServer.update_set_num_range(element, -limit, limit)
 	AccessibilityServer.update_set_num_step(element, FINE_STEP)
-	ScreenReader.offer(self, AccessibilityServer.ACTION_SET_VALUE, turn_at_once)
+	ScreenReader.offer_responses(self)
 
 
 func _gui_input(event: InputEvent) -> void:

@@ -7,11 +7,11 @@ signal question_shown(choices: Control)
 @export var action: String
 @export_multiline var warning: String
 
-var ask_button := Button.new()
+var ask_button := LockableButton.new()
 var warning_label := Label.new()
 var choices := HBoxContainer.new()
-var confirm_button := Button.new()
-var cancel_button := Button.new()
+var confirm_button := LockableButton.new()
+var cancel_button := LockableButton.new()
 
 
 func _ready() -> void:

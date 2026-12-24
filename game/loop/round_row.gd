@@ -58,7 +58,7 @@ func show_error(text: String, share: float) -> void:
 
 
 func add_text(text: String, left: float, top: float, color: Color) -> Label:
-	var label := Label.new()
+	var label := SpokenLabel.new()
 	label.text = text
 	label.theme_type_variation = GameTheme.NODE_TITLE
 	label.add_theme_color_override(&"font_color", color)

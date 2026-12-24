@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://board/board_view.gd" id="1"]
 [ext_resource type="Script" path="res://board/wire_layer.gd" id="2"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://board/board_scroll.gd" id="5"]
 [ext_resource type="Script" path="res://board/wire_counts.gd" id="6"]
 [ext_resource type="Script" path="res://look/readable_scroll.gd" id="7"]
+[ext_resource type="Script" path="res://look/lockable_button.gd" id="8"]
 
 [node name="Board" type="VBoxContainer"]
 anchors_preset = 15
@@ -40,6 +41,7 @@ layout_mode = 2
 toggle_mode = true
 text = "More parts"
 accessibility_controls_nodes = [NodePath("../../../Surface/Drawer")]
+script = ExtResource("8")
 
 [node name="Surface" type="Control" parent="."]
 unique_name_in_owner = true

@@ -58,3 +58,20 @@ func mark_line(line: int) -> void:
 	if has_mark:
 		set_caret_line(line)
 		set_caret_column(get_line(line).length())
+
+
+func responses() -> Dictionary[AccessibilityServer.AccessibilityAction, Callable]:
+	return {
+		AccessibilityServer.ACTION_SET_VALUE: replace_text,
+		AccessibilityServer.ACTION_REPLACE_SELECTED_TEXT: insert_text_at_caret,
+	}
+
+
+func replace_text(new_text: String) -> void:
+	text = new_text
+	text_changed.emit()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_ACCESSIBILITY_UPDATE:
+		ScreenReader.offer_responses(self)

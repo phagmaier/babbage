@@ -32,7 +32,7 @@ func offer(kinds: PackedStringArray) -> void:
 
 
 func add_button(kind: String, place: HFlowContainer) -> Button:
-	var button := Button.new()
+	var button := LockableButton.new()
 	button.text = Board.part_title(kind)
 	button.accessibility_name = "Add a part"
 	button.pressed.connect(func() -> void: part_chosen.emit(kind, not button.has_focus(true)))

@@ -22,7 +22,7 @@ const OPEN_EXTENT := Vector2(50, 26)
 const OPEN_RIGHT_GAP := 84.0
 const TITLE_RIGHT_GAP := 10.0
 
-var open_button := Button.new()
+var open_button := LockableButton.new()
 
 
 static func create_built(board: Board, id: int) -> BuiltView:

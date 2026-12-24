@@ -53,6 +53,8 @@ const LONGEST_FRAME_IN_MILLISECONDS := 250
 const LONGEST_DRAG_IN_MILLISECONDS := 5000
 const MOST_WHEEL_TURNS := 60
 const SECONDS_FOR_SOUNDS_TO_STOP := 0.5
+const CLICK := AccessibilityServer.ACTION_CLICK
+const SET_VALUE := AccessibilityServer.ACTION_SET_VALUE
 const PICTURE_FOLDER := "BABBAGE_PICTURES"
 const WIDESCREEN_LAPTOP := Vector2(1366, 768)
 const EVERY_PART := (
@@ -459,6 +461,13 @@ func check_bundles() -> void:
 	var arriving := opened.inputs.get_children().map(func(view: NodeView) -> String: return view.value_labels[0].text)
 	expect("a Neuron opens with its own dials", arriving, ["[4, 10, 5]", "[1.5, 0.7, −0.4]", "2"])
 	expect("the opened Neuron gives the same result", opened.outputs.get_child(1).value_labels[0].text, "13")
+	var inside := [numbers_inside(opened), opened.parts.get_child_count()]
+	expect("a screen reader can ask for something inside", use_everything_inside(opened) > 0, true)
+	expect("a screen reader changes nothing inside", [numbers_inside(opened), opened.parts.get_child_count()], inside)
+	ScreenReader.use(level.close_button, CLICK)
+	expect("a screen reader can close the part", level.opened_board, null)
+	ScreenReader.use(neuron.open_button, CLICK)
+	expect("a screen reader can open it again", level.opened_board != null, true)
 	player.click(player.center(level.close_button))
 	await resize_game(Main.SMALLEST_WINDOW)
 	expect("list cases fit the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
@@ -1215,6 +1224,9 @@ func check_loop_by_keyboard() -> void:
 	await enter_level()
 	expect("resetting empties the loop", level.loop.order().size(), 0)
 	expect("resetting takes the Trainer back", main.campaign.toolbox_titles().size(), 0)
+	for press in 2:
+		ScreenReader.use(level.loop.step_buttons.guess, CLICK)
+		expect("a screen reader adds a step only once", level.loop.order(), PackedStringArray(["guess"]))
 
 
 func check_training() -> void:
@@ -1295,6 +1307,7 @@ func check_training_lock() -> void:
 	level.run_button.grab_focus()
 	player.press(KEY_ENTER)
 	await wait_for_round(5)
+	expect_screen_reader_changes_nothing(neuron)
 	player.press(KEY_ENTER)
 	expect("the button pauses training", [panel.is_paused(), level.run_button.text], [true, "Resume"])
 	var paused_at := panel.training.rounds_done()
@@ -1337,7 +1350,10 @@ func check_training_lock() -> void:
 	expect("the board says it is locked", board.help.text, BoardView.HELP_LOCKED)
 	player.click(player.center(card(2)))
 	expect("another case can still be looked at", input_view(0).value_labels[0].text, "[3, 5, 1]")
+	ScreenReader.use(card(0), CLICK)
+	expect("a screen reader can look at a case too", [level.shown_case, card(0).button_pressed], [0, true])
 	expect("looking at a case changes nothing", everything_locked(neuron), locked)
+	expect_screen_reader_changes_nothing(neuron)
 
 	player.click(player.center(level.run_button))
 	await wait_for_round(paused_at + 5)
@@ -1353,6 +1369,55 @@ func check_training_lock() -> void:
 	reach(neuron.dials[0].knob)
 	player.press(KEY_PAGEUP)
 	expect("the dials turn by hand again", neuron.dials[0].field.text == before, false)
+	expect_screen_reader_works_again(neuron)
+
+
+func expect_screen_reader_works_again(neuron: BuiltView) -> void:
+	var panel := level.training_panel
+	ScreenReader.use(board.toolbox.row_buttons[0], CLICK)
+	expect("a screen reader can add a part", board.parts.get_child_count(), 2)
+	var added: PartView = board.parts.get_child(1)
+	ScreenReader.use(added.remove_button, CLICK)
+	expect("a screen reader can remove a part", board.parts.get_children(), [neuron])
+	ScreenReader.use(neuron.dials[1].field, SET_VALUE, "0.5")
+	ScreenReader.use(neuron.dials[2].knob, SET_VALUE, 0.25)
+	expect("a screen reader can set dials", settings_of(neuron).slice(1, 3), [0.5, 0.25])
+	expect("a number typed from outside leaves nothing marked", neuron.dials[1].field.has_selection(), false)
+	ScreenReader.use(panel.step_size, SET_VALUE, "0.03")
+	expect("a screen reader can type a step size", panel.settings.step_size_text(), "0.03")
+	ScreenReader.use(level.reset.ask_button, CLICK)
+	expect("a screen reader can ask to reset", level.reset.choices.is_visible_in_tree(), true)
+	ScreenReader.use(level.reset.cancel_button, CLICK)
+	expect("a screen reader can keep the level", level.reset.choices.is_visible_in_tree(), false)
+
+
+func expect_screen_reader_changes_nothing(neuron: PartView) -> void:
+	var places: Array[Control] = [board, level.training_panel, level.reset]
+	var before := [everything_locked(neuron), places.map(numbers_inside)]
+	for place in places:
+		expect("a screen reader can ask for something in %s" % place.name, use_everything_inside(place) > 0, true)
+	expect("a screen reader changes nothing that is locked",
+		[everything_locked(neuron), places.map(numbers_inside)], before)
+	expect("a screen reader opens nothing that is locked", [
+		level.opened_board, level.reset.choices.is_visible_in_tree(), board.toolbox.drawer.visible, board.picked
+	], [null, false, false, null])
+
+
+func use_everything_inside(place: Control) -> int:
+	var uses := 0
+	for control: Control in place.find_children("*", "Control", true, false):
+		if not control.has_method(&"responses"):
+			continue
+		for action: AccessibilityServer.AccessibilityAction in control.responses():
+			ScreenReader.use(control, action, 7.0 if control is DialKnob else "7")
+			uses += 1
+	return uses
+
+
+func numbers_inside(place: Control) -> Array:
+	return place.find_children("*", "LineEdit", true, false).map(
+		func(field: LineEdit) -> String: return field.text
+	)
 
 
 func check_training_restart() -> void:
@@ -1547,12 +1612,17 @@ func check_starting_dials_by_keyboard() -> void:
 	player.click(player.center(panel.seed_field))
 	player.type("7")
 	player.press(KEY_ENTER)
+	use_everything_inside(panel)
 	expect("starting dials are locked during training", [all_settings(parts), panel.seed_field.text],
 		[paused, "none"])
 	player.click(player.center(level.stop_button))
 	expect("stopping unlocks them", panel.is_training(), false)
 	player.click(player.center(panel.next_seed_button))
 	expect("they can be picked again", all_settings(parts), first)
+	ScreenReader.use(panel.seed_field, SET_VALUE, "7")
+	expect("a screen reader can type a seed", [panel.seed_field.text, all_settings(parts) == first], ["7", false])
+	ScreenReader.use(panel.next_seed_button, CLICK)
+	expect("a screen reader can pick the next seed", panel.seed_field.text, "8")
 
 
 func open_bend() -> void:
@@ -1785,6 +1855,18 @@ func expect_screen_reader_keeps_up(title: String) -> void:
 			var has_role := control is Picture or control is Port or control is DialKnob
 			return control.get_class() == "Control" and control.accessibility_name and not has_role
 	).map(path_in_game), [])
+	expect("%s: a screen reader can use nothing that is locked" % title, controls.filter(
+		func(control: Control) -> bool:
+			return (
+				control is BaseButton and control is not LockableButton
+				or control is LineEdit and control is not NumberField
+				or control is TextEdit and control is not CodeEditor
+			)
+	).map(path_in_game), [])
+	expect("%s: a label is read by its name" % title, controls.filter(
+		func(control: Control) -> bool:
+			return control is Label and control.accessibility_name and control is not SpokenLabel
+	).map(path_in_game), [])
 	expect("%s: a screen reader's list goes on to its end" % title,
 		controls.filter(ends_the_list_early).map(path_in_game), [])
 
@@ -1969,6 +2051,8 @@ func check_hints() -> void:
 		var hint: Label = level.hints.get_child(count)
 		expect("hint %d comes next" % (count + 1), hint.text.begins_with(openings[count]), true)
 	expect("there are only three hints", level.hint_button.disabled, true)
+	ScreenReader.use(level.hint_button, CLICK)
+	expect("a screen reader can't ask for a fourth", level.hints.get_child_count(), openings.size())
 
 
 func check_broken_files() -> void:
@@ -1986,6 +2070,8 @@ func check_progress() -> void:
 	expect("a locked level says what to solve", main.map.cards[1].text.contains("solve 1.1 first"), true)
 	player.click(player.center(main.map.cards[1]))
 	expect("a locked level does not open", main.level, null)
+	ScreenReader.use(main.map.cards[1], CLICK)
+	expect("a screen reader can't open it either", main.level, null)
 
 	await choose_level(0)
 	expect("there is no way on before solving", level.next_button.visible, false)
@@ -2043,6 +2129,8 @@ func check_level_list() -> void:
 			expect("a full row fills a window of %s" % extent,
 				grid.size.x - last_in_row.get_rect().end.x < columns, true)
 	await picture("level-list-new")
+	ScreenReader.use(map.cards[0], CLICK)
+	expect("a screen reader can open a level", main.level != null, true)
 
 
 func check_resets() -> void:
@@ -3033,6 +3121,9 @@ func walk_through_drawer(room: String) -> void:
 	player.press(KEY_ESCAPE)
 	expect("Escape closes the drawer %s" % room, [toolbox.drawer.visible, root.gui_get_focus_owner()],
 		[false, toolbox.more_button])
+	for is_open: bool in [true, false]:
+		ScreenReader.use(toolbox.more_button, CLICK)
+		expect("a screen reader opens and closes the drawer %s" % room, toolbox.drawer.visible, is_open)
 
 
 func use_drawer_with_mouse(room: String) -> void:
@@ -3668,7 +3759,10 @@ func check_slow_code() -> void:
 	player.type("x")
 	player.press(KEY_Z, false, true)
 	player.press(KEY_ENTER, false, true)
+	for place: Control in [code, level.reset]:
+		expect("a screen reader can ask for something in %s" % place.name, use_everything_inside(place) > 0, true)
 	expect("the code can't be changed meanwhile", code.editor.text, "\n".join(slow))
+	expect("a screen reader can't ask to reset meanwhile", level.reset.choices.is_visible_in_tree(), false)
 	var longest := 0
 	while code.is_running():
 		var started := Time.get_ticks_msec()
@@ -3679,6 +3773,8 @@ func check_slow_code() -> void:
 		"Your code was stopped after 50,000,000 steps in all"), true)
 	expect("the code can be changed again", [code.editor.editable, level.reset.ask_button.disabled], [true, false])
 	expect("the last right picker stays", main.campaign.is_solved(0), true)
+	ScreenReader.use(code.editor, SET_VALUE, "pass")
+	expect("a screen reader can replace the code", [code.editor.text, level.message.text], ["pass", ""])
 
 
 func check_first_words() -> void:

@@ -1,5 +1,5 @@
 class_name RemoveButton
-extends Button
+extends LockableButton
 
 const EXTENT := Vector2(26, 26)
 const ARM := 4.0

@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://level/level_view.gd" id="1"]
 [ext_resource type="Script" path="res://look/scroll_view.gd" id="2"]
@@ -21,6 +21,7 @@
 [ext_resource type="Script" path="res://code/voice_panel.gd" id="18"]
 
 [ext_resource type="Script" path="res://look/focus_slider.gd" id="19"]
+[ext_resource type="Script" path="res://look/lockable_button.gd" id="20"]
 
 [sub_resource type="StyleBoxEmpty" id="1"]
 content_margin_left = 6.0
@@ -67,6 +68,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
 text = "All levels"
+script = ExtResource("20")
 
 [node name="Title" type="Label" parent="Side/Brief/Text"]
 unique_name_in_owner = true
@@ -94,6 +96,7 @@ theme_override_constants/separation = 8
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
+script = ExtResource("20")
 
 [node name="ResetLevel" type="VBoxContainer" parent="Side/Brief/Text"]
 unique_name_in_owner = true
@@ -189,6 +192,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 0
 text = "Other names"
+script = ExtResource("20")
 
 [node name="Curve" type="VBoxContainer" parent="Side"]
 unique_name_in_owner = true
@@ -280,6 +284,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "New starting dials"
+script = ExtResource("20")
 
 [node name="TrainingPlot" type="Control" parent="Side/Training"]
 unique_name_in_owner = true
@@ -503,6 +508,7 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Run tests"
+script = ExtResource("20")
 
 [node name="StopButton" type="Button" parent="Work/Content/Verdict"]
 unique_name_in_owner = true
@@ -510,6 +516,7 @@ visible = false
 layout_mode = 2
 size_flags_vertical = 4
 text = "Stop"
+script = ExtResource("20")
 
 [node name="NextButton" type="Button" parent="Work/Content/Verdict"]
 unique_name_in_owner = true
@@ -518,6 +525,7 @@ layout_mode = 2
 size_flags_vertical = 4
 theme_type_variation = &"PrimaryButton"
 text = "Next level"
+script = ExtResource("20")
 
 [node name="Inside" type="VBoxContainer" parent="."]
 unique_name_in_owner = true
@@ -543,6 +551,7 @@ unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
 text = "Back to your board"
+script = ExtResource("20")
 
 [node name="InsideRoom" type="ScrollContainer" parent="Inside"]
 unique_name_in_owner = true

@@ -11,13 +11,27 @@ static func list_as(control: Control, role: AccessibilityServer.AccessibilityRol
 	AccessibilityServer.update_set_role(control.get_accessibility_element(), role)
 
 
-static func offer(
-	control: Control, action: AccessibilityServer.AccessibilityAction, response: Callable
+static func offer_responses(control: Control) -> void:
+	for action: AccessibilityServer.AccessibilityAction in control.responses():
+		AccessibilityServer.update_add_action(
+			control.get_accessibility_element(),
+			action,
+			func(request: Variant) -> void: use(control, action, request)
+		)
+
+
+static func use(
+	control: Control, action: AccessibilityServer.AccessibilityAction, request: Variant = null
 ) -> void:
-	AccessibilityServer.update_add_action(
-		control.get_accessibility_element(),
-		action,
-		func(request: Variant) -> void:
-			if control.get_focus_mode_with_override() != Control.FOCUS_NONE:
-				response.call(request)
-	)
+	if can_be_used(control):
+		control.responses()[action].call(request)
+
+
+static func can_be_used(control: Control) -> bool:
+	if not control.is_visible_in_tree():
+		return false
+	if control is BaseButton and control.disabled:
+		return false
+	if control is TextEdit and not control.editable:
+		return false
+	return control.get_focus_mode_with_override() != Control.FOCUS_NONE

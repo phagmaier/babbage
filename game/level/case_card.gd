@@ -1,5 +1,5 @@
 class_name CaseCard
-extends Button
+extends LockableButton
 
 enum Verdict { UNTESTED, PASSED, MISSED, BIGGEST_MISS }
 
