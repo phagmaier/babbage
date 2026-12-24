@@ -293,7 +293,23 @@ impl Campaign {
                 format!("Solve {label} again to see your wiring inside this part.")
             }
         })?;
-        let (inside, places) = solution.restore(level.empty_board()).ok_or_else(nothing)?;
+        let arriving: Vec<Option<Value>> = (0..kind.input_count())
+            .map(|slot| {
+                let source = board.source(Socket { node: part, slot })?;
+                values.get(&source).cloned()
+            })
+            .collect();
+        let fitted = arriving
+            .iter()
+            .flatten()
+            .find_map(Value::list_length)
+            .filter(|_| !kind.built_from().is_empty())
+            .map(|length| solution.restore(level.board_with_lists_of(length)));
+        let only_fits_its_own_level = matches!(fitted, Some(None));
+        let (inside, places) = fitted
+            .flatten()
+            .or_else(|| solution.restore(level.empty_board()))
+            .ok_or_else(nothing)?;
         let (inputs, caption) = if kind == PartKind::LetterInput {
             (
                 level.values_on(&inside, 0),
@@ -303,7 +319,7 @@ impl Campaign {
                     level.symbols()
                 ),
             )
-        } else if kind.built_from().is_empty() {
+        } else if kind.built_from().is_empty() || only_fits_its_own_level {
             let numbers = if kind.dial_count() > 0 {
                 "its case 1 and the dials you set there"
             } else {
@@ -314,12 +330,6 @@ impl Campaign {
                 format!("Your wiring from {label}, with {numbers}."),
             )
         } else {
-            let arriving: Vec<Option<Value>> = (0..kind.input_count())
-                .map(|slot| {
-                    let source = board.source(Socket { node: part, slot })?;
-                    values.get(&source).cloned()
-                })
-                .collect();
             let numbers = level.values_inside(kind, &arriving, board.dial_settings(part));
             let shows_one_place = !level.takes_lists()
                 && arriving
@@ -664,6 +674,7 @@ mod tests {
 
     use super::*;
     use crate::board::{NodeId, Signal, Socket};
+    use crate::value::Shape;
 
     const LEVEL: &str = include_str!("../../../game/levels/2-04.toml");
     const FIRST: usize = 0;
@@ -2153,6 +2164,84 @@ mod tests {
         );
         let likeliest = after_the_end_mark[&chances].largest_place();
         assert_eq!(inside.inputs[&chance], likeliest);
+    }
+
+    fn look_inside_softmax(
+        wire_total: impl FnOnce(&mut Board, NodeId) -> NodeId,
+    ) -> (Inside, Value) {
+        let folder = TempDir::new().unwrap();
+        let files = [
+            ("3-06.toml", include_str!("../../../game/levels/3-06.toml")),
+            ("3-07.toml", include_str!("../../../game/levels/3-07.toml")),
+        ];
+        let mut campaign = Campaign::open(folder.path().join("progress.toml"), files);
+        let mut board = campaign.board(FIRST).0;
+        let scores = board.inputs().next().unwrap();
+        let output = board.outputs().next().unwrap();
+        let [exp, divide] = [PartKind::Exp, PartKind::Divide].map(|kind| board.add_part(kind));
+        board
+            .connect(scores, Socket { node: exp, slot: 0 })
+            .unwrap();
+        let total = wire_total(&mut board, exp);
+        for (source, node, slot) in [(exp, divide, 0), (total, divide, 1), (divide, output, 0)] {
+            board.connect(source, Socket { node, slot }).unwrap();
+        }
+        let message = campaign.test(FIRST, &board, &[]).unwrap().message;
+        assert!(
+            message.ends_with("Softmax is now in your toolbox."),
+            "{message}"
+        );
+
+        let mut later = campaign.board(SECOND).0;
+        let node = later.add_part(PartKind::Softmax);
+        let chances = later.inputs().next().unwrap();
+        later.connect(chances, Socket { node, slot: 0 }).unwrap();
+        let level = campaign.level(SECOND).unwrap();
+        let values = later.evaluate(&level.values_on(&later, 0));
+        let inside = campaign.look_inside(&later, &values, node).unwrap();
+        (inside, values[&node.into()].clone())
+    }
+
+    fn end_of(inside: &Inside) -> (Outlet, Value) {
+        let end = inside.board.outputs().next().unwrap().into();
+        (end, inside.board.evaluate(&inside.inputs)[&end].clone())
+    }
+
+    #[test]
+    fn a_softmax_built_for_3_symbols_opens_with_the_whole_list_that_reaches_it() {
+        let (inside, sent) = look_inside_softmax(|board, amounts| {
+            let node = board.add_part(PartKind::Total);
+            board.connect(amounts, Socket { node, slot: 0 }).unwrap();
+            node
+        });
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 3.6, with the numbers reaching this part now."
+        );
+        let (end, shown) = end_of(&inside);
+        let shapes = inside.board.shapes().unwrap();
+        assert_eq!(shapes[&end], Shape::List(27));
+        for (shown, sent) in shown.numbers().iter().zip(sent.numbers()) {
+            assert!((shown - sent).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn a_softmax_that_only_works_for_3_symbols_opens_with_its_first_case() {
+        let (inside, _) = look_inside_softmax(|board, amounts| {
+            let [one, ones, total] = [PartKind::Dial, PartKind::TotalBackward, PartKind::Dot]
+                .map(|it| board.add_part(it));
+            board.turn_dial(one, 0, 1.0);
+            for (source, node, slot) in [(one, ones, 0), (amounts, total, 0), (ones, total, 1)] {
+                board.connect(source, Socket { node, slot }).unwrap();
+            }
+            total
+        });
+        assert_eq!(
+            inside.caption,
+            "Your wiring from 3.6, with the numbers from its case 1."
+        );
+        assert_eq!(end_of(&inside).1.text(), "[0.26, 0.04, 0.71]");
     }
 
     #[test]

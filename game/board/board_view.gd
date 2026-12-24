@@ -332,7 +332,7 @@ func list_to_read() -> Vector2i:
 
 func title_of_list(outlet: Vector2i) -> String:
 	var view := views[outlet.x]
-	if view.output_names:
+	if view.output_names.size() > 1:
 		return "%s of %s" % [view.output_names[outlet.y], view.title]
 	return view.title
 

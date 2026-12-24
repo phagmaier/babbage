@@ -235,6 +235,10 @@ pub fn chances_counted_in(example: &ContextCounts) -> [f64; SYMBOLS] {
     example.next.map(|count| count / seen)
 }
 
+pub fn scores_counted_in(example: &ContextCounts) -> [f64; SYMBOLS] {
+    example.next.map(|count| (count + 1.0).ln())
+}
+
 fn lit_inputs(context: &[u8]) -> impl Iterator<Item = usize> {
     context
         .iter()
@@ -255,7 +259,7 @@ fn total_surprise(counts: &[f64; SYMBOLS], chances: &[f64; SYMBOLS]) -> f64 {
         .sum()
 }
 
-fn softmax(scores: &mut [f64; SYMBOLS]) {
+pub fn softmax(scores: &mut [f64]) {
     let highest = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut sum = 0.0;
     for score in scores.iter_mut() {

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::f64::consts::E;
 use std::fmt;
 use std::ops::Range;
 use std::slice;
@@ -11,7 +12,7 @@ use crate::board::{
     squared_error, surprise,
 };
 use crate::curve::{Curve, Spot};
-use crate::letter_model::{chances_counted_in, count_table_error};
+use crate::letter_model::{count_table_error, scores_counted_in, softmax};
 use crate::mix_map::{self, Mix, MixMap};
 use crate::names::{SYMBOLS, pair_counts, symbol_name};
 use crate::number_text::{number_text, score_text};
@@ -103,6 +104,7 @@ impl Task {
             Self::Build(parts) => match parts[output] {
                 PartKind::LetterInput => Shape::List(alphabet(inputs)),
                 PartKind::CountTable => Shape::List(SYMBOLS),
+                PartKind::Softmax => inputs[0].shape,
                 _ => Shape::Number,
             },
             _ => Shape::Number,
@@ -115,19 +117,21 @@ enum Blamed {
     Input { part: PartKind, input: usize },
     NeuronDials(Range<usize>),
     SharedDial,
+    Scores,
 }
 
 impl Blamed {
     fn shape(&self) -> Shape {
         match self {
             Self::NeuronDials(dials) if dials.len() > 1 => Shape::List(dials.len()),
+            Self::Scores => Shape::List(SYMBOLS),
             Self::Input { .. } | Self::NeuronDials(_) | Self::SharedDial => Shape::Number,
         }
     }
 
     fn dial_names(&self) -> Vec<String> {
         match self {
-            Self::Input { .. } => Vec::new(),
+            Self::Input { .. } | Self::Scores => Vec::new(),
             Self::NeuronDials(dials) => dials.clone().map(neuron_dial_name).collect(),
             Self::SharedDial => vec!["the dial".to_owned()],
         }
@@ -167,20 +171,23 @@ enum InputRange {
     },
     Symbols(usize),
     ChancesAfterLetters,
+    ScoresAfterLetters,
 }
 
 impl Input {
     fn symbols(&self) -> Option<usize> {
         match self.range {
             InputRange::Symbols(symbols) => Some(symbols),
-            InputRange::Between { .. } | InputRange::ChancesAfterLetters => None,
+            InputRange::Between { .. }
+            | InputRange::ChancesAfterLetters
+            | InputRange::ScoresAfterLetters => None,
         }
     }
 
     fn letters_to_try(&self) -> Option<usize> {
         match self.range {
             InputRange::Symbols(symbols) => Some(symbols),
-            InputRange::ChancesAfterLetters => Some(SYMBOLS),
+            InputRange::ChancesAfterLetters | InputRange::ScoresAfterLetters => Some(SYMBOLS),
             InputRange::Between { .. } => None,
         }
     }
@@ -190,17 +197,27 @@ impl Input {
             InputRange::ChancesAfterLetters => PartKind::CountTable
                 .outputs(slice::from_ref(letter), &[])
                 .remove(0),
-            _ => letter.clone(),
+            InputRange::ScoresAfterLetters => {
+                let counts = &pair_counts()[letter.numbers()[0] as usize];
+                Value::List(scores_counted_in(counts).to_vec())
+            }
+            InputRange::Between { .. } | InputRange::Symbols(_) => letter.clone(),
         }
+    }
+
+    fn letter_before(&self, list: &Value) -> Option<usize> {
+        (0..SYMBOLS).find(|symbol| self.value_from(&Value::Letter(*symbol as f64)) == *list)
     }
 
     fn describe(&self, value: &Value) -> String {
         let text = match self.range {
-            InputRange::ChancesAfterLetters => letter_before(value).map_or_else(
-                || value.text(),
-                |letter| format!("after {}", symbol_name(letter)),
-            ),
-            _ => value.text(),
+            InputRange::ChancesAfterLetters | InputRange::ScoresAfterLetters => {
+                self.letter_before(value).map_or_else(
+                    || value.text(),
+                    |letter| format!("after {}", symbol_name(letter)),
+                )
+            }
+            InputRange::Between { .. } | InputRange::Symbols(_) => value.text(),
         };
         named_value(&self.name, &text)
     }
@@ -208,11 +225,6 @@ impl Input {
 
 fn named_value(name: &str, text: &str) -> String {
     format!("{name}\u{a0}{text}")
-}
-
-fn letter_before(chances: &Value) -> Option<usize> {
-    let mut rows = pair_counts().iter();
-    rows.position(|counts| chances_counted_in(counts) == *chances.numbers())
 }
 
 fn alphabet(inputs: &[Input]) -> usize {
@@ -290,6 +302,17 @@ enum Miss<'a> {
         wanted: Value,
         actual: Value,
     },
+    WrongShares {
+        scores: Value,
+        wanted: Value,
+        actual: Value,
+    },
+    WrongScoreBlame {
+        scores: Value,
+        next: usize,
+        wanted: Value,
+        actual: Value,
+    },
     NoAnswer(PartKind),
 }
 
@@ -320,7 +343,7 @@ enum Fault<'a> {
     Slip(Slip),
 }
 
-type Formula = fn(f64) -> f64;
+type Formula = fn(&[Value]) -> f64;
 
 #[derive(Clone, Copy)]
 enum Slip {
@@ -329,6 +352,10 @@ enum Slip {
     DistanceFromCertain,
     OneInHowMany,
     EverySymbolAlike { letter_before: usize },
+    ChanceOfTheRightLetter,
+    EveryLetterGraded,
+    LetterIgnored,
+    SurpriseOfTheTruth,
 }
 
 impl Slip {
@@ -360,6 +387,26 @@ impl Slip {
                  weighed by its chance.",
                 symbol_name(letter_before)
             ),
+            Self::ChanceOfTheRightLetter => {
+                "That is the chance the letter had. It goes up when the guess gets better, but an \
+                 error has to go down."
+                    .to_owned()
+            }
+            Self::EveryLetterGraded => {
+                "That adds up the surprise of every symbol. Only one of them really came next, \
+                 and only its surprise counts."
+                    .to_owned()
+            }
+            Self::LetterIgnored => {
+                "That is the average surprise to expect before the letter is known. Now it is \
+                 known, so only the surprise of that letter counts."
+                    .to_owned()
+            }
+            Self::SurpriseOfTheTruth => {
+                "That takes the surprise of the list that says which letter came next. What needs \
+                 a grade is how surprising the letter was for the chances."
+                    .to_owned()
+            }
         }
     }
 }
@@ -384,6 +431,25 @@ impl Miss<'_> {
                     case + 1,
                     chances_meaning(*letter, wanted.numbers(), actual.numbers())
                 );
+            }
+            Self::WrongShares {
+                scores,
+                wanted,
+                actual,
+            } => {
+                let [scores, wanted, actual] = [scores, wanted, actual].map(Value::numbers);
+                let meaning = shares_meaning(scores, wanted, actual);
+                return format!("Case {}: {meaning}", case + 1);
+            }
+            Self::WrongScoreBlame {
+                scores,
+                next,
+                wanted,
+                actual,
+            } => {
+                let [scores, wanted, actual] = [scores, wanted, actual].map(Value::numbers);
+                let meaning = score_blame_meaning(scores, *next, wanted, actual);
+                return format!("Case {}: {meaning}", case + 1);
             }
             Self::NoAnswer(PartKind::Divide) => {
                 return format!(
@@ -538,41 +604,173 @@ fn places_meaning(wanted: &Value, actual: &Value) -> String {
 fn chances_meaning(letter: usize, wanted: &[f64], actual: &[f64]) -> String {
     let after = symbol_name(letter);
     let counts = &pair_counts()[letter].next;
-    let counted: f64 = counts.iter().sum();
-    let sum: f64 = actual.iter().sum();
-    let divisor = counted / sum;
-    let mut shares = counts.iter().zip(actual);
-    let is_shared_out =
-        divisor.is_finite() && shares.all(|(count, actual)| agree(*count, *actual * divisor));
-    let [counted_text, sum_text, divisor_text] = [counted, sum, divisor].map(number_text);
-    if is_shared_out && agree(1.0, divisor) {
+    let counted = number_text(counts.iter().sum());
+    if let Some(divisor) = shared_divisor(counts, actual) {
+        if agree(1.0, divisor) {
+            return format!(
+                "these are still the counts after {after}, and they add up to {counted}. \
+                 The chances in a list have to add up to 1."
+            );
+        }
         return format!(
-            "these are still the counts after {after}, and they add up to {counted_text}. \
-             The chances in a list have to add up to 1."
+            "your list adds up to {}, but the chances in a list have to add up to 1. \
+             Every count was divided by {}, and the counts after {after} add up to {counted}.",
+            number_text(actual.iter().sum()),
+            number_text(divisor)
         );
     }
-    if is_shared_out {
+    let place = furthest_off(wanted, actual);
+    format!(
+        "the chance of {} after {after} should be {}, but yours is {}. {}",
+        symbol_name(place),
+        number_text(wanted[place]),
+        number_text(actual[place]),
+        usable_distance_meaning(wanted[place], actual[place])
+    )
+}
+
+fn shares_meaning(scores: &[f64], wanted: &[f64], actual: &[f64]) -> String {
+    if actual.iter().any(|number| !number.is_finite()) {
+        return TOO_BIG.to_owned();
+    }
+    let [sum, total_score] = [actual, scores].map(|list| list.iter().sum::<f64>());
+    let sum_text = number_text(sum);
+    if let Some(place) = actual.iter().position(|chance| *chance < -TOLERANCE) {
+        let name = symbol_name(place);
+        let chance = number_text(actual[place]);
+        let reason = match shared_divisor(scores, actual) {
+            None => String::new(),
+            Some(divisor) if agree(1.0, divisor) => {
+                " Your list is still the scores themselves.".to_owned()
+            }
+            Some(_) if scores[place] < 0.0 => format!(
+                " Its score is {}, and dividing leaves it below 0. First turn every score into a \
+                 number above 0.",
+                number_text(scores[place])
+            ),
+            Some(_) => format!(
+                " The scores add up to {}, and dividing by that turns every sign around. First \
+                 turn every score into a number above 0.",
+                number_text(total_score)
+            ),
+        };
+        return format!(
+            "your chance of {name} is {chance}, but a chance can’t be below 0.{reason}"
+        );
+    }
+    let amounts: Vec<f64> = scores.iter().copied().map(f64::exp).collect();
+    if let Some(divisor) = shared_divisor(&amounts, actual) {
+        let total = number_text(amounts.iter().sum());
+        if agree(1.0, divisor) {
+            return format!(
+                "every number is above 0 now, but they add up to {total}. The chances in a list \
+                 have to add up to 1."
+            );
+        }
         return format!(
             "your list adds up to {sum_text}, but the chances in a list have to add up to 1. \
-             Every count was divided by {divisor_text}, and the counts after {after} add up to {counted_text}."
+             Every number from Exp was divided by {}, and those numbers add up to {total}.",
+            number_text(divisor)
         );
     }
+    if !agree(1.0, sum) {
+        return format!(
+            "your list adds up to {sum_text}, but the chances in a list have to add up to 1."
+        );
+    }
+    let place = furthest_off(wanted, actual);
+    format!(
+        "the chance of {} should be {}, but yours is {}. Your chances add up to 1, but a symbol \
+         whose score is 1 higher than another’s has to be {} times as likely.",
+        symbol_name(place),
+        number_text(wanted[place]),
+        number_text(actual[place]),
+        number_text(E)
+    )
+}
+
+fn score_blame_meaning(scores: &[f64], next: usize, wanted: &[f64], actual: &[f64]) -> String {
+    if actual.iter().any(|number| !number.is_finite()) {
+        return TOO_BIG.to_owned();
+    }
+    let came_next = symbol_name(next);
+    let truth = |place: usize| if place == next { 1.0 } else { 0.0 };
+    let mut chances = scores.to_vec();
+    softmax(&mut chances);
+    let sends = |formula: &dyn Fn(usize) -> f64| {
+        let mut places = actual.iter().enumerate();
+        places.all(|(place, actual)| agree(formula(place), *actual))
+    };
+    if sends(&|place| -wanted[place]) {
+        return format!(
+            "your blame points the wrong way for every score. Raising the score of {came_next}, \
+             the letter that really came next, makes the error fall, so its blame has to be below \
+             0. Yours is {}.",
+            number_text(actual[next])
+        );
+    }
+    if sends(&|place| chances[place]) {
+        return format!(
+            "those are just the chances. {} really came next, so raising its score makes the \
+             error fall, and its blame should be {}. Yours is {}.",
+            capitalized(&came_next),
+            number_text(wanted[next]),
+            number_text(actual[next])
+        );
+    }
+    if sends(&truth) || sends(&|place| -truth(place)) {
+        return format!(
+            "that only says which letter came next. The blame also depends on how likely Babbage \
+             thought each symbol was, and here {came_next} had a chance of {}.",
+            number_text(chances[next])
+        );
+    }
+    if sends(&|place| scores[place] - truth(place)) {
+        return "that works with the scores as they are. Blame depends on the chances that those \
+                scores turn into."
+            .to_owned();
+    }
+    let place = furthest_off(wanted, actual);
+    let score = format!("the score of {}", symbol_name(place));
+    format!(
+        "the blame for {score} should be {}, but yours is {}. {}",
+        number_text(wanted[place]),
+        number_text(actual[place]),
+        blame_meaning(&score, wanted[place], actual[place])
+    )
+}
+
+fn shared_divisor(amounts: &[f64], shares: &[f64]) -> Option<f64> {
+    let largest = (0..amounts.len())
+        .max_by(|first, second| amounts[*first].abs().total_cmp(&amounts[*second].abs()))?;
+    let divisor = amounts[largest] / shares[largest];
+    let mut places = amounts.iter().zip(shares);
+    let is_shared_out = divisor.is_finite()
+        && divisor != 0.0
+        && places.all(|(amount, share)| agree(*amount, *share * divisor));
+    is_shared_out.then_some(divisor)
+}
+
+fn furthest_off(wanted: &[f64], actual: &[f64]) -> usize {
     let gap = |place: &usize| (actual[*place] - wanted[*place]).abs();
-    let worst = (0..wanted.len())
+    (0..wanted.len())
         .max_by(|first, second| gap(first).total_cmp(&gap(second)))
-        .unwrap_or_default();
-    let (expected, actual) = (wanted[worst], actual[worst]);
-    let meaning = if actual.is_finite() {
+        .unwrap_or_default()
+}
+
+fn usable_distance_meaning(expected: f64, actual: f64) -> String {
+    if actual.is_finite() {
         distance_meaning(expected, actual)
     } else {
         TOO_BIG.to_owned()
-    };
-    format!(
-        "the chance of {} after {after} should be {}, but yours is {}. {meaning}",
-        symbol_name(worst),
-        number_text(expected),
-        number_text(actual)
-    )
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 fn cancelling_meaning(distance: f64, when_low: f64, when_high: f64) -> String {
@@ -672,12 +870,23 @@ impl Level {
     }
 
     pub fn empty_board(&self) -> Board {
+        self.board_shaped(|shape| shape)
+    }
+
+    pub fn board_with_lists_of(&self, length: usize) -> Board {
+        self.board_shaped(|shape| match shape {
+            Shape::Number => Shape::Number,
+            Shape::List(_) => Shape::List(length),
+        })
+    }
+
+    fn board_shaped(&self, reshaped: impl Fn(Shape) -> Shape) -> Board {
         let mut board = Board::default();
         for input in &self.inputs {
-            board.add_input(input.signal, input.shape);
+            board.add_input(input.signal, reshaped(input.shape));
         }
         for output in &self.outputs {
-            board.add_output(output.signal, output.shape);
+            board.add_output(output.signal, reshaped(output.shape));
         }
         board
     }
@@ -1000,8 +1209,25 @@ impl Level {
                         actual,
                     });
                 }
+                PartKind::Softmax => {
+                    return Some(Miss::WrongShares {
+                        scores: self.cases[case][0].clone(),
+                        wanted,
+                        actual,
+                    });
+                }
                 _ => {}
             }
+        }
+        if let Task::BackwardSide(blamed) = &self.task
+            && matches!(blamed[output], Blamed::Scores)
+        {
+            return Some(Miss::WrongScoreBlame {
+                scores: self.cases[case][0].clone(),
+                next: self.cases[case][1].single()? as usize,
+                wanted,
+                actual,
+            });
         }
         let fault = match (&self.task, self.spot(case)) {
             (Task::Descend { label, .. }, Some(spot)) => Fault::OffTheBottom {
@@ -1070,6 +1296,9 @@ impl Level {
             Task::Build(parts) if parts[output] == PartKind::Surprise => self
                 .slip_in_surprise(board)
                 .map_or(Fault::WrongResult, Fault::Slip),
+            Task::Build(parts) if parts[output] == PartKind::LetterError => self
+                .slip_in_letter_error(board)
+                .map_or(Fault::WrongResult, Fault::Slip),
             Task::Build(parts) if parts[output] == PartKind::EntropyMeter => self
                 .slip_in_average(board, &case[0], actual)
                 .map_or(Fault::WrongResult, Fault::Slip),
@@ -1078,26 +1307,57 @@ impl Level {
     }
 
     fn slip_in_surprise(&self, board: &Board) -> Option<Slip> {
-        let slips: [(Formula, Slip); 5] = [
-            (|chance| -surprise(chance), Slip::SignLeftAsItIs),
-            (|chance| chance, Slip::ChanceItself),
-            (|chance| 1.0 - chance, Slip::DistanceFromCertain),
-            (|chance| (1.0 - chance).powi(2), Slip::DistanceFromCertain),
-            (|chance| 1.0 / chance, Slip::OneInHowMany),
-        ];
-        let answers_with = |formula: Formula| {
+        self.slip_in_every_case(
+            board,
+            &[
+                (|case| -surprise(chance_in(case)), Slip::SignLeftAsItIs),
+                (chance_in, Slip::ChanceItself),
+                (|case| 1.0 - chance_in(case), Slip::DistanceFromCertain),
+                (
+                    |case| squared_error(chance_in(case), 1.0),
+                    Slip::DistanceFromCertain,
+                ),
+                (|case| 1.0 / chance_in(case), Slip::OneInHowMany),
+            ],
+        )
+    }
+
+    fn slip_in_letter_error(&self, board: &Board) -> Option<Slip> {
+        self.slip_in_every_case(
+            board,
+            &[
+                (|case| -surprise(chance_in(case)), Slip::SignLeftAsItIs),
+                (chance_in, Slip::ChanceOfTheRightLetter),
+                (|case| 1.0 - chance_in(case), Slip::DistanceFromCertain),
+                (
+                    |case| squared_error(chance_in(case), 1.0),
+                    Slip::DistanceFromCertain,
+                ),
+                (
+                    |case| case[0].numbers().iter().copied().map(surprise).sum(),
+                    Slip::EveryLetterGraded,
+                ),
+                (
+                    |case| PartKind::EntropyMeter.outputs(&case[..1], &[])[0].numbers()[0],
+                    Slip::LetterIgnored,
+                ),
+                (
+                    |case| (1.0 - chance_in(case)) * surprise(0.0),
+                    Slip::SurpriseOfTheTruth,
+                ),
+            ],
+        )
+    }
+
+    fn slip_in_every_case(&self, board: &Board, slips: &[(Formula, Slip)]) -> Option<Slip> {
+        let answers_with = |formula: &Formula| {
             self.cases.iter().all(|case| {
                 let actual = self.first_result(board, case);
-                let expected = case[0].single().map(formula);
-                expected
-                    .zip(actual)
-                    .is_some_and(|(expected, actual)| agree(expected, actual))
+                actual.is_some_and(|actual| agree(formula(case), actual))
             })
         };
-        let (_, slip) = slips
-            .into_iter()
-            .find(|(formula, _)| answers_with(*formula))?;
-        Some(slip)
+        let (_, slip) = slips.iter().find(|(formula, _)| answers_with(formula))?;
+        Some(*slip)
     }
 
     fn slip_in_average(&self, board: &Board, chances: &Value, actual: f64) -> Option<Slip> {
@@ -1116,7 +1376,7 @@ impl Level {
             return None;
         }
         Some(Slip::EverySymbolAlike {
-            letter_before: letter_before(chances)?,
+            letter_before: self.inputs[0].letter_before(chances)?,
         })
     }
 
@@ -1191,6 +1451,7 @@ impl Level {
                 return error_of_whole_neuron(case, dials.start + place, nudge);
             }
             Blamed::SharedDial => return error_on_both_roads(case, [nudge; 2]),
+            Blamed::Scores => return error_of_scores(case, place, nudge),
         };
         let mut forward = Vec::new();
         let mut incoming_blame = 1.0;
@@ -1234,6 +1495,21 @@ impl Level {
             format!("You used {parts_used} parts. Optional goal: do it with {fewest}.")
         }
     }
+}
+
+fn chance_in(case: &[Value]) -> f64 {
+    match case {
+        [chances, letter] => chances.numbers()[letter.numbers()[0] as usize],
+        _ => case[0].numbers()[0],
+    }
+}
+
+fn error_of_scores(case: &[Value], nudged_score: usize, nudge: f64) -> f64 {
+    let mut scores = case[0].numbers().to_vec();
+    scores[nudged_score] += nudge;
+    let chances = PartKind::Softmax.outputs(&[Value::List(scores)], &[]);
+    let guess_and_truth = [chances, case[1..].to_vec()].concat();
+    PartKind::LetterError.outputs(&guess_and_truth, &[])[0].numbers()[0]
 }
 
 fn slope_by_nudging(error_after: impl Fn(f64) -> f64) -> f64 {
@@ -1399,6 +1675,8 @@ struct InputEntry {
     steps_per_unit: Option<f64>,
     #[serde(default)]
     chances_after_letters: bool,
+    #[serde(default)]
+    scores_after_letters: bool,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -1747,13 +2025,23 @@ impl InputEntry {
         if !(steps_per_unit.is_finite() && steps_per_unit > 0.0) {
             return Err(format!("“{name}” needs a steps_per_unit above 0"));
         }
-        let range = match (self.symbols, self.lowest, self.highest) {
-            (None, None, None) if self.chances_after_letters && !has_length_or_steps => {
-                InputRange::ChancesAfterLetters
-            }
-            _ if self.chances_after_letters => {
+        let after_letters = match (self.chances_after_letters, self.scores_after_letters) {
+            (false, false) => None,
+            (true, false) => Some((InputRange::ChancesAfterLetters, "chances")),
+            (false, true) => Some((InputRange::ScoresAfterLetters, "scores")),
+            (true, true) => {
                 return Err(format!(
-                    "“{name}” holds the chances after a letter, so it can’t have symbols, a length, lowest, highest, or steps_per_unit"
+                    "“{name}” can’t hold both the chances and the scores after a letter"
+                ));
+            }
+        };
+        let range = match (self.symbols, self.lowest, self.highest) {
+            (None, None, None) if !has_length_or_steps && let Some((range, _)) = after_letters => {
+                range
+            }
+            _ if let Some((_, held)) = after_letters => {
+                return Err(format!(
+                    "“{name}” holds the {held} after a letter, so it can’t have symbols, a length, lowest, highest, or steps_per_unit"
                 ));
             }
             (Some(symbols), None, None) if !has_length_or_steps => {
@@ -1788,8 +2076,12 @@ impl InputEntry {
         Ok(Input {
             name,
             shape: match range {
-                InputRange::ChancesAfterLetters => Shape::List(SYMBOLS),
-                _ => self.length.map_or(Shape::Number, Shape::List),
+                InputRange::ChancesAfterLetters | InputRange::ScoresAfterLetters => {
+                    Shape::List(SYMBOLS)
+                }
+                InputRange::Between { .. } | InputRange::Symbols(_) => {
+                    self.length.map_or(Shape::Number, Shape::List)
+                }
             },
             signal: match self.signal {
                 SignalName::Forward => Signal::Forward,
@@ -1948,7 +2240,12 @@ fn check_ingredients(part: PartKind, inputs: &[Input]) -> Result<(), String> {
     if part == PartKind::LetterInput && inputs[0].symbols().is_none() {
         return Err(format!("“{name}” needs an input with symbols"));
     }
-    if part == PartKind::CountTable && inputs[0].symbols() != Some(SYMBOLS) {
+    let letter = match part {
+        PartKind::CountTable => Some(&inputs[0]),
+        PartKind::LetterError => Some(&inputs[1]),
+        _ => None,
+    };
+    if letter.is_some_and(|letter| letter.symbols() != Some(SYMBOLS)) {
         return Err(format!(
             "“{name}” needs an input with all {SYMBOLS} symbols"
         ));
@@ -1988,6 +2285,10 @@ fn backward_side(name: &str, inputs: &[Input], outputs: &[OutputEntry]) -> Resul
         return Ok(Task::BackwardSide(vec![Blamed::SharedDial]));
     }
     let part = part_named(name)?;
+    if part == PartKind::LetterError {
+        check_scores_and_letter(inputs, outputs)?;
+        return Ok(Task::BackwardSide(vec![Blamed::Scores]));
+    }
     let blamed = if part == PartKind::Neuron {
         check_whole_machine(inputs)?;
         let blamed = outputs.iter().map(OutputEntry::blamed_dials);
@@ -2028,6 +2329,34 @@ fn check_shared_dial(inputs: &[Input], outputs: &[OutputEntry]) -> Result<(), St
         [only] if only.blame_for.as_deref() == Some("dial") => Ok(()),
         _ => Err(
             "the backward side of “split” needs exactly one output, with a blame_for that is dial"
+                .to_owned(),
+        ),
+    }
+}
+
+fn check_scores_and_letter(inputs: &[Input], outputs: &[OutputEntry]) -> Result<(), String> {
+    let is_sound = match inputs {
+        [scores, letter] => {
+            [scores, letter]
+                .map(|input| input.name.as_str())
+                .eq(PartKind::LetterErrorBackward.input_names())
+                && [scores, letter]
+                    .iter()
+                    .all(|input| input.signal == Signal::Forward)
+                && scores.shape == Shape::List(SYMBOLS)
+                && letter.symbols() == Some(SYMBOLS)
+        }
+        _ => false,
+    };
+    if !is_sound {
+        return Err(format!(
+            "the backward side of “letter_error” needs these forward inputs in this order: scores, a list of {SYMBOLS}, and next letter, with all {SYMBOLS} symbols"
+        ));
+    }
+    match outputs {
+        [only] if only.blame_for.as_deref() == Some("scores") => Ok(()),
+        _ => Err(
+            "the backward side of “letter_error” needs exactly one output, with a blame_for that is scores"
                 .to_owned(),
         ),
     }
@@ -2188,6 +2517,7 @@ fn generated_value(input: &Input, random: &mut Random) -> Value {
 mod tests {
     use super::*;
     use crate::board::{Outlet, Socket};
+    use crate::letter_model::chances_counted_in;
 
     const BLAME_THE_INPUTS: &str = include_str!("../../../game/levels/2-04.toml");
     const ONE_DIAL: &str = include_str!("../../../game/levels/1-01.toml");
@@ -2208,6 +2538,9 @@ mod tests {
     const WHAT_COMES_NEXT: &str = include_str!("../../../game/levels/3-02.toml");
     const SURPRISE: &str = include_str!("../../../game/levels/3-04.toml");
     const BEST_POSSIBLE_SCORE: &str = include_str!("../../../game/levels/3-05.toml");
+    const SCORES_TO_CHANCES: &str = include_str!("../../../game/levels/3-06.toml");
+    const GRADE_THE_GUESS: &str = include_str!("../../../game/levels/3-07.toml");
+    const BLAME_THE_SCORES: &str = include_str!("../../../game/levels/3-08.toml");
     const A: usize = 0;
     const B: usize = 1;
     const BLAME: usize = 2;
@@ -4218,6 +4551,378 @@ mod tests {
             assert!(text.contains(sound), "{sound}");
             let text = text.replacen(sound, broken, 1);
             let message = Level::parse("3-05.toml", &text).unwrap_err().to_string();
+            assert!(message.contains(problem), "{message}");
+        }
+    }
+
+    fn share_of_total(board: &mut Board, amounts: NodeId) -> NodeId {
+        let total = total_of(board, amounts);
+        combine(board, PartKind::Divide, [amounts, total])
+    }
+
+    fn squared(board: &mut Board, source: NodeId) -> NodeId {
+        combine(board, PartKind::Multiply, [source, source])
+    }
+
+    #[test]
+    fn sharing_out_what_exp_sends_matches_the_fast_softmax() {
+        let level = Level::parse("3-06.toml", SCORES_TO_CHANCES).unwrap();
+        let wired = wired_from(&level, |board, scores| {
+            let amounts = one_input(board, PartKind::Exp, scores);
+            share_of_total(board, amounts)
+        });
+        assert_eq!(
+            level.test(&wired).message,
+            "All 23 cases pass, including 20 you hadn’t seen. You used the fewest parts possible: 3."
+        );
+        let fast = with_one_part(&level, PartKind::Softmax, &[]);
+        assert_eq!(level.test(&fast).missed, []);
+        assert_eq!(level.unlocks, [PartKind::Softmax]);
+        assert_eq!(level.case_text(0), "scores\u{a0}[1, −1, 2]");
+    }
+
+    #[test]
+    fn each_kind_of_wrong_share_is_explained() {
+        let level = Level::parse("3-06.toml", SCORES_TO_CHANCES).unwrap();
+        let below_0_first = |scores: [f64; 3]| {
+            let mut level = Level::parse("3-06.toml", SCORES_TO_CHANCES).unwrap();
+            level.cases = vec![vec![Value::List(scores.to_vec())]];
+            level
+        };
+        for (board, message) in [
+            (
+                wired_from(&level, share_of_total),
+                "Case 1: your chance of “a” is −0.5, but a chance can’t be below 0. Its score is \
+                 −1, and dividing leaves it below 0. First turn every score into a number above 0.",
+            ),
+            (
+                wired_from(&level, |_, scores| scores),
+                "Case 1: your chance of “a” is −1, but a chance can’t be below 0. Your list is \
+                 still the scores themselves.",
+            ),
+            (
+                with_one_part(&level, PartKind::Exp, &[]),
+                "Case 1: every number is above 0 now, but they add up to 10.48. The chances in a \
+                 list have to add up to 1.",
+            ),
+            (
+                wired_from(&level, |board, scores| {
+                    let amounts = one_input(board, PartKind::Exp, scores);
+                    let total = total_of(board, scores);
+                    combine(board, PartKind::Divide, [amounts, total])
+                }),
+                "Case 1: your list adds up to 5.24, but the chances in a list have to add up to 1. \
+                 Every number from Exp was divided by 2, and those numbers add up to 10.48.",
+            ),
+            (
+                wired_from(&level, |board, scores| {
+                    let shares = share_of_total(board, scores);
+                    one_input(board, PartKind::Exp, shares)
+                }),
+                "Case 1: your list adds up to 4.97, but the chances in a list have to add up to 1.",
+            ),
+            (
+                wired_from(&level, |board, scores| {
+                    let squares = squared(board, scores);
+                    share_of_total(board, squares)
+                }),
+                "Case 1: the chance of “a” should be 0.04, but yours is 0.17. Your chances add up \
+                 to 1, but a symbol whose score is 1 higher than another’s has to be 2.72 times as \
+                 likely.",
+            ),
+            (level.empty_board(), "Nothing is reaching “chances” yet."),
+        ] {
+            assert_eq!(level.test(&board).message, message);
+        }
+        let shared = wired_from(&level, share_of_total);
+        assert_eq!(
+            below_0_first([1.0, -2.0, -1.0]).test(&shared).message,
+            "Case 1: your chance of the end mark is −0.5, but a chance can’t be below 0. The \
+             scores add up to −2, and dividing by that turns every sign around. First turn every \
+             score into a number above 0."
+        );
+        assert_eq!(
+            below_0_first([1.0, -1.0, 0.0]).test(&shared).message,
+            "Case 1: your board divides by 0 here, and no number is the answer to that."
+        );
+    }
+
+    fn graded(level: &Level, wire: impl FnOnce(&mut Board, NodeId, NodeId) -> NodeId) -> Board {
+        let mut board = level.empty_board();
+        let inputs: Vec<NodeId> = board.inputs().collect();
+        let truth = one_input(&mut board, PartKind::LetterInput, inputs[1]);
+        let last = wire(&mut board, inputs[0], truth);
+        deliver(&mut board, last, 0);
+        board
+    }
+
+    #[test]
+    fn picking_out_one_surprise_matches_the_fast_letter_error() {
+        let level = Level::parse("3-07.toml", GRADE_THE_GUESS).unwrap();
+        let surprise_first = graded(&level, |board, chances, truth| {
+            let surprises = one_input(board, PartKind::Surprise, chances);
+            combine(board, PartKind::Dot, [surprises, truth])
+        });
+        assert_eq!(
+            level.test(&surprise_first).message,
+            "All 23 cases pass, including 20 you hadn’t seen. You used the fewest parts possible: 3."
+        );
+        let chance_first = graded(&level, |board, chances, truth| {
+            let chance = combine(board, PartKind::Dot, [chances, truth]);
+            one_input(board, PartKind::Surprise, chance)
+        });
+        let mut fast = level.empty_board();
+        let inputs: Vec<NodeId> = fast.inputs().collect();
+        let part = combine(&mut fast, PartKind::LetterError, [inputs[0], inputs[1]]);
+        deliver(&mut fast, part, 0);
+        for board in [chance_first, fast] {
+            assert_eq!(level.test(&board).missed, []);
+        }
+        assert_eq!(
+            [
+                level.case_text(0),
+                level.comparisons(&surprise_first, 2)[0].wanted.text()
+            ],
+            ["chances\u{a0}after “q”, next letter\u{a0}u (21)", "100"]
+        );
+    }
+
+    #[test]
+    fn each_kind_of_wrong_letter_error_is_explained() {
+        let level = Level::parse("3-07.toml", GRADE_THE_GUESS).unwrap();
+        let wrong = "Case 1: the error should be 0.03, but yours is";
+        for (board, message) in [
+            (
+                graded(&level, |board, chances, truth| {
+                    combine(board, PartKind::Dot, [chances, truth])
+                }),
+                format!(
+                    "{wrong} 0.97. That is the chance the letter had. It goes up when the guess \
+                     gets better, but an error has to go down."
+                ),
+            ),
+            (
+                graded(&level, |board, chances, _| {
+                    let surprises = one_input(board, PartKind::Surprise, chances);
+                    total_of(board, surprises)
+                }),
+                format!(
+                    "{wrong} 2408.19. That adds up the surprise of every symbol. Only one of them \
+                     really came next, and only its surprise counts."
+                ),
+            ),
+            (
+                graded(&level, |board, chances, _| {
+                    one_input(board, PartKind::EntropyMeter, chances)
+                }),
+                format!(
+                    "{wrong} 0.17. That is the average surprise to expect before the letter is \
+                     known. Now it is known, so only the surprise of that letter counts."
+                ),
+            ),
+            (
+                graded(&level, |board, chances, truth| {
+                    let surprises = one_input(board, PartKind::Surprise, truth);
+                    combine(board, PartKind::Dot, [chances, surprises])
+                }),
+                format!(
+                    "{wrong} 3.39. That takes the surprise of the list that says which letter came \
+                     next. What needs a grade is how surprising the letter was for the chances."
+                ),
+            ),
+            (
+                graded(&level, |board, chances, truth| {
+                    let chance = combine(board, PartKind::Dot, [chances, truth]);
+                    let one = dial_at(board, 1.0);
+                    combine(board, PartKind::Error, [chance, one])
+                }),
+                "Case 1: the error should be 0.03, but yours is 1.1e−3. That measures how far the \
+                 chance is from 1, so it can never go above 1. A letter with a chance of 0.01 and \
+                 one with 0.0001 would be almost equally surprising."
+                    .to_owned(),
+            ),
+            (
+                graded(&level, |board, chances, truth| {
+                    let surprises = one_input(board, PartKind::Surprise, chances);
+                    let error = combine(board, PartKind::Dot, [surprises, truth]);
+                    scaled(board, error, -1.0)
+                }),
+                format!(
+                    "{wrong} −0.03. A surprise is never below 0. The logarithm of a chance is, so \
+                     its sign has to be turned around."
+                ),
+            ),
+            (
+                graded(&level, |board, chances, truth| {
+                    let surprises = one_input(board, PartKind::Surprise, chances);
+                    let error = combine(board, PartKind::Dot, [surprises, truth]);
+                    scaled(board, error, 2.0)
+                }),
+                format!("{wrong} 0.07. That is 0.03 too high."),
+            ),
+        ] {
+            assert_eq!(level.test(&board).message, message);
+        }
+        assert_eq!(
+            level.test(&level.empty_board()).message,
+            "Nothing is reaching “error” yet."
+        );
+    }
+
+    fn softmax_of(board: &mut Board, scores: NodeId) -> NodeId {
+        one_input(board, PartKind::Softmax, scores)
+    }
+
+    #[test]
+    fn chances_minus_the_truth_and_the_fast_part_match_nudges_of_every_score() {
+        let level = Level::parse("3-08.toml", BLAME_THE_SCORES).unwrap();
+        let wired = graded(&level, |board, scores, truth| {
+            let chances = softmax_of(board, scores);
+            combine(board, PartKind::Subtract, [chances, truth])
+        });
+        assert_eq!(
+            level.test(&wired).message,
+            "All 23 cases pass, including 20 you hadn’t seen. You used the fewest parts possible: 3."
+        );
+        let mut fast = level.empty_board();
+        let inputs: Vec<NodeId> = fast.inputs().collect();
+        let part = combine(
+            &mut fast,
+            PartKind::LetterErrorBackward,
+            [inputs[0], inputs[1]],
+        );
+        deliver(&mut fast, part, 0);
+        assert_eq!(level.test(&fast).missed, []);
+        assert!(fast.carries_blame(part) && !wired.carries_blame(inputs[0]));
+
+        for (index, case) in level.cases.iter().enumerate() {
+            let nudged = level.expected(0, index);
+            assert_eq!(nudged.shape(), Shape::List(SYMBOLS));
+            for board in [&wired, &fast] {
+                let sent = level.results(board, case).next().unwrap().unwrap();
+                for (nudged, sent) in nudged.numbers().iter().zip(sent.numbers()) {
+                    assert!((nudged - sent).abs() < 1e-7, "{nudged} {sent}");
+                }
+            }
+        }
+        let shown = level.results(&wired, &level.cases[0]).next().unwrap();
+        assert_eq!(shown.unwrap().text(), "u\u{a0}−0.33 to end\u{a0}0.02");
+        assert_eq!(
+            level.case_text(1),
+            "scores\u{a0}after “q”, next letter\u{a0}i (9)"
+        );
+        let unlocks = [PartKind::Subtract, PartKind::LetterErrorBackward];
+        assert_eq!(level.unlocks, unlocks);
+    }
+
+    #[test]
+    fn each_kind_of_wrong_blame_for_the_scores_is_explained() {
+        let level = Level::parse("3-08.toml", BLAME_THE_SCORES).unwrap();
+        for (board, message) in [
+            (
+                graded(&level, |board, scores, truth| {
+                    let chances = softmax_of(board, scores);
+                    combine(board, PartKind::Subtract, [truth, chances])
+                }),
+                "Case 1: your blame points the wrong way for every score. Raising the score of \
+                 “u”, the letter that really came next, makes the error fall, so its blame has to \
+                 be below 0. Yours is 0.33.",
+            ),
+            (
+                graded(&level, |board, scores, _| softmax_of(board, scores)),
+                "Case 1: those are just the chances. “u” really came next, so raising its score \
+                 makes the error fall, and its blame should be −0.33. Yours is 0.67.",
+            ),
+            (
+                graded(&level, |_, _, truth| truth),
+                "Case 1: that only says which letter came next. The blame also depends on how \
+                 likely Babbage thought each symbol was, and here “u” had a chance of 0.67.",
+            ),
+            (
+                graded(&level, |board, scores, truth| {
+                    combine(board, PartKind::Subtract, [scores, truth])
+                }),
+                "Case 1: that works with the scores as they are. Blame depends on the chances that \
+                 those scores turn into.",
+            ),
+            (
+                graded(&level, |board, scores, truth| {
+                    let chances = softmax_of(board, scores);
+                    combine(board, PartKind::Add, [chances, truth])
+                }),
+                "Case 1: the blame for the score of “u” should be −0.33, but yours is 1.67. \
+                 Raising the score of “u” pushes the error down, and your board says the opposite.",
+            ),
+            (
+                graded(&level, |board, scores, _| {
+                    let chances = softmax_of(board, scores);
+                    combine(board, PartKind::Subtract, [chances, chances])
+                }),
+                "Case 1: the blame for the score of “u” should be −0.33, but yours is 0. Your \
+                 board gives the score of “u” no blame, but it does affect the error.",
+            ),
+            (
+                level.empty_board(),
+                "Nothing is reaching “blame for scores” yet.",
+            ),
+        ] {
+            assert_eq!(level.test(&board).message, message);
+        }
+    }
+
+    #[test]
+    fn malformed_scores_and_letter_errors_are_explained() {
+        for (text, sound, broken, problem) in [
+            (
+                SCORES_TO_CHANCES,
+                "length = 3\n",
+                "",
+                "Softmax takes a list, but it would get a single number.",
+            ),
+            (
+                GRADE_THE_GUESS,
+                "symbols = 27",
+                "symbols = 26",
+                "“letter_error” needs an input with all 27 symbols",
+            ),
+            (
+                GRADE_THE_GUESS,
+                "chances_after_letters = true",
+                "chances_after_letters = true\nscores_after_letters = true",
+                "“chances” can’t hold both the chances and the scores after a letter",
+            ),
+            (
+                BLAME_THE_SCORES,
+                "scores_after_letters = true",
+                "scores_after_letters = true\nlength = 27",
+                "“scores” holds the scores after a letter",
+            ),
+            (
+                BLAME_THE_SCORES,
+                "symbols = 27",
+                "symbols = 26",
+                "needs these forward inputs in this order: scores, a list of 27",
+            ),
+            (
+                BLAME_THE_SCORES,
+                "blame_for = \"scores\"",
+                "blame_for = \"chances\"",
+                "with a blame_for that is scores",
+            ),
+        ] {
+            assert!(text.contains(sound), "{sound}");
+            let text = text.replacen(sound, broken, 1);
+            let text = match sound {
+                "length = 3\n" => [
+                    ("[1, -1, 2]", "1"),
+                    ("[2, 3, 2]", "0"),
+                    ("[-2, -1, -2]", "2"),
+                ]
+                .iter()
+                .fold(text, |text, (list, number)| text.replace(list, number)),
+                _ => text,
+            };
+            let message = Level::parse("3-08.toml", &text).unwrap_err().to_string();
             assert!(message.contains(problem), "{message}");
         }
     }

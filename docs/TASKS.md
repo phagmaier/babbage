@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-026
-- Last done: BAB-025
+- Next: BAB-027
+- Last done: BAB-026
 
 M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 stays an outline until M4 is done.
 
@@ -20,16 +20,10 @@ M1 and M3 are done, and M2 only lacks its playtest. The user decided on 2026-12-
 
 Uses the letter models and settings already in `crates/core`. The names, which of them are held out, and the counts of letter pairs are in `names.rs`. The map finds new level files by itself. Every wrong answer needs its own explanation, as in chapters 1 and 2.
 
-- [ ] BAB-026: Grade chances and send the blame back in levels 3.6 to 3.8
-  - Spec: LEVELS.md 3.6 to 3.8, Expected blame, Backward parts
-  - Files: `crates/core/`, `game/board/`, `game/levels/`
-  - Note: 3.6 needs a supplied part for the exponential, and Divide from 3.2 does the rest. 3.8 has to subtract one list from another, and multiplying by a dial set to −1 only works on single numbers, so it needs a way to do that. The summary of a long list names its largest number, which says little about a list of blame. The fast Softmax must survive scores that are too big for the player's own wiring. Surprise is in the toolbox and takes lists, but Log isn't.
-  - Done when: the player builds Softmax, Letter error, and their shared backward side, and each unlocks a part that can be placed and opened; dividing the scores by their total without the exponential fails on a case with a score below 0 and says why; a test nudges every score and matches both the player's wiring in 3.8 and the fast equivalent; chances minus truth passes, and truth minus chances is told it points the wrong way.
-
 - [ ] BAB-027: Train a one-letter model in level 3.9 and compare it with the counts
-  - Spec: LEVELS.md 3.9, Letter models, Training, Acceptance (3.9) · Depends on: BAB-026
+  - Spec: LEVELS.md 3.9, Letter models, Training, Acceptance (3.9)
   - Files: `crates/core/src/training.rs`, `crates/core/src/letter_model.rs`, `crates/core/src/board.rs`, `crates/bridge/`, `game/training/`, `game/levels/`
-  - Note: Neuron and Layer only take 3 clues, and Layer has only 3 neurons, so this needs a layer from 27 places to 27 scores. Train through `LetterModel` with the player's own Trainer, because the board's general way of running a machine wasn't made for this size. With a step size of 5, the largest gap to the count table is 0.026 after 5,000 rounds, today's most, and 0.0013 after 100,000, which take 1.4 s. So raise the limit for letter models and keep the error plot light. The training panel and the list reader both sit under the level text and leave it little room in the smallest window. Check whether the limit of −10 to 10 on dials gets in the way. `count_table_error` in `letter_model.rs` gives the count table's error, which 3.5 has already shown to the player as the best possible score.
+  - Note: Neuron and Layer only take 3 clues, and Layer has only 3 neurons, so this needs a layer from 27 places to 27 scores. Softmax, Letter error, and their backward side are parts now, but `lets_blame_through` in `board.rs` refuses all three. Train through `LetterModel` with the player's own Trainer, because the board's general way of running a machine wasn't made for this size. With a step size of 5, the largest gap to the count table is 0.026 after 5,000 rounds, today's most, and 0.0013 after 100,000, which take 1.4 s. So raise the limit for letter models and keep the error plot light. The training panel and the list reader both sit under the level text and leave it little room in the smallest window. Check whether the limit of −10 to 10 on dials gets in the way. `count_table_error` in `letter_model.rs` gives the count table's error, which 3.5 has already shown to the player as the best possible score.
   - Done when: the player wires and trains the model with the error seen falling toward the count table's, which is 2.394 with one name in ten held out; the learned chances and the counts can be compared letter by letter, and the level passes only when they closely match, with the bar recorded in SPEC.md; pausing, stopping, locking, a runaway step size, and restarting work as in 2.9; wiring that can't be trained is refused with a reason; the 756 dials survive a restart; the Letter model is unlocked.
 
 - [ ] BAB-028: Train the name model in level 3.10
@@ -57,11 +51,11 @@ Uses the letter models and settings already in `crates/core`. The names, which o
   - Done when: passing each one unlocks the same parts as its two levels and opens the level after them, with both levels still playable; each asks for more than either level does alone.
 
 - [ ] BAB-032: Review what the chapter 3 tasks share
-  - Range: `a4b105f`..HEAD · Depends on: BAB-026 to BAB-031
+  - Range: `a4b105f`..HEAD · Depends on: BAB-027 to BAB-031
   - Check that saves from before chapter 3 open with nothing cleared, that code and big sets of dials can't damage or slow down other progress, that no input can change a machine while its thread trains, that player code can't outlive its level, and that 3.1 to 3.12 can be solved in order using only parts and ideas from earlier levels.
 
 ## M5: First release (outline)
 
 Goal: other people can download and play it. Spec: Acceptance for the first version.
 
-Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720 and the three parts of 2.10 overlap at 1366 × 768 once the whole toolbox is on screen; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.
+Outcomes: Linux and Windows builds, with the Rust library copied inside `game/` because Godot can't export the `res://../target` paths used in development, `*.toml` added to the export filter so level files are included, and a decision on macOS; sound and final visual polish; room for machines that are bigger than the window, since the four parts of 2.6 overlap at 1280 × 720, the three parts of 2.10 overlap at 1366 × 768 once the whole toolbox is on screen, and in 3.8 the last part lies under the end of the board at 1040 × 600; a check that every level is solvable with the parts available at that point; a full playthrough by newcomers; decisions on the game's name and whether it is sold.

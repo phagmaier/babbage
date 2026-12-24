@@ -2205,6 +2205,153 @@ func check_entropy() -> void:
 	await picture("entropy-smallest")
 
 
+func check_softmax() -> void:
+	await start_game(write_levels(levels_with_scores()), new_save_path())
+	await choose_level(0)
+	expect("scores need chances", [level.title.text, card(0).text], ["3.6 Scores to chances",
+		"Case 1\nscores\u00a0[1, −1, 2]\nneeded [0.26, 0.04, 0.71]\nchances –"])
+	var total := add_titled("Total")
+	var divide := add_titled("Divide ÷")
+	drag_wire(input_view(0), total.input_ports[0])
+	drag_wire(input_view(0), divide.input_ports[0])
+	drag_wire(total, divide.input_ports[1])
+	drag_wire(divide, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("sharing out the scores themselves is explained", level.message.text.contains(
+		"dividing leaves it below 0. First turn every score into a number above 0."), true)
+	expect("the case with a score below 0 is on the board", input_view(0).value_labels[0].text, "[1, −1, 2]")
+	await picture("softmax-without-exp")
+
+	var exp_part := add_titled("Exp")
+	drag_wire(input_view(0), exp_part.input_ports[0])
+	drag_wire(exp_part, total.input_ports[0])
+	drag_wire(exp_part, divide.input_ports[0])
+	expect("Exp, Total, and Divide fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("Exp solves it", main.campaign.is_solved(0), true)
+	expect("Softmax joins the toolbox", level.message.text.ends_with("Softmax is now in your toolbox."), true)
+	expect("no text overlaps on Softmax", crowded_views(), [])
+	await picture("softmax-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("Softmax fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	await picture("softmax-smallest")
+
+
+func check_letter_error() -> void:
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("a case gives chances and the next letter", card(0).text,
+		"Case 1\nchances\u00a0after “q”, next letter\u00a0u (21)\nneeded 0.03\nerror –")
+	var truth := add_titled("Letter input")
+	var dot := add_titled("Dot")
+	drag_wire(input_view(1), truth.input_ports[0])
+	drag_wire(input_view(0), dot.input_ports[0])
+	drag_wire(truth, dot.input_ports[1])
+	drag_wire(dot, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("the chance itself is no error", level.message.text.contains(
+		"It goes up when the guess gets better, but an error has to go down."), true)
+	await picture("letter-error-chance")
+	var surprise := add_titled("Surprise")
+	drag_wire(input_view(0), surprise.input_ports[0])
+	drag_wire(surprise, dot.input_ports[0])
+	expect("Letter input, Dot, and Surprise fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("the surprise of the right letter solves it", main.campaign.is_solved(1), true)
+	expect("Letter error joins the toolbox", level.message.text.ends_with(
+		"Letter error is now in your toolbox."), true)
+	expect("no text overlaps on the letter error", crowded_views(), [])
+	await picture("letter-error-solved")
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the letter error fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no place is cut off", places_cut_off(), [])
+	await picture("letter-error-smallest")
+
+
+func check_score_blame() -> void:
+	await resize_window(ROOMY_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	expect("a case gives scores and the next letter", card(0).text,
+		"Case 1\nscores\u00a0after “q”, next letter\u00a0u (21)")
+	var softmax: BuiltView = add_titled("Softmax")
+	var truth := add_titled("Letter input")
+	var subtract := add_titled("Subtract −")
+	expect("both inputs of Subtract are named", subtract.input_ports.map(
+		func(port: Port) -> String: return port.accessibility_name.get_slice(" input of", 0)),
+		["amount", "take away"])
+	drag_wire(input_view(0), softmax.input_ports[0])
+	drag_wire(input_view(1), truth.input_ports[0])
+	drag_wire(truth, subtract.input_ports[0])
+	drag_wire(softmax, subtract.input_ports[1])
+	drag_wire(subtract, output_view(0).input_ports[0])
+	player.click(player.center(level.run_button))
+	expect("truth minus chances points the wrong way", level.message.text.contains(
+		"your blame points the wrong way for every score"), true)
+	await picture("score-blame-wrong-way")
+	drag_wire(softmax, subtract.input_ports[0])
+	drag_wire(truth, subtract.input_ports[1])
+	expect("Softmax, Letter input, and Subtract fit side by side", overlapping_parts(), 0)
+	player.click(player.center(level.run_button))
+	expect("chances minus truth solves it", main.campaign.is_solved(2), true)
+	expect("both parts join the toolbox", level.message.text.ends_with(
+		"Subtract − is now in your toolbox. Letter error, backward is now in your toolbox."), true)
+	expect("a list of blame names its lowest and highest", output_view(0).value_labels[0].text,
+		"u\u00a0−0.33 to end\u00a00.02")
+	player.click(output_view(0).get_global_rect().position + Vector2(40, 12))
+	expect("the blame is read letter by letter", [places_read()[0], places_read()[U]], ["end 0.02", "u −0.33"])
+	expect("no text overlaps on the blame", crowded_views(), [])
+	await picture("score-blame-solved")
+	player.click(player.center(softmax.open_button))
+	expect("Softmax opens with all 27 scores", [level.inside_caption.text, ends_inside(), places_read().size()],
+		["Your wiring from 3.6, with the numbers reaching this part now.", ["most u 0.67"], 27])
+	await picture("softmax-opened")
+	player.click(player.center(level.close_button))
+	await resize_game(Main.SMALLEST_WINDOW)
+	expect("the blame fits the smallest window", main.size, Vector2(Main.SMALLEST_WINDOW))
+	expect("no place is cut off", places_cut_off(), [])
+	await picture("score-blame-smallest")
+
+
+func check_reusing_letter_error() -> void:
+	await resize_window(DESKTOP_WINDOW)
+	player.click(player.center(level.next_button))
+	await enter_level()
+	var softmax := add_titled("Softmax")
+	var letter_error: BuiltView = add_titled("Letter error")
+	var backward: BuiltView = add_titled("Letter error, backward")
+	drag_wire(input_view(0), softmax.input_ports[0])
+	drag_wire(softmax, letter_error.input_ports[0])
+	drag_wire(input_view(1), letter_error.input_ports[1])
+	drag_wire(input_view(0), backward.input_ports[0])
+	drag_wire(input_view(1), backward.input_ports[1])
+	drag_wire(backward, output_view(0).input_ports[0])
+	expect("the parts of chapter 3 fit side by side", overlapping_parts(), 0)
+	expect("no text overlaps on the parts of chapter 3", crowded_views(), [])
+	expect("only the backward part sends blame", [
+		board.board.carries_blame(letter_error.node_id), board.board.carries_blame(backward.node_id)
+	], [false, true])
+	player.click(player.center(level.run_button))
+	expect("the part solves its own level", main.campaign.is_solved(3), true)
+	reach(backward)
+	var title_end := text_box(backward.title_label).end.x
+	expect("its title ends before the Open button", title_end < backward.open_button.position.x - 6, true)
+	expect("the heading of its list fits", [level.list_reader.heading.text, text_box(level.list_reader.heading).size.x
+		< level.list_reader.size.x], ["Place by place: Letter error, backward", true])
+	await picture("letter-error-backward")
+	player.click(player.center(letter_error.open_button))
+	expect("Letter error opens with the numbers that reach it", [level.inside_caption.text, ends_inside()],
+		["Your wiring from 3.7, with the numbers reaching this part now.", ["0.39"]])
+	await picture("letter-error-opened")
+	player.click(player.center(level.close_button))
+	player.click(player.center(backward.open_button))
+	expect("Letter error, backward opens too", [level.inside_caption.text, ends_inside()],
+		["Your wiring from 3.8, with the numbers reaching this part now.", ["u\u00a0−0.33 to end\u00a00.02"]])
+	await picture("letter-error-backward-opened")
+	player.click(player.center(level.close_button))
+
+
 func unusable_numbers(shown: BoardView) -> Array:
 	var texts := []
 	for view: NodeView in shown.views.values():
@@ -2524,6 +2671,23 @@ func levels_with_surprise() -> Dictionary[String, String]:
 		"3-05.toml": FileAccess.get_file_as_string("res://levels/3-05.toml").replace(
 			"parts = []", "parts = [" + parts
 		),
+	}
+
+
+func levels_with_scores() -> Dictionary[String, String]:
+	var earlier := '"divide", "letter_input", "count_table", "surprise", "entropy_meter", %s' % PARTS_BEFORE_CHAPTER_3
+	var blame := FileAccess.get_file_as_string("res://levels/3-08.toml").replace(
+		'parts = ["subtract"]', 'parts = ["subtract", %s]' % earlier
+	)
+	return {
+		"3-06.toml": FileAccess.get_file_as_string("res://levels/3-06.toml").replace(
+			'parts = ["exp"]', 'parts = ["exp", %s]' % earlier
+		),
+		"3-07.toml": FileAccess.get_file_as_string("res://levels/3-07.toml").replace(
+			"parts = []", "parts = [%s]" % earlier
+		),
+		"3-08.toml": blame,
+		"3-09.toml": blame,
 	}
 
 

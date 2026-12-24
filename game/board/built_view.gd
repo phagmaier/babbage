@@ -20,6 +20,7 @@ const VALUE_EXTENT := Vector2(100, 28)
 const VALUE_RIGHT_GAP := 20.0
 const OPEN_EXTENT := Vector2(50, 26)
 const OPEN_RIGHT_GAP := 84.0
+const TITLE_RIGHT_GAP := 10.0
 
 var open_button := Button.new()
 
@@ -41,6 +42,7 @@ static func create_built(board: Board, id: int) -> BuiltView:
 	var width := WIDE_WIDTH if dial_count or view.output_names else NAMED_WIDTH
 	if dial_count == 1 and not dial_names:
 		width = ONE_DIAL_WIDTH
+	width = maxf(width, width_for_title(board.title_of(id)))
 	view.prepare_part(id, board.title_of(id), Vector2(width, dials_bottom + ROWS_BOTTOM))
 	view.title_label.position = Vector2(BUILT_TITLE_LEFT, 8)
 	for dial in dial_count:
@@ -65,6 +67,13 @@ static func create_built(board: Board, id: int) -> BuiltView:
 	view.open_button.visible = board.is_built_by_player(id)
 	view.add_remove_button()
 	return view
+
+
+static func width_for_title(part_title: String) -> float:
+	var title_width := ThemeDB.fallback_font.get_string_size(
+		part_title, HORIZONTAL_ALIGNMENT_LEFT, -1, GameTheme.NODE_TITLE_SIZE
+	).x
+	return BUILT_TITLE_LEFT + ceilf(title_width) + TITLE_RIGHT_GAP + OPEN_RIGHT_GAP
 
 
 func add_only_output(middle: float) -> void:

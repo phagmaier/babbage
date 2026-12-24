@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::slice;
 
-use crate::letter_model::chances_counted_in;
+use crate::letter_model::{chances_counted_in, softmax};
 use crate::names::{SYMBOLS, pair_counts};
 use crate::value::{Shape, Value};
 
@@ -80,10 +80,15 @@ pub enum PartKind {
     Log,
     Surprise,
     EntropyMeter,
+    Exp,
+    Softmax,
+    LetterError,
+    Subtract,
+    LetterErrorBackward,
 }
 
 impl PartKind {
-    const ALL: [Self; 28] = [
+    const ALL: [Self; 33] = [
         Self::Dial,
         Self::Multiply,
         Self::Add,
@@ -112,6 +117,11 @@ impl PartKind {
         Self::Log,
         Self::Surprise,
         Self::EntropyMeter,
+        Self::Exp,
+        Self::Softmax,
+        Self::LetterError,
+        Self::Subtract,
+        Self::LetterErrorBackward,
     ];
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -148,6 +158,11 @@ impl PartKind {
             Self::Log => "log",
             Self::Surprise => "surprise",
             Self::EntropyMeter => "entropy_meter",
+            Self::Exp => "exp",
+            Self::Softmax => "softmax",
+            Self::LetterError => "letter_error",
+            Self::Subtract => "subtract",
+            Self::LetterErrorBackward => "letter_error_backward",
         }
     }
 
@@ -181,6 +196,11 @@ impl PartKind {
             Self::Log => "Log",
             Self::Surprise => "Surprise",
             Self::EntropyMeter => "Entropy meter",
+            Self::Exp => "Exp",
+            Self::Softmax => "Softmax",
+            Self::LetterError => "Letter error",
+            Self::Subtract => "Subtract −",
+            Self::LetterErrorBackward => "Letter error, backward",
         }
     }
 
@@ -191,6 +211,7 @@ impl PartKind {
             Self::Error => Some(Self::ErrorBackward),
             Self::Total => Some(Self::TotalBackward),
             Self::Neuron => Some(Self::NeuronBackward),
+            Self::LetterError => Some(Self::LetterErrorBackward),
             _ => None,
         }
     }
@@ -204,20 +225,25 @@ impl PartKind {
                 | Self::TotalBackward
                 | Self::NeuronBackward
                 | Self::SplitBackward
+                | Self::LetterErrorBackward
         )
     }
 
     fn needs(self) -> &'static [Need] {
         match self {
             Self::Dial => &[],
-            Self::AddBackward | Self::Bend | Self::Log | Self::Surprise => &[Need::Anything],
-            Self::Multiply | Self::Add | Self::SplitBackward => &[Need::Anything; 2],
+            Self::AddBackward | Self::Bend | Self::Log | Self::Surprise | Self::Exp => {
+                &[Need::Anything]
+            }
+            Self::Multiply | Self::Add | Self::SplitBackward | Self::Subtract => {
+                &[Need::Anything; 2]
+            }
             Self::MultiplyBackward => &[Need::Anything; 3],
             Self::Error | Self::Nudge | Self::Step | Self::ErrorBackward => &[Need::Number; 2],
             Self::SeveralDials => &[Need::Number; 3],
             Self::Bundle => &[Need::Number; BUNDLE_PLACES],
             Self::AverageError => &[Need::Number; 4],
-            Self::Total | Self::EntropyMeter => &[Need::AnyList],
+            Self::Total | Self::EntropyMeter | Self::Softmax => &[Need::AnyList],
             Self::Dot => &[Need::AnyList; 2],
             Self::Neuron | Self::Layer => &[Need::ListOf(NEURON_CLUES)],
             Self::TotalBackward
@@ -227,6 +253,7 @@ impl PartKind {
             | Self::CountTable => &[Need::Number],
             Self::Divide => &[Need::Anything, Need::Number],
             Self::NeuronBackward => &[Need::ListOf(NEURON_CLUES), Need::Number],
+            Self::LetterError | Self::LetterErrorBackward => &[Need::ListOf(SYMBOLS), Need::Number],
         }
     }
 
@@ -251,6 +278,10 @@ impl PartKind {
             Self::Divide => &["amount", "divided by"],
             Self::Surprise => &["chance"],
             Self::EntropyMeter => &["chances"],
+            Self::Softmax => &["scores"],
+            Self::LetterError => &["chances", "next letter"],
+            Self::LetterErrorBackward => &["scores", "next letter"],
+            Self::Subtract => &["amount", "take away"],
             Self::Dial
             | Self::Multiply
             | Self::Add
@@ -258,7 +289,8 @@ impl PartKind {
             | Self::Total
             | Self::Bend
             | Self::Bundle
-            | Self::Log => &[],
+            | Self::Log
+            | Self::Exp => &[],
         }
     }
 
@@ -269,6 +301,7 @@ impl PartKind {
             Self::TotalBackward => &["blame for list"],
             Self::NeuronBackward => &["blame for dials", "blame for start"],
             Self::SplitBackward => &["blame for value"],
+            Self::LetterErrorBackward => &["blame for scores"],
             _ => &[],
         }
     }
@@ -304,7 +337,12 @@ impl PartKind {
             | Self::CountTable
             | Self::Log
             | Self::Surprise
-            | Self::EntropyMeter => 0,
+            | Self::EntropyMeter
+            | Self::Exp
+            | Self::Softmax
+            | Self::LetterError
+            | Self::Subtract
+            | Self::LetterErrorBackward => 0,
         }
     }
 
@@ -349,7 +387,10 @@ impl PartKind {
             | Self::LetterInput
             | Self::CountTable
             | Self::Surprise
-            | Self::EntropyMeter => self.input_names(),
+            | Self::EntropyMeter
+            | Self::Softmax
+            | Self::LetterError
+            | Self::LetterErrorBackward => self.input_names(),
             Self::Dot => &["clues", "dials"],
             Self::Neuron => &["clues", "dials", "start"],
             Self::Dial
@@ -367,7 +408,9 @@ impl PartKind {
             | Self::Bundle
             | Self::Tally
             | Self::Divide
-            | Self::Log => &[],
+            | Self::Log
+            | Self::Exp
+            | Self::Subtract => &[],
         }
     }
 
@@ -388,7 +431,10 @@ impl PartKind {
             | Self::LetterInput
             | Self::CountTable
             | Self::Surprise
-            | Self::EntropyMeter => true,
+            | Self::EntropyMeter
+            | Self::Softmax
+            | Self::LetterError
+            | Self::LetterErrorBackward => true,
             Self::Dial
             | Self::Multiply
             | Self::Add
@@ -400,7 +446,9 @@ impl PartKind {
             | Self::Bundle
             | Self::Tally
             | Self::Divide
-            | Self::Log => false,
+            | Self::Log
+            | Self::Exp
+            | Self::Subtract => false,
         }
     }
 
@@ -418,7 +466,8 @@ impl PartKind {
             | Self::Bend
             | Self::AddBackward
             | Self::MultiplyBackward
-            | Self::SplitBackward => {
+            | Self::SplitBackward
+            | Self::Subtract => {
                 vec![self.shared_shape(arriving)?; self.output_count()]
             }
             Self::Dot => {
@@ -428,10 +477,12 @@ impl PartKind {
             Self::Layer => vec![Some(Shape::List(LAYER_NEURONS))],
             Self::TotalBackward => vec![each_clue],
             Self::Bundle => vec![Some(Shape::List(BUNDLE_PLACES))],
-            Self::LetterInput | Self::Tally | Self::CountTable => {
+            Self::LetterInput | Self::Tally | Self::CountTable | Self::LetterErrorBackward => {
                 vec![Some(Shape::List(SYMBOLS))]
             }
-            Self::Divide | Self::Log | Self::Surprise => vec![arriving[0]],
+            Self::Divide | Self::Log | Self::Surprise | Self::Exp | Self::Softmax => {
+                vec![arriving[0]]
+            }
             Self::NeuronBackward => vec![each_clue, Some(Shape::Number)],
             _ => vec![Some(Shape::Number)],
         })
@@ -476,10 +527,7 @@ impl PartKind {
                 return vec![Value::List(for_dials), Value::Number(blame[0])];
             }
             Self::Bundle => return vec![Value::List(numbers)],
-            Self::LetterInput => {
-                let places = (0..SYMBOLS).map(|symbol| one_if_same(numbers[0], symbol as f64));
-                return vec![Value::List(places.collect())];
-            }
+            Self::LetterInput => return vec![Value::List(one_hot(numbers[0]))],
             Self::Tally | Self::CountTable => {
                 let counts = symbol_numbered(numbers[0]).map(|symbol| &pair_counts()[symbol]);
                 let places = counts.map(|counts| match self {
@@ -494,6 +542,26 @@ impl PartKind {
             }
             Self::Log => return vec![inputs[0].each_place(log)],
             Self::Surprise => return vec![inputs[0].each_place(surprise)],
+            Self::Exp => return vec![inputs[0].each_place(f64::exp)],
+            Self::Subtract => return vec![inputs[0].place_by_place(&inputs[1], |a, b| a - b)],
+            Self::Softmax => {
+                let mut chances = numbers;
+                softmax(&mut chances);
+                return vec![Value::List(chances)];
+            }
+            Self::LetterErrorBackward => {
+                let (scores, letter) = numbers.split_at(SYMBOLS);
+                let mut blame = scores.to_vec();
+                softmax(&mut blame);
+                for (blame, truth) in blame.iter_mut().zip(one_hot(letter[0])) {
+                    *blame -= truth;
+                }
+                return vec![Value::List(blame)];
+            }
+            Self::LetterError => {
+                let (chances, letter) = numbers.split_at(SYMBOLS);
+                surprise(symbol_numbered(letter[0]).map_or(0.0, |symbol| chances[symbol]))
+            }
             Self::EntropyMeter => numbers
                 .iter()
                 .map(|chance| chance * surprise(*chance))
@@ -622,6 +690,12 @@ fn is_same(first: f64, second: f64) -> bool {
 
 fn one_if_same(first: f64, second: f64) -> f64 {
     if is_same(first, second) { 1.0 } else { 0.0 }
+}
+
+fn one_hot(letter: f64) -> Vec<f64> {
+    (0..SYMBOLS)
+        .map(|symbol| one_if_same(letter, symbol as f64))
+        .collect()
 }
 
 fn symbol_numbered(number: f64) -> Option<usize> {
@@ -998,7 +1072,7 @@ impl Board {
         let mut parts = self.parts();
         let (_, kind) = parts.find(|(node, kind)| match kind {
             PartKind::Divide => gets(*node, 1, |divisor| *divisor == 0.0),
-            PartKind::Log | PartKind::Surprise | PartKind::EntropyMeter => {
+            PartKind::Log | PartKind::Surprise | PartKind::EntropyMeter | PartKind::LetterError => {
                 gets(*node, 0, |number| *number < 0.0)
             }
             _ => false,
@@ -1212,6 +1286,63 @@ mod tests {
             PartKind::EntropyMeter.outputs(&below, &[])[0].text(),
             "no answer"
         );
+    }
+
+    #[test]
+    fn exp_undoes_log_and_subtract_takes_away_place_by_place() {
+        let amounts = Value::List(vec![0.5, 1.0, 20.0]);
+        let logs = PartKind::Log.outputs(slice::from_ref(&amounts), &[]);
+        let back = PartKind::Exp.outputs(&logs, &[]).remove(0);
+        for (amount, back) in amounts.numbers().iter().zip(back.numbers()) {
+            assert!((amount - back).abs() < 1e-12);
+        }
+        let taken = [Value::List(vec![1.0, 2.0]), Value::List(vec![3.0, 0.5])];
+        assert_eq!(
+            PartKind::Subtract.outputs(&taken, &[]),
+            [Value::List(vec![-2.0, 1.5])]
+        );
+    }
+
+    #[test]
+    fn softmax_survives_scores_that_exp_can_not() {
+        let huge = [Value::List(vec![1000.0, 999.0, -1000.0])];
+        assert_eq!(
+            PartKind::Exp.outputs(&huge, &[])[0].numbers()[0],
+            f64::INFINITY
+        );
+        let usual = [Value::List(vec![1.0, 0.0, -1999.0])];
+        for scores in [huge, usual] {
+            let chances = PartKind::Softmax.outputs(&scores, &[]).remove(0);
+            assert_eq!(chances.text(), "[0.73, 0.27, 0]");
+        }
+        let lowest = [Value::List(vec![-1000.0; 4])];
+        let chances = PartKind::Softmax.outputs(&lowest, &[]).remove(0);
+        assert_eq!(chances, Value::List(vec![0.25; 4]));
+    }
+
+    #[test]
+    fn letter_error_backward_matches_nudges_of_every_score() {
+        let mut random = Random::from_seed(7);
+        for letter in [0, 5, 26] {
+            let next = Value::Letter(letter as f64);
+            let scores: Vec<f64> = (0..SYMBOLS).map(|_| random.between(-6.0, 6.0)).collect();
+            let error_with = |place: usize, nudge: f64| {
+                let mut nudged = scores.clone();
+                nudged[place] += nudge;
+                let mut guess = PartKind::Softmax.outputs(&[Value::List(nudged)], &[]);
+                guess.push(next.clone());
+                PartKind::LetterError.outputs(&guess, &[])[0].numbers()[0]
+            };
+            let given = [Value::List(scores.clone()), next.clone()];
+            let blame = PartKind::LetterErrorBackward.outputs(&given, &[]).remove(0);
+            for (place, blame) in blame.numbers().iter().enumerate() {
+                let measured = (error_with(place, 1e-5) - error_with(place, -1e-5)) / 2e-5;
+                assert!(
+                    (measured - blame).abs() < 1e-8,
+                    "{place}: {measured} {blame}"
+                );
+            }
+        }
     }
 
     #[test]

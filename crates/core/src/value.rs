@@ -49,6 +49,13 @@ impl Value {
         }
     }
 
+    pub fn list_length(&self) -> Option<usize> {
+        match self.shape() {
+            Shape::Number => None,
+            Shape::List(length) => Some(length),
+        }
+    }
+
     pub fn numbers(&self) -> &[f64] {
         match self {
             Self::Number(number) | Self::Letter(number) => std::slice::from_ref(number),
@@ -160,13 +167,19 @@ fn summary(numbers: &[f64]) -> String {
     if let (Some((symbol, number)), None) = (filled.next(), filled.next()) {
         return format!("{}, rest 0", symbol_and_number(symbol, *number));
     }
-    numbers
-        .iter()
-        .enumerate()
-        .min_by(largest_first)
-        .map_or_else(String::new, |(symbol, number)| {
-            format!("most {}", symbol_and_number(symbol, *number))
+    let numbered = || numbers.iter().enumerate();
+    let text_of = |place: Option<(usize, &f64)>| {
+        place.map_or_else(String::new, |(symbol, number)| {
+            symbol_and_number(symbol, *number)
         })
+    };
+    let largest = text_of(numbered().min_by(largest_first));
+    if numbers.iter().all(|number| *number >= 0.0) {
+        return format!("most {largest}");
+    }
+    let smallest = text_of(numbered().min_by(|a, b| a.1.total_cmp(b.1)));
+    let [smallest, largest] = [smallest, largest].map(|text| text.replace(' ', "\u{a0}"));
+    format!("{smallest} to {largest}")
 }
 
 #[cfg(test)]
@@ -196,7 +209,15 @@ mod tests {
             (list_with(&[]), "all 0"),
             (list_with(&[(17, 1.0)]), "q 1, rest 0"),
             (list_with(&[(0, 0.25), (5, 0.5), (9, 0.25)]), "most e 0.5"),
-            (list_with(&[(3, -4.0), (4, 2.0), (5, 2.0)]), "most d 2"),
+            (
+                list_with(&[(3, -4.0), (4, 2.0), (5, 2.0)]),
+                "c\u{a0}−4 to d\u{a0}2",
+            ),
+            (
+                list_with(&[(0, -0.5), (3, -0.5)]),
+                "end\u{a0}−0.5 to a\u{a0}0",
+            ),
+            (list_with(&[(3, -4.0)]), "c −4, rest 0"),
             (Value::List(vec![0.5; SYMBOLS]), "all 0.5"),
             (list_with(&[(3, f64::INFINITY), (4, f64::NAN)]), "too big"),
             (list_with(&[(3, f64::NAN), (4, 1.0)]), "no answer"),

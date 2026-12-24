@@ -1,0 +1,36 @@
+title = "Grade the guess"
+story = [
+  "Babbage can turn scores into chances now. Once the next letter turns up, those chances need a grade: one number that is low for a good guess and high for a bad one, as Error was in chapter 1.",
+  "You already have that number. If Babbage gave the letter a high chance, it isn’t surprised, and that was a good guess. If it gave the letter a low chance, it is very surprised. So the error is the surprise of the letter that really came next. The usual name for this is cross-entropy.",
+  "The other chances don’t need grades of their own. All the chances add up to 1, so whatever Babbage gives to a wrong letter is missing from the right one.",
+  "The chances on the board come from your Count table, and the next letter isn’t always a likely one. If its chance was 0, the error is 100, because Log stops at −100. The worst guess is to be sure that a letter can’t come when it then does.",
+]
+goal = "Turn a list of chances and the letter that really came next into one error: the surprise of that letter."
+hints = [
+  "Surprise can take the whole list, but then you have 27 surprises, and only one of them counts. Which of your parts can turn next letter into a list that points at one place?",
+  "Letter input sends out a 1 in the place of the next letter and a 0 in every other. Multiply that by the surprises, place by place, and only one of them is left. Then add everything up. One of your parts does both steps at once.",
+  "Wire chances into Surprise, and next letter into Letter input. Wire both of them into a Dot, and the Dot to “error”. In case 1 the next letter is u. After q, u has a chance of 0.97 and a surprise of 0.03. Letter input multiplies that by 1 and every other surprise by 0, so the error is 0.03.",
+]
+parts = []
+fewest_parts = 3
+builds = ["letter_error"]
+unlocks = ["letter_error"]
+
+cases = [
+  { chances = "q", "next letter" = "u" },
+  { chances = "a", "next letter" = "n" },
+  { chances = "q", "next letter" = "z" },
+]
+
+[[inputs]]
+name = "chances"
+signal = "forward"
+chances_after_letters = true
+
+[[inputs]]
+name = "next letter"
+signal = "forward"
+symbols = 27
+
+[[outputs]]
+name = "error"

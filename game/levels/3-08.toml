@@ -1,0 +1,38 @@
+title = "Blame the scores"
+story = [
+  "Babbage learns by sending blame back from its error. Here the blame first has to get through Letter error and then through Softmax, to reach the scores. Taken one at a time, those two are hard work. Taken together, they are surprisingly simple.",
+  "Nudge up the score of the letter that really came next. Softmax gives it a higher chance, so the error falls. The more chance it was still missing, the faster the error falls. Once its chance is 1, there is nothing left to gain.",
+  "Now nudge up the score of any other symbol. Its chance goes up too, and the chances still have to add up to 1, so the right letter loses some of its own and the error rises. The more likely the wrong symbol already was, the faster it rises.",
+  "Subtract is a new part. It takes one number away from another, or one list away from another, place by place.",
+  "The scores on the board were made from your counts: the more often a symbol came next, the higher its score.",
+]
+goal = "Work out the blame for every score, from the scores and the letter that really came next."
+hints = [
+  "Imagine a perfect guess: the right letter has a chance of 1, and every other symbol has 0. No nudge can make that better, so no score should get any blame. What do you have to take away from those chances to be left with 0 everywhere?",
+  "The blame for a wrong symbol’s score is the chance that symbol had. For the right letter it is the chance minus 1, which is below 0 and shows how much was missing. So the blame is the chances minus the truth, and the truth is a list with a 1 in the place of the right letter and a 0 in every other.",
+  "Wire scores into Softmax, and next letter into Letter input. Wire Softmax into the “amount” of a Subtract and Letter input into “take away”, then the Subtract to “blame for scores”. In case 1 the next letter is u, and Softmax gives it a chance of 0.67. So the blame for its score is 0.67 − 1 = −0.33. The end mark had a chance of 0.02 and nothing is taken away from it, so its blame is 0.02.",
+]
+parts = ["subtract"]
+fewest_parts = 3
+backward_side_of = "letter_error"
+unlocks = ["subtract", "letter_error_backward"]
+
+cases = [
+  { scores = "q", "next letter" = "u" },
+  { scores = "q", "next letter" = "i" },
+  { scores = "a", "next letter" = "n" },
+]
+
+[[inputs]]
+name = "scores"
+signal = "forward"
+scores_after_letters = true
+
+[[inputs]]
+name = "next letter"
+signal = "forward"
+symbols = 27
+
+[[outputs]]
+name = "blame for scores"
+blame_for = "scores"

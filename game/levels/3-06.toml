@@ -1,0 +1,34 @@
+title = "Scores to chances"
+story = [
+  "Your Count table looks its chances up. Babbage will have to work them out, and a neuron can’t send out a chance. It sends out a score: any number at all, even one below 0. The higher a symbol’s score, the more Babbage expects that symbol next.",
+  "Chances follow two rules. None of them can be below 0, and together they add up to 1. In 3.2 you divided every count by their total. Try that with scores, and watch what happens to a score below 0.",
+  "Exp is a new part that brings every number above 0. Its name is short for exponential, and it undoes Log. It turns 0 into 1. Every time a score goes up by 1, Exp sends out 2.72 times as much. So it is 2.72 for 1, 7.39 for 2, and only 0.37 for −1. However low the score, the result never goes below 0.",
+  "That also settles what a score means. If one symbol’s score is 1 higher than another’s, it is 2.72 times as likely, no matter how high the two scores are. That is why cases 2 and 3 need the same chances.",
+  "Here a list has three places: the end mark, a, and b. The part you get for it is called Softmax, and it takes a list of any length.",
+]
+goal = "Turn a list of scores into chances, so that a symbol whose score is 1 higher is 2.72 times as likely."
+hints = [
+  "Wire scores into Exp and look at the list it sends out. Which of the two rules for chances does it follow already, and which one is still broken?",
+  "After Exp, every number is above 0, and a score that is 1 higher already counts 2.72 times as much. The numbers just don’t add up to 1 yet. The counts in 3.2 had the same problem.",
+  "Wire scores into Exp. Wire Exp into the “amount” of a Divide, and also into a Total. Wire the Total into “divided by”, and the Divide to “chances”. In case 1 the scores are 1, −1, and 2. Exp turns them into 2.72, 0.37, and 7.39, which add up to 10.48, so the chance of b is 7.39 ÷ 10.48, or about 0.71.",
+]
+parts = ["exp"]
+fewest_parts = 3
+builds = ["softmax"]
+unlocks = ["softmax"]
+
+cases = [
+  { scores = [1, -1, 2] },
+  { scores = [2, 3, 2] },
+  { scores = [-2, -1, -2] },
+]
+
+[[inputs]]
+name = "scores"
+signal = "forward"
+length = 3
+lowest = -4
+highest = 4
+
+[[outputs]]
+name = "chances"

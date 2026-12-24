@@ -7,6 +7,7 @@ const MUTED_LABEL := &"MutedLabel"
 const DIAL_FIELD := &"DialField"
 const PART_PANEL := &"PartPanel"
 const END_PANEL := &"EndPanel"
+const NODE_TITLE_SIZE := 14
 const TITLE := &"TitleLabel"
 const GOAL := &"GoalLabel"
 const HEADING := &"HeadingLabel"
@@ -22,7 +23,7 @@ static func build() -> Theme:
 	theme.default_font_size = 16
 	theme.set_color(&"font_color", &"Label", Palette.TEXT)
 	add_label(theme, MUTED_LABEL, 14, Palette.MUTED)
-	add_label(theme, NODE_TITLE, 14, Palette.MUTED)
+	add_label(theme, NODE_TITLE, NODE_TITLE_SIZE, Palette.MUTED)
 	add_label(theme, NODE_VALUE, 20, Palette.MUTED)
 	theme.set_font(&"font", NODE_VALUE, value_font())
 	add_label(theme, NODE_LIST, 14, Palette.MUTED)
