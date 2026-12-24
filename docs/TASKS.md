@@ -4,8 +4,8 @@ Spec: [SPEC.md](SPEC.md) · Levels: [LEVELS.md](LEVELS.md)
 
 ## Status
 
-- Next: BAB-035
-- Last done: BAB-034
+- Next: BAB-036
+- Last done: BAB-035
 - Last reviewed: everything through `422cf9e`
 
 M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 2026-12-23 that chapter 2 goes ahead without waiting for it, so what the playtest shows may still change chapters 1 and 2. M5 is the last milestone before the first version is out.
@@ -20,12 +20,6 @@ M1, M3, and M4 are done, and M2 only lacks its playtest. The user decided on 202
 ## M5: First release
 
 Goal: other people can download and play it. Spec: Acceptance for the first version. macOS is left for later, for the reasons in SPEC.md.
-
-- [ ] BAB-035: Check that the whole game can be solved in order
-  - Spec: Acceptance (every level can be solved), Progress and unlocking
-  - Files: `crates/core/src/campaign.rs`, `crates/core/fixtures/`
-  - Note: no check covers this today. `check.gd` adds parts to the toolbox by changing the level files, and the only test that opens every real file doesn't solve any. Training 3.10 takes about 650 rounds, or 10 s. The finished save is also useful for looking at late levels and endings, so leave a way to write it.
-  - Done when: a test starts with an empty save and the real level files, and solves 1.1 to 3.12 in order using only the parts each level offers; a second pass takes all 4 skip challenges instead of the levels they replace and still reaches the end; taking a needed part away from a level file makes the test name that level.
 
 - [ ] BAB-036: Give the board its room back from the toolbox
   - Spec: Playing a level, Smallest window, Opening size · Files: `game/board/`, `game/checks/`
@@ -44,9 +38,9 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: connecting, a refused wire, passing, failing, and Babbage's names each have their own sound; turning a dial or training for a minute doesn't become tiresome; the volume can be changed and muted with mouse or keyboard and is kept after a restart; nothing is told by sound alone; the game runs without a sound device; the user has heard it and agrees.
 
 - [ ] BAB-039: Finish the look
-  - Spec: Playing a level · Depends on: BAB-035, BAB-036, BAB-037, BAB-038
+  - Spec: Playing a level · Depends on: BAB-036, BAB-037, BAB-038
   - Files: `game/project.godot`, `game/export_presets.cfg`, `game/map/`, `game/look/`
-  - Note: the game still has Godot's own icon. Babbage's face from the endings could be the new one. The map is a plain list of 33 cards. Use the finished save from BAB-035 to take a picture of every real level, because the current pictures use changed ones. The look is the user's call: show them the pictures and ask what seems unfinished before changing the map.
+  - Note: the game still has Godot's own icon. Babbage's face from the endings could be the new one. The map is a plain list of 33 cards. Use the save that `finish_game` writes (see AGENTS.md) to take a picture of every real level, because the current pictures use changed ones. The look is the user's call: show them the pictures and ask what seems unfinished before changing the map.
   - Done when: the window, the taskbar, and the Windows file show the game's own icon; in pictures of the map, all 33 levels, and the three endings at 1040 × 600, 1280 × 720, and 1920 × 1080 no text is cut off or overlaps; everything on the user's list is fixed or recorded as left out.
 
 - [ ] BAB-040: Decide what to do when Babbage makes up a rude word
@@ -62,13 +56,13 @@ Goal: other people can download and play it. Spec: Acceptance for the first vers
   - Done when: the choices are in SPEC.md and no longer open questions; the repository has the chosen licence; both downloads hold every notice they need, and the check fails if one is missing.
 
 - [ ] BAB-042: Watch newcomers play the whole game
-  - Blocked: needs BAB-035 to BAB-037 and at least two people who know algebra but not machine learning. One of them should use Windows.
+  - Blocked: needs BAB-036, BAB-037, and at least two people who know algebra but not machine learning. One of them should use Windows.
   - Spec: Acceptance (1.1 to 3.12 using only what the game teaches), Open questions (difficulty)
   - Note: BAB-012 can still happen earlier with chapter 1 alone. Turing Complete lost players around 70% of the way, so look closely at 3.6 to 3.10.
   - Done when: for each level, where they got stuck, which hints they used, and how long it took are recorded, along with what they could explain afterward and wrong answers whose message didn't help; the resulting changes are added as tasks.
 
 - [ ] BAB-043: Review what the release tasks share
-  - Range: `422cf9e`..HEAD · Depends on: BAB-035 to BAB-041, and the changes that come out of BAB-042
+  - Range: `422cf9e`..HEAD · Depends on: BAB-036 to BAB-041, and the changes that come out of BAB-042
   - Check that a save from before M5 opens with nothing cleared or moved on both systems, that the downloads hold the same code and levels as the ones checked, that the new board can't be changed while a machine trains, and that settings and progress can't damage each other.
 
 - [ ] BAB-044: Publish the first version
